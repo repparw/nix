@@ -102,6 +102,10 @@
                     "wled"
                     "workday"
                     "google_drive"
+                    # Music Assistant integration: auto-discovers the MA
+                    # server (music-assistant aspect on this host) and
+                    # exposes its players as HA media_player entities.
+                    "music_assistant"
                   ];
                   # Keep third-party Marketplace-managed components (auth_oidc,
                   # adaptive_lighting) in live /var/lib/hass/custom_components
