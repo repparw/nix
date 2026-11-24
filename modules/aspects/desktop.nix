@@ -5,7 +5,10 @@
 }:
 {
   den.aspects.desktop = {
-    includes = [ den.aspects.gui ];
+    includes = [
+      den.aspects.gui
+      den.aspects.activity-tracking
+    ];
 
     nixos = {
       home-manager.sharedModules = [ inputs.nixcord.homeModules.default ];
