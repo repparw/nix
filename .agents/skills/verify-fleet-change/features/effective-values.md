@@ -16,11 +16,11 @@ For example, the fleet's host identity:
 nix eval '.#nixosConfigurations.alpha.config.networking.hostName' --raw --no-update-lock-file
 ```
 
-For a Home Manager option, evaluate the nested configuration; this is cheaper
-than building an activation package:
+For a Home Manager option, query the nested configuration. For example,
+check whether OpenCode asks before using a matching browse tool. Expect `ask`.
 
 ```sh
-nix eval '.#nixosConfigurations.alpha.config.home-manager.users.repparw.programs.opencode.settings.agent' --json --no-update-lock-file
+nix eval '.#nixosConfigurations.alpha.config.home-manager.users.repparw.programs.opencode.settings.permission."browse_*"."*"' --raw --no-update-lock-file
 ```
 
 Replace the host and option with the task's target. Compare the returned

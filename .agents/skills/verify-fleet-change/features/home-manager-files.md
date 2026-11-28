@@ -1,22 +1,17 @@
 # Generated Home Manager files
 
-Evaluate the relevant Home Manager option first using
-[effective values](effective-values.md). Build an activation output only when
-the claim concerns the final serialized file, path, or ownership of generated
-configuration.
+Start with the [effective option](effective-values.md). To verify the generated
+contents, build the source of the relevant Home Manager file. Choose a target
+host whose outputs your builder can realize.
 
-For example, to inspect the generated OpenCode JSON on Alpha:
+For example, verify that Pi's generated OpenCode instructions include the
+shared communication section heading.
 
 ```sh
-home_output=$(nix build '.#nixosConfigurations.alpha.config.home-manager.users.repparw.home.activationPackage' --no-link --no-update-lock-file --print-out-paths)
-jq '.agent' "$home_output/home-files/.config/opencode/opencode.json"
+rules=$(nix build '.#nixosConfigurations.pi.config.home-manager.users.repparw.xdg.configFile."opencode/AGENTS.md".source' --no-link --no-update-lock-file --print-out-paths) &&
+  grep -Fx '## Communication' "$rules"
 ```
 
-Replace the host, user, target file, and JSON query with the effect being
-verified. Compare the generated contents against the claimed behavior; do
-not accept merely obtaining a store path.
-
-The command realizes a Home Manager output and can be expensive. Preserve
-any useful error output if it fails. Do not build the entire NixOS system
-only to inspect a generated home file. This does not prove that the file
-was activated in the user's actual home directory.
+Expect the matching section heading. If the claim concerns where the file
+will appear, inspect its target in the generated home-files tree. Verifying
+installation in a user's home requires a separate check after activation.

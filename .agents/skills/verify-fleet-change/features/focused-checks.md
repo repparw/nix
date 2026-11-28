@@ -13,7 +13,8 @@ flake's checks output:
 nix build '.#checks.x86_64-linux.monitoring-fleet' --no-link --no-update-lock-file --print-out-paths
 ```
 
-This runs the existing check on a compatible build host. Substitute the
+Nix can reuse a successful output. To report a fresh run, confirm the build
+log shows the check executing. Substitute the
 relevant check and system for the task; do not assume the execution machine
 can build every architecture or run KVM tests. When a test uses mocks,
 stubs, or disposable VMs, report those boundaries explicitly.
