@@ -116,6 +116,7 @@
             --no-block \
             --property=Type=exec \
             --property=RuntimeMaxSec=180min \
+            --property="ExecStopPost=${lib.getExe config.modules.fleet-unit-state.record} fleet-deploy-run.service" \
             --working-directory=/var/lib/auto-update \
             ${lib.getExe config.modules.fleet-update.package} \
               deploy --wait-lock 7200 --state /var/lib/auto-update; then

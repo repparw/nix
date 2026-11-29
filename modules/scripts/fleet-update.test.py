@@ -120,6 +120,21 @@ class Deployment(unittest.TestCase):
         self.assertEqual(len([c for c in self.calls_to("systemctl") if
                               "fleet-headless-reboot.service" in c]), 1)
 
+    def test_main_resolution_failure_leaves_previous_deployment_outcome(self):
+        self.state.mkdir()
+        status = self.state / "last-attempt-status"
+        status.write_text("0\n")
+        os.utime(status, (1234, 1234))
+
+        result = self.deploy(metadata_error=True)
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("could not resolve main to a commit SHA", result.stderr)
+        self.assertEqual(status.read_text(), "0\n")
+        self.assertEqual(status.stat().st_mtime, 1234)
+        self.assertEqual(self.calls_to("deploy"), [])
+        self.assertEqual(self.calls_to("discord-notify"), [])
+
     def test_failed_revision_is_not_retried_automatically(self):
         first = self.deploy(native_build_failure=True)
         self.assertNotEqual(first.returncode, 0)
