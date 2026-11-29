@@ -220,6 +220,7 @@ def put_vtodo_to_caldav(caldav_url, username, app_password, uid, ics):
         headers={
             "Authorization": f"Basic {auth}",
             "Content-Type": "text/calendar; charset=utf-8",
+            "User-Agent": "cf-bills-epsilon/1.0",
         },
     )
     with urllib.request.urlopen(request, timeout=30) as response:
