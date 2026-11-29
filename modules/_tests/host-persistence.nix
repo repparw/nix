@@ -214,8 +214,41 @@ assert require "alpha" (
   !(hosts.alpha.options.modules.backup ? hostRecovery)
 ) "host recovery must be absent";
 assert require "alpha" (
-  hosts.alpha.config.services.restic.backups.offsite.extraBackupArgs == [ ]
-) "offsite backup must have no extra arguments";
+  hosts.alpha.config.services.restic.backups.offsite.extraBackupArgs == [
+    "--files-from-raw=/run/home-state-backup/offsite/.home-files"
+    "--exclude-file=/run/home-state-backup/offsite/.home-excludes"
+  ]
+) "offsite backup must read the curated file list with the exclude file";
+assert require "alpha" (
+  hosts.alpha.config.services.restic.backups.claro.extraBackupArgs
+  == hosts.alpha.config.services.restic.backups.offsite.extraBackupArgs
+) "claro must inherit offsite's extra backup arguments";
+assert require "alpha" (
+  hosts.alpha.config.fileSystems."/run/home-state-backup".fsType == "tmpfs"
+) "home state export mount must be tmpfs";
+assert require "alpha" (
+  hosts.alpha.config.fileSystems."/run/home-state-backup".device == "tmpfs"
+) "home state export mount must use a tmpfs device";
+assert require "alpha" (lib.all
+  (option: lib.elem option hosts.alpha.config.fileSystems."/run/home-state-backup".options)
+  [
+    "size=2G"
+    "mode=0700"
+    "noswap"
+  ]
+) "home state export tmpfs must be sized, private and swap-free";
+assert require "alpha" (
+  hosts.alpha.config.systemd.services.home-state-backup-offsite.unitConfig.RequiresMountsFor
+  == "/run/home-state-backup"
+) "home state export must require the tmpfs mount";
+assert require "alpha" (
+  hosts.alpha.config.systemd.services.restic-backups-offsite.unitConfig.RequiresMountsFor
+  == "/run/home-state-backup"
+) "offsite restic must require the tmpfs mount";
+assert require "alpha" (
+  hosts.alpha.config.systemd.services.restic-backups-claro.unitConfig.RequiresMountsFor
+  == "/run/home-state-backup"
+) "claro restic must require the tmpfs mount";
 assert require "pi"
   (lib.elem "--one-file-system" pi.services.restic.backups.offsite.extraBackupArgs)
   "offsite backup must use --one-file-system";
