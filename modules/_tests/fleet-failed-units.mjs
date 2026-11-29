@@ -24,21 +24,27 @@ function fixture() {
     list-units) [ ! -f "$MOCK_ROOT/list-error" ]; cat "$MOCK_ROOT/live";;
     *) exit 2;; esac`);
   mock('curl', `printf '%s\\n' "$*" >> "$MOCK_ROOT/curl-requests"
-    if [[ " $* " == *"https://home.repparw.com/"* ]]; then
+    if [[ " $* " == *"http://192.0.2.7:8000/"* ]]; then
+      if [[ " $* " == *" -H Host: paper.repparw.com "* ]]; then
+        printf '%s' "$(cat "$MOCK_ROOT/backend-status" 2>/dev/null || echo 302)"
+      else
+        printf '400'
+      fi
+    elif [[ " $* " == *"https://home.repparw.com/"* ]]; then
       printf '%s' "$(cat "$MOCK_ROOT/home-status" 2>/dev/null || echo 200)"
     else
       printf '%s' "$(cat "$MOCK_ROOT/http-status" 2>/dev/null || echo 200)"
     fi`);
   mock('fleet-unit-snapshot', '[ ! -f "$MOCK_ROOT/pi-error" ]; cat "$MOCK_ROOT/pi"');
+  mock('nixos-container', 'echo 192.0.2.7');
   mock('ssh', `printf '%s\\n' "$*" >> "$MOCK_ROOT/ssh-requests"
     for arg in "$@"; do case "$arg" in root@*) target="$arg";; esac; done
     case "$target" in root@100.80.210.20) host=alpha;; *) host=epsilon;; esac
     if [[ " $* " == *" bash -s -- "* ]]; then
-      cat >/dev/null
       [ ! -f "$MOCK_ROOT/backend-error" ]
-      printf '%s' "$(cat "$MOCK_ROOT/backend-status" 2>/dev/null || echo 302)"
       printf '%s\\n' "$*" >> "$MOCK_ROOT/backend-probes"
-      exit 0
+      while [[ "$1" != bash ]]; do shift; done
+      exec "$@"
     fi
     [ ! -f "$MOCK_ROOT/$host-error" ]; cat "$MOCK_ROOT/$host"`);
   mock('discord-notify', `printf '%s|%s\n' "$1" "$2" >> "$MOCK_ROOT/messages"
