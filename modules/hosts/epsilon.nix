@@ -18,6 +18,7 @@
       den.aspects.nixos-services._.edge
       den.aspects.nixos-services._.hermes
       den.aspects.nixos-services._.grafana-alert-triage
+      den.aspects.nixos-services._.bna-bills
       den.aspects.nixos-services._.automations
       den.aspects.nixos-services._.archisteamfarm
       den.aspects.nixos-services._.paperless
@@ -51,6 +52,15 @@
         modules.grafana-alert-triage = {
           enable = true;
           tokenFile = config.sops.secrets.grafana-alert-triage-token.path;
+        };
+
+        sops.secrets.bnaBillsEnv = {
+          sopsFile = ../../secrets/bna-bills-epsilon.sops.yaml;
+          restartUnits = [ "bna-bills.service" ];
+        };
+        modules.bna-bills = {
+          enable = true;
+          environmentFile = config.sops.secrets.bnaBillsEnv.path;
         };
 
         modules.services.bridgePrefix = "10.231.137";
