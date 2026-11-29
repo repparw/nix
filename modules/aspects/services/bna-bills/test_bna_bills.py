@@ -159,6 +159,7 @@ def serve_stub_caldav(recorder):
             recorder["path"] = self.path
             recorder["authorization"] = self.headers.get("Authorization")
             recorder["content_type"] = self.headers.get("Content-Type")
+            recorder["user_agent"] = self.headers.get("User-Agent")
             recorder["body"] = self.rfile.read(
                 int(self.headers.get("Content-Length", "0"))
             )
@@ -338,6 +339,7 @@ class CalDavPush(unittest.TestCase):
             "Basic " + base64.b64encode(b"user@example.com:app-password").decode(),
         )
         self.assertEqual(recorder["content_type"], "text/calendar; charset=utf-8")
+        self.assertEqual(recorder["user_agent"], "cf-bills-epsilon/1.0")
         self.assertEqual(recorder["body"].decode(), ics["ics"])
 
 
