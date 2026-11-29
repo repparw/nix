@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import tarfile
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -99,8 +100,13 @@ def main():
             "Authorization": "Bearer " + token,
             "Accept": "application/json",
         })
-        with opener.open(request, timeout=30) as response:
-            return json.load(response)
+        try:
+            with opener.open(request, timeout=30) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            error.close()
+            path = urllib.parse.urlsplit(endpoint).path
+            parser.exit(1, f"Grafana backup request failed: GET {path} returned HTTP {error.code}\n")
 
     count = export(fetch, args.output)
     print(f"Verified Grafana configuration backup: {count} dashboards")

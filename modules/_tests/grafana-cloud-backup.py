@@ -1,4 +1,6 @@
+from contextlib import redirect_stderr
 import importlib.util
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 import stat
@@ -6,6 +8,8 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import urllib.error
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("backup", sys.argv.pop(1))
 backup = importlib.util.module_from_spec(spec)
@@ -13,6 +17,33 @@ spec.loader.exec_module(backup)
 
 
 class BackupTests(unittest.TestCase):
+    def test_cli_reports_http_failure_without_credentials_or_response(self):
+        origin = "https://fixture.grafana.net"
+        endpoint = "/api/v1/provisioning/alert-rules/export"
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            token = root / "token"
+            token.write_text("fixture-private-token")
+            output = root / "state"
+            output.mkdir()
+            archive = output / "grafana-cloud-state.tar.gz"
+            archive.write_bytes(b"previous archive")
+            argv = ["backup", "--url", origin, "--token-file", str(token), "--output", str(output)]
+            error = urllib.error.HTTPError(
+                origin + endpoint + "?format=json", 503, "private response", {}, BytesIO(b"private response")
+            )
+            stderr = StringIO()
+            with (
+                patch.object(sys, "argv", argv),
+                patch("urllib.request.OpenerDirector.open", side_effect=error),
+                redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as exit_status,
+            ):
+                backup.main()
+            self.assertEqual(exit_status.exception.code, 1)
+            self.assertEqual(stderr.getvalue(), f"Grafana backup request failed: GET {endpoint} returned HTTP 503\n")
+            self.assertEqual(archive.read_bytes(), b"previous archive")
+
     def test_private_complete_export_and_failed_refresh_preserves_previous(self):
         requested = []
 
