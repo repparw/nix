@@ -44,7 +44,7 @@ in
               else if service.container && service.host != cfg.hostName then
                 "container_http ${
                   lib.escapeShellArg cfg.hostAddresses.${service.host}
-                } ${lib.escapeShellArg name} ${toString service.port}"
+                } ${lib.escapeShellArg name} ${toString service.port} ${lib.escapeShellArg fqdn}"
               else
                 "            remote ${service.host} ${name} ${servicesLib.serviceUrl cfg config name}/ \"\""
             )
@@ -135,16 +135,16 @@ in
               http "$name" "$@"
             }
             container_http() {
-              local address="$1" name="$2" port="$3" code
+              local address="$1" name="$2" port="$3" fqdn="$4" code
               [ "$local_only" = 1 ] && return 0
               if ! code=$(timeout 20 ssh \
                 -i /home/repparw/.ssh/id_ed25519 \
                 -o BatchMode=yes -o IdentitiesOnly=yes \
                 -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
-                "root@$address" bash -s -- "$name" "$port" <<'PROBE'
+                "root@$address" bash -s -- "$name" "$port" "$fqdn" <<'PROBE'
             set -eu
             address=$(nixos-container show-ip "$1")
-            curl -s --max-time 6 -o /dev/null -w '%{http_code}' "http://$address:$2/"
+            curl -s --max-time 6 -o /dev/null -w '%{http_code}' -H "Host: $3" "http://$address:$2/"
             PROBE
               ); then
                 fail "$name" "private backend probe failed"
