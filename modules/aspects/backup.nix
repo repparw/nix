@@ -278,9 +278,9 @@
             # Avoid inheriting offsite's report or creating a Claro submodule
             # on hosts where the Claro backup is not configured.
             paths =
-              lib.filter
-                (path: path != "/var/lib/backup-exports/offsite.json")
-                config.services.restic.backups.offsite.paths
+              lib.filter (
+                path: path != "/var/lib/backup-exports/offsite.json"
+              ) config.services.restic.backups.offsite.paths
               ++ lib.optionals (bcfg.exports != { }) [ "/var/lib/backup-exports/claro.json" ];
             repository = "rclone:claro:restic/${config.networking.hostName}";
             pruneOpts = lib.optionals (bcfg.exports == { }) bcfg.retentionArgs;
