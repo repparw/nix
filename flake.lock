@@ -73,15 +73,15 @@
       "locked": {
         "lastModified": 1796029788,
         "narHash": "sha256-FxYMFVUSE3Vk/FSSV6cCJPJK+egA75MJUgyKS+azE14=",
-        "ref": "refs/heads/main",
+        "owner": "cursor",
+        "repo": "plugins",
         "rev": "837719080ab799afe01f1ed142f0feb64a6302bf",
-        "revCount": 857,
-        "type": "git",
-        "url": "https://github.com/cursor/plugins.git"
+        "type": "github"
       },
       "original": {
-        "type": "git",
-        "url": "https://github.com/cursor/plugins.git"
+        "owner": "cursor",
+        "repo": "plugins",
+        "type": "github"
       }
     },
     "den": {
