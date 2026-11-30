@@ -40,7 +40,7 @@ One failed cleanup does not prevent other watchers from processing.
 Post-lock workarounds live under `modules/aspects/upstream/`. Each module
 contributes to its permanent owner through `den.aspects.<owner>.provides.<aspect>`,
 without changing the provided aspect's name or explicit host includes.
-The qBittorrent, Tasks.org, wpaperd, and T3 Code
+The Tasks.org, wpaperd, and T3 Code
 workarounds contribute directly to permanent aspects, without separate
 inclusion entries. Each workaround file can therefore be added or removed
 without editing any default, role, or permanent aspect. T3 Code's permanent
@@ -77,7 +77,6 @@ The package-specific gates are:
 | t3code-connect | Desktop and server bundles contain the configured Connect identifiers; desktop entry supports the scheme  |
 | t3code-split   | Native ARM CLI builds, Pi/Epsilon select it with no Electron in the closure; Alpha selects/builds desktop |
 | tasks-org      | Build the upstream Tasks.org package                                                                      |
-| qbittorrent    | Pinned source tag contains upstream #24055; build the unpatched no-X package                              |
 | wpaperd-fix    | Pinned source contains 442b962; build the unpatched package                                               |
 
 Nautilus is notify-only. Ready notices print in every upstream-watch run
@@ -87,8 +86,6 @@ through the approved bot identity (`DISCORD_BOT_TOKEN` +
 `automation/upstream-notify-state` ref, so a persistent status pings exactly
 once. Workaround-holding watchers are `post-lock` instead — their cleanup PR
 is the notice, and the removed workaround file disarms the watcher.
-Sonarr/Jellyfin runtime checks are owned by the Pi adapter below, not by the
-GitHub watcher registry.
 
 `tridactyl-reader` is notify-only for #316. It reads `tridactyl-vim` from the
 pinned `firefox-addons` manifest and checks whether that release tag contains
@@ -97,29 +94,10 @@ the extension version. CI pings Discord when the pin is ready. Browser
 verification and removal of Obsidian Reader remain completion steps because
 this checkout has no Obsidian Reader declaration to remove.
 
-The Moonshine PR227 test build and its upstream watcher are retired. The
-runtime predicates of the host-owned watchers moved to Pi: the
-`fleet-readiness-probe` service evaluates the running Sonarr version, the
-Sonarr log gate, and Moonshine's runtime-vs-generated-unit match over SSH,
-enqueues a durable event per status change, and
-`fleet-readiness-deliver` posts queued events to Discord on an independent
-timer. It also runs after each Alpha convergence, non-blocking for the
-deployment. The replacement is verified on Pi (durable per-watcher states
-plus a drained event queue), so Alpha's `watch-moonshine-pr227` and
-`watch-sonarr-jellyfin` timers are disarmed; their units and scripts remain
-on Alpha and only Sonarr completion itself deletes them. The Sonarr/Jellyfin
-completion action moved with it: the deliverer runs Alpha's one-shot watch
-service after Discord accepts a delivered `sonarr-jellyfin` `ready` event.
-Notification and action are acknowledged separately: once a post is
-accepted, its acknowledgment is persisted and retry cycles re-run only the
-action, so an unreachable Alpha or a failing action never re-posts the
-notification. Completion is verified against Alpha's manager, not the
-start's exit code: the outcome is terminal only when the manager reports
-the completion-owned units not-found (the watcher self-deletes them once
-the scan drop and restart succeed); a start that gated out, a regressed
-pre-gate run, or silence from the transport keeps the event queued for
-retry, so the weekly Jellyfin scan drop cannot be orphaned by the
-retirement.
+The Moonshine PR227 test build and upstream watcher are retired. Pi still
+checks that Alpha's running Moonshine binary matches its generated unit and
+that the PR227 overrides are absent. The readiness deliverer drops queued
+Sonarr/Jellyfin events because the Sonarr completion action is retired.
 
 Run `python3 .github/scripts/upstream-readiness.test.py` for detector fixtures
 and `python3 .github/scripts/upstream-publish.test.py` for independent
@@ -129,7 +107,7 @@ publication, interruption recovery, drift rejection, and notification deduplicat
 
 `upstream-plan.py plan --old BASE --candidate CANDIDATE` runs **before** the lock
 updater publishes to main. Watcher contracts live in `modules/aspects/upstream/watchers.json` alongside the workaround modules.
-Watchers with `coupling: apply` (qbittorrent) break the
+Workarounds tracked with `coupling: apply` break the
 moment the candidate pin carries their fix — or any
 context-shifting bump of their package — so their file removal rides the lock
 candidate instead of racing the post-lock sweep. Readiness runs against the

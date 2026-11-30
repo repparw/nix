@@ -23,9 +23,14 @@ def lock(pin):
                       "h": {"locked": {"rev": "home-manager-pin"}}}}
 
 
+APPLY_WATCHER = "example-package"
+APPLY_PROBE = "nixosConfigurations.example.pkgs.example-package"
+APPLY_SPEC = {"mode": "post-lock", "input": "nixpkgs",
+              "coupling": "apply", "probe": APPLY_PROBE}
+
+
 class PlanTests(unittest.TestCase):
     def setUp(self):
-
         self.registry = json.loads((ROOT / "modules/aspects/upstream/watchers.json").read_text())
 
     def evaluate(self, old="old", new="new", readiness=None, probe=None,
@@ -48,19 +53,23 @@ class PlanTests(unittest.TestCase):
             self.evaluate()
 
     def test_apply_coupled_ready_diverts_the_lock(self):
+        self.registry[APPLY_WATCHER] = APPLY_SPEC
+
         def readiness(name):
-            return "PINNED-READY" if name == "qbittorrent" else "waiting-upstream"
+            return "PINNED-READY" if name == APPLY_WATCHER else "waiting-upstream"
         result = self.evaluate(readiness=readiness)
         self.assertEqual(result["action"], "atomic")
         self.assertTrue(result["automerge"])
-        self.assertEqual(result["atomic"], ["qbittorrent"])
+        self.assertEqual(result["atomic"], [APPLY_WATCHER])
 
     def test_apply_coupled_unavailable_blocks_the_lock(self):
+        self.registry[APPLY_WATCHER] = APPLY_SPEC
         result = self.evaluate(readiness=lambda name: "unavailable (CalledProcessError)")
         self.assertEqual(result["action"], "blocked")
         self.assertIn("unavailable", result["reason"])
 
     def test_apply_coupled_probe_failure_blocks_the_lock(self):
+        self.registry[APPLY_WATCHER] = APPLY_SPEC
         # Not ready, but the pin moved and the workaround no longer applies:
         # publishing the lock would break the fleet's build.
         result = self.evaluate(probe=lambda attribute: (False, "patch does not apply"))
@@ -68,39 +77,46 @@ class PlanTests(unittest.TestCase):
         self.assertIn("no longer applies", result["reason"])
 
     def test_apply_coupled_probe_pass_keeps_normal_publication(self):
+        self.registry[APPLY_WATCHER] = APPLY_SPEC
         result = self.evaluate(probe=lambda attribute: (True, ""))
         self.assertEqual(result["action"], "normal")
 
     def test_pin_unchanged_never_probes(self):
+        self.registry[APPLY_WATCHER] = APPLY_SPEC
+
         def explode(attribute):
             raise AssertionError("compatibility probe must run only when the pin moved")
         self.assertEqual(self.evaluate(old="old", new="old", probe=explode)["action"], "normal")
 
     def test_completed_apply_coupled_skips_probe_and_divert(self):
+        self.registry[APPLY_WATCHER] = APPLY_SPEC
         result = self.evaluate(readiness=lambda name: "completed",
                                probe=lambda attribute: (False, "must not run"))
         self.assertEqual(result["action"], "normal")
 
     def test_apply_coupled_probe_runs_only_for_active_watchers(self):
+        self.registry[APPLY_WATCHER] = APPLY_SPEC
         seen = []
         self.evaluate(probe=lambda attribute: (seen.append(attribute), (True, ""))[1])
-        self.assertEqual(seen, ["nixosConfigurations.alpha.config.containers.qbittorrent.config.services.qbittorrent.package"])
+        self.assertEqual(seen, [APPLY_PROBE])
 
     def test_apply_coupled_entries_declare_probes(self):
         apply_names = sorted(name for name, spec in self.registry.items()
                              if spec.get("coupling") == "apply")
-        self.assertEqual(apply_names, ["qbittorrent"])
         for name in apply_names:
             self.assertTrue(self.registry[name]["probe"], name)
 
 
     def test_unchanged_pin_skips_readiness(self):
+        self.registry[APPLY_WATCHER] = APPLY_SPEC
+
         def explode(_):
             raise AssertionError("readiness must not run without a nixpkgs change")
         result = self.evaluate(old="new", new="new", readiness=explode)
         self.assertEqual(result["action"], "normal")
 
     def test_default_readiness_runs_once_for_active_watchers(self):
+        self.registry[APPLY_WATCHER] = APPLY_SPEC
         selected = []
         def statuses(names):
             selected.append(names)
@@ -108,20 +124,22 @@ class PlanTests(unittest.TestCase):
         with patch.object(planner, "_candidate_readiness", side_effect=statuses):
             planner.plan(lock("old"), lock("new"), self.registry,
                          probe_fn=lambda _: (True, ""))
-        self.assertEqual(selected, [["qbittorrent"]])
+        self.assertEqual(selected, [[APPLY_WATCHER]])
 
     def test_real_probe_constructs_nix_expression_and_preserves_patch_phase(self):
+        self.registry[APPLY_WATCHER] = APPLY_SPEC
+
         class Done:
             returncode = 0
             stderr = ""
         with patch.object(planner.subprocess, "run", return_value=Done()) as run:
-            ok, _ = planner.nix_build_ok(self.registry["qbittorrent"]["probe"])
+            ok, _ = planner.nix_build_ok(self.registry[APPLY_WATCHER]["probe"])
         self.assertTrue(ok)
         args = run.call_args.args[0]
         self.assertIn("--expr", args)
         self.assertIn("--impure", args)
         expression = args[args.index("--expr") + 1]
-        self.assertIn("containers.qbittorrent.config.services.qbittorrent.package", expression)
+        self.assertIn(APPLY_PROBE, expression)
         self.assertIn("overrideAttrs", expression)
         self.assertNotIn("patchPhase =", expression)
         self.assertEqual(run.call_args.kwargs["env"]["UPSTREAM_WATCH_ROOT"],
@@ -184,7 +202,7 @@ class PlanTests(unittest.TestCase):
         spec.loader.exec_module(readiness)
         declarative_prs = {k for k, v in self.registry.items() if "pr" in v and "repo" in v}
         expected = declarative_prs | {
-            "qbittorrent", "wpaperd-fix",
+            "wpaperd-fix",
             "moonshine-0-18",
             "t3code-0-1-13",
             "t3code-browser-libs",
@@ -203,7 +221,7 @@ class PlanTests(unittest.TestCase):
 
     def test_registry_allows_retired_post_lock_watcher(self):
         self.registry = {
-            name: self.registry[name] for name in ("nautilus-module", "qbittorrent")
+            name: self.registry[name] for name in ("nautilus-module", "wpaperd-fix")
         }
         with tempfile.TemporaryDirectory() as checkout, patch(f"{__name__}.ROOT", Path(checkout)):
             self.test_registry_explicitly_limits_publication()

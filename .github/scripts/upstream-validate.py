@@ -91,10 +91,8 @@ def validate(name, architecture):
     elif name == "opencode-browse":
         command("nix", "build", "--no-link", "--no-update-lock-file",
                 ".#checks.x86_64-linux.browse-mcp")
-    elif name in ("tasks-org", "wpaperd-fix", "qbittorrent"):
-        attribute = {"tasks-org": "alpha.pkgs.tasks-org", "wpaperd-fix": "alpha.pkgs.wpaperd",
-                     "qbittorrent": "alpha.config.containers.qbittorrent.config.services.qbittorrent.package"}[name]
-        build(attribute)
+    elif name in ("tasks-org", "wpaperd-fix"):
+        build({"tasks-org": "alpha.pkgs.tasks-org", "wpaperd-fix": "alpha.pkgs.wpaperd"}[name])
     else:
         registry = json.loads((ROOT / "modules/aspects/upstream/watchers.json").read_text())
         spec = registry.get(name, {})

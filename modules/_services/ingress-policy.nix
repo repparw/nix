@@ -5,26 +5,16 @@
   serviceUrl,
 }:
 let
-  routableDefinitions = lib.filterAttrs (
-    name: service: service.hostname != null && name != "qbittorrent"
-  ) definitions;
+  routableDefinitions = lib.filterAttrs (_: service: service.hostname != null) definitions;
   proxyableDefinitions = lib.filterAttrs (_: service: service.port != null) definitions;
   unsupportedExternal = lib.attrNames (
-    lib.filterAttrs (
-      name: service:
-      service.auth == "external"
-      && (name != "qbittorrent" || service.hostname == null || service.port == null)
-    ) definitions
+    lib.filterAttrs (_: service: service.auth == "external") definitions
   );
   hasServiceHost = name: builtins.hasAttr name definitions && definitions.${name}.hostname != null;
   serviceHost = name: "${definitions.${name}.hostname}.${domain}";
   apiServiceNames = lib.filter hasServiceHost [
-    "bazarr"
     "paperless"
-    "qbittorrent"
-    "radarr"
     "miniflux"
-    "sonarr"
   ];
   paperShareRules = lib.optional (hasServiceHost "paperless") {
     domain = [ (serviceHost "paperless") ];
@@ -100,25 +90,12 @@ if unsupportedExternal != [ ] then
 else
   {
     traefik = {
-      routers =
-        lib.mapAttrs mkRouter routableDefinitions
-        // {
-          glance = {
-            rule = "Host(`${domain}`)";
-            service = "glance";
-          };
-        }
-        // lib.optionalAttrs (hasServiceHost "qbittorrent") {
-          qbittorrent = {
-            rule = "Host(`${serviceHost "qbittorrent"}`) && !PathPrefix(`/api`)";
-            service = "qbittorrent";
-            middlewares = [ "qbit-auth" ];
-          };
-          qbittorrent-api = {
-            rule = "Host(`${serviceHost "qbittorrent"}`) && PathPrefix(`/api`)";
-            service = "qbittorrent";
-          };
+      routers = lib.mapAttrs mkRouter routableDefinitions // {
+        glance = {
+          rule = "Host(`${domain}`)";
+          service = "glance";
         };
+      };
       middlewares = {
         authelia.forwardAuth = {
           address = "${serviceUrl "authelia"}/api/authz/forward-auth";
@@ -130,11 +107,6 @@ else
             "Remote-Name"
           ];
         };
-        qbit-auth.chain.middlewares = [
-          "authelia"
-          "qbit-basic-auth"
-        ];
-        qbit-basic-auth.headers.customRequestHeaders.Authorization = "{{ env `QBIT_AUTH` }}";
       };
       services = lib.mapAttrs (name: _: mkBackend name) proxyableDefinitions;
     };
