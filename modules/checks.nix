@@ -230,6 +230,9 @@
               probe = pkgs.writeText "fleet-health-probe-test.sh" (
                 builtins.unsafeDiscardStringContext inputs.self.nixosConfigurations.pi.config.modules.fleet-health.probe.text
               );
+              launcher = pkgs.writeText "fleet-deploy-launcher-test.sh" (
+                builtins.unsafeDiscardStringContext inputs.self.nixosConfigurations.pi.config.systemd.services.fleet-deploy.script
+              );
             in
             assert retainedJobsHaveHooks;
             assert collectorsAreInstalled;
@@ -245,6 +248,7 @@
                   util-linux
                 ];
                 FLEET_HEALTH_PROBE = probe;
+                FLEET_DEPLOY_LAUNCHER = launcher;
                 FLEET_UNIT_SOURCE = ./aspects/fleet-unit-state;
                 TEST_BASH = "${pkgs.bash}/bin/bash";
               }
