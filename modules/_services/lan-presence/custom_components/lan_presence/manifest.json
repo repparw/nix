@@ -1,0 +1,10 @@
+{
+  "domain": "lan_presence",
+  "name": "Pi LAN Presence",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["device_tracker"],
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "version": "1.0.0"
+}
