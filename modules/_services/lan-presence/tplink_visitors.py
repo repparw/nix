@@ -16,13 +16,14 @@ Classification:
              name through the notification reply field.
 """
 import json, sys, time, os, re, fcntl
+from functools import cache
+
 from custom_components.lan_presence.mac import visitor_key
 
 CFG = os.environ.get("TPTK_CONFIG", "/var/lib/hass")
 STATE_F = CFG + "/tplink_visitor_state.json"
 OUTBOX_F = CFG + "/tplink_visitor_outbox.json"
 LOG_F = CFG + "/tplink_visitor_events.log"
-REG_F = CFG + "/.storage/core.entity_registry"
 NEW_VISIT_GAP = 900          # seconds since departure -> new visit
 PENDING_REPROMPT = 86400     # re-arm identification prompt once a day
 MAX_LOG = 4000
@@ -67,14 +68,19 @@ def norm_mac(mac):
 
 def lookup_registry(mac):
     """Return the entity registry entry for a LAN tracker, or None."""
-    want = norm_mac(mac)
-    reg = load(REG_F, {})
-    for e in reg.get("data", {}).get("entities", []):
-        if e.get("platform") == "lan_presence":
-            uid = norm_mac(e.get("unique_id"))
-            if uid == want:
-                return e
-    return None
+    return tracker_registry().get(norm_mac(mac))
+
+
+@cache
+def tracker_registry():
+    # HA saves the registry asynchronously. Use the live entries so a prompt
+    # reply can rename a tracker as soon as the arrival event is published.
+    entries = ha_ws({"type": "config/entity_registry/list"})
+    return {
+        norm_mac(entry["unique_id"]): entry
+        for entry in entries
+        if entry["platform"] == "lan_presence"
+    }
 
 
 def lookup_entity(mac):
@@ -118,8 +124,8 @@ def ha_call(method, url, payload=None):
     return ha_request(method, url, payload).status_code
 
 
-def ha_entity_update(entity_id, name=None, labels=None):
-    """Rename a tracker entity and set its labels over the websocket API."""
+def ha_ws(payload):
+    """Run one authenticated Home Assistant websocket command."""
     import asyncio
     import aiohttp
 
@@ -130,22 +136,31 @@ def ha_entity_update(entity_id, name=None, labels=None):
                 await ws.send_json({"type": "auth", "access_token": ha_token()})
                 msg = await ws.receive_json()
                 if msg.get("type") != "auth_ok":
-                    raise RuntimeError(f"websocket auth failed: {msg}")
-                payload = {"id": 1, "type": "config/entity_registry/update",
-                           "entity_id": entity_id}
-                if name is not None:
-                    payload["name"] = name
-                if labels is not None:
-                    payload["labels"] = labels
-                await ws.send_json(payload)
+                    raise RuntimeError("Home Assistant websocket authentication failed")
+                await ws.send_json({"id": 1, **payload})
                 while True:
                     msg = await ws.receive_json()
                     if msg.get("id") == 1:
                         if not msg.get("success"):
-                            raise RuntimeError(f"entity update failed: {msg}")
-                        return
+                            raise RuntimeError(f"Home Assistant websocket command failed: {msg['error']['code']}")
+                        return msg.get("result")
 
-    asyncio.run(run())
+    async def timed_run():
+        async with asyncio.timeout(10):
+            return await run()
+
+    return asyncio.run(timed_run())
+
+
+def ha_entity_update(entity_id, name=None, labels=None):
+    """Rename a tracker entity and set its labels."""
+    payload = {"type": "config/entity_registry/update", "entity_id": entity_id}
+    if name is not None:
+        payload["name"] = name
+    if labels is not None:
+        payload["labels"] = labels
+    ha_ws(payload)
+    tracker_registry.cache_clear()
 
 
 def person_map():

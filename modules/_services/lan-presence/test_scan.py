@@ -1,5 +1,7 @@
 import ipaddress
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -59,6 +61,24 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(scan.snapshot(previous, set(), network, 300)["devices"][PHONE], 1)
         network = ["eth0", "192.168.0.0/24"]
         self.assertEqual(scan.snapshot(previous, set(), network, 90)["devices"][PHONE], 1)
+
+    def test_interrupted_publish_keeps_previous_snapshot_readable(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "snapshot.json"
+            previous = {"sampled_at": 0, "network": ["eth0", "192.168.1.0/24"], "devices": {}}
+            path.write_text(json.dumps(previous))
+            source = ipaddress.IPv4Interface("192.168.1.4/24")
+            with (
+                patch.object(scan, "SNAPSHOT", path),
+                patch.object(scan, "scan_lan", return_value=("eth0", source, "192.168.1.1")),
+                patch.object(scan, "arp_replies", return_value={PHONE}),
+                patch.object(scan.time, "time", return_value=30),
+                patch.object(Path, "replace", side_effect=OSError("interrupted")),
+            ):
+                with self.assertRaisesRegex(OSError, "interrupted"):
+                    scan.main()
+            self.assertEqual(json.loads(path.read_text()), previous)
+            self.assertEqual(json.loads(path.with_suffix(".tmp").read_text())["devices"], {PHONE: 0})
 
 
 if __name__ == "__main__":
