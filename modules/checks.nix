@@ -88,6 +88,10 @@
           grafana-alert-triage =
             (import ./aspects/services/hermes-alert/_package.nix { inherit pkgs; }).check;
           bna-bills = (import ./aspects/services/bna-bills/_package.nix { inherit pkgs; }).check;
+          lan-presence = pkgs.runCommand "check-lan-presence" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+            python3 -B -m unittest discover -s ${./_services/lan-presence} -v
+            touch "$out"
+          '';
           coredump-collector =
             pkgs.runCommand "check-coredump-collector" { nativeBuildInputs = [ pkgs.python3 ]; }
               ''
