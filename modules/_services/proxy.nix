@@ -51,6 +51,7 @@ in
         debug = false;
       };
       certificatesResolvers.cloudflare.acme = {
+        keyType = "EC256";
         email = "ubritos@gmail.com";
         dnsChallenge = {
           provider = "cloudflare";
