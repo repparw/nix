@@ -125,6 +125,52 @@ test('all successful checks pass and invalid or empty selections cannot pass sil
   }
 });
 
+test('offline preparation falls back to locked GitHub archives and reuses cached inputs', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'ci-input-test-'));
+  try {
+    const cache = join(directory, 'cache');
+    const bash = spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
+    writeFileSync(join(directory, 'nix'), `#!${bash}
+echo "$*" >> calls
+case "$1 $2" in
+  'flake archive')
+    [[ -f prefetched || -f restored ]] || exit 1
+    echo '{"path":"/nix/store/root","inputs":{"child":{"path":"/nix/store/child"}}}'
+    ;;
+  'store prefetch-file') touch prefetched ;;
+  'copy --to') mkdir -p cache; touch cache/nix-cache-info ;;
+  'copy --all') touch restored ;;
+esac
+`, { mode: 0o755 });
+    writeFileSync(join(directory, 'flake.lock'), JSON.stringify({ nodes: {
+      source: { locked: { type: 'github', owner: 'example', repo: 'source', rev: 'commit', narHash: 'locked-hash' } },
+      other: { locked: { type: 'gitlab', owner: 'example', repo: 'other', rev: 'commit', narHash: 'other-hash' } },
+    } }));
+    const run = () => {
+      const result = spawnSync('bash', [join(root, '.github/scripts/prepare-offline-eval.sh'), cache], {
+        cwd: directory, encoding: 'utf8', env: { ...process.env, PATH: `${directory}:${process.env.PATH}` },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return readFileSync(join(directory, 'calls'), 'utf8').trim().split('\n');
+    };
+    const cold = run();
+    assert.deepEqual(cold, [
+      'flake archive --no-update-lock-file --json',
+      'store prefetch-file --unpack --name source --expected-hash locked-hash https://codeload.github.com/example/source/tar.gz/commit',
+      'flake archive --no-update-lock-file --json',
+      `copy --to file://${cache}?compression=zstd /nix/store/child`,
+      'build --no-update-lock-file --no-link --inputs-from . nixpkgs#base16-schemes',
+    ]);
+    rmSync(join(directory, 'prefetched'));
+    assert.deepEqual(run().slice(cold.length), [
+      `copy --all --from file://${cache}`,
+      'flake archive --no-update-lock-file --json',
+      cold.at(-1),
+    ]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test('docs-only PRs skip the workflow watcher tests but code changes retain them', () => {
   const watcherGroup = validation.match(/name: Test upstream watcher predicates and publication lifecycle\n\s+if: matrix.group == '([^']+)'/)[1];
