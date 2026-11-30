@@ -7,7 +7,7 @@
   makeWrapper,
 }:
 let
-  version = "1.3.0";
+  version = "1.3.1";
   upstream = "https://raw.githubusercontent.com/sparky8512/starlink-grpc-tools/v${version}";
 in
 # nixpkgs' python3Packages.starlink-grpc-core builds only the library from the
@@ -28,7 +28,7 @@ stdenvNoCC.mkDerivation {
     install -m 0444 ${
       fetchurl {
         url = "${upstream}/dish_grpc_prometheus.py";
-        hash = "sha256-nMRZQVQaeCRoxQDx22gW87tPQM57Y1CCyTJ/DftJpw8=";
+        hash = "sha256-UBE2ANp7y0sZeq4w7pT0rR6luqr5yq3rx3EM+pHFrq0=";
       }
     } "$out/lib/dish_grpc_prometheus.py"
     install -m 0444 ${
