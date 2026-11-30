@@ -5,7 +5,7 @@
 
   inputs = {
     cursor-plugins = {
-      url = "github:cursor/plugins";
+      url = "git+https://github.com/cursor/plugins.git";
       flake = false;
     };
     den.url = "github:denful/den/latest";

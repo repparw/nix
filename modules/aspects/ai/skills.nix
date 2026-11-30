@@ -6,7 +6,7 @@
 }:
 {
   flake-file.inputs.cursor-plugins = {
-    url = "github:cursor/plugins";
+    url = "git+https://github.com/cursor/plugins.git";
     flake = false;
   };
   flake-file.inputs.mattpocock-skills = {
