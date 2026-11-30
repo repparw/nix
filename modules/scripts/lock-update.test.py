@@ -50,14 +50,14 @@ class LockUpdate(unittest.TestCase):
 
         registry = {
 
-            "qbittorrent": {"mode": "post-lock", "input": "nixpkgs",
+            "wpaperd-fix": {"mode": "post-lock", "input": "nixpkgs",
                                 "coupling": "apply",
-                                "probe": "nixosConfigurations.alpha.config.containers.qbittorrent.config.services.qbittorrent.package"},
+                                "probe": "nixosConfigurations.alpha.pkgs.wpaperd"},
         }
         (self.checkout / "modules/aspects/upstream/watchers.json").write_text(json.dumps(registry, indent=2))
-        workaround = self.checkout / "modules/aspects/upstream/qbittorrent.nix"
+        workaround = self.checkout / "modules/aspects/upstream/wpaperd-fix.nix"
         workaround.parent.mkdir(parents=True, exist_ok=True)
-        workaround.write_text("keep\nqbittorrent-nox.overrideAttrs\nworkaround\n")
+        workaround.write_text("keep\nwpaperd.overrideAttrs\nworkaround\n")
         (self.checkout / "flake.lock").write_text(lock_fixture("old"))
         self.git("add", ".", cwd=self.checkout)
         self.git("commit", "-m", "fixture", cwd=self.checkout)
@@ -138,13 +138,11 @@ class LockUpdate(unittest.TestCase):
             "        sys.exit(0)\n"
             "    if endpoint.endswith('/commits/nixos-unstable'):\n"
             "        print(json.dumps({'sha':'channel'})); sys.exit(0)\n"
-            "    if '/pulls/24055' in endpoint:\n"
-            "        print(json.dumps({'merged': True, 'merge_commit_sha': 'fix'})); sys.exit(0)\n"
             "    if '/contents/' in endpoint:\n"
             "        import base64\n"
             "        ref = endpoint.split('ref=')[1].split('&')[0] if 'ref=' in endpoint else ''\n"
             "        pinned = os.environ['FIXTURE_ATOMIC_READY'] == '1' or (root/'atomic-pr').exists()\n"
-            "        body = b'rev = \"fix\";' if (pinned and ref in ('new', 'channel')) else b'rev = \"other\";'\n"
+            "        body = b'rev = \"new\";' if (pinned and ref in ('new', 'channel')) else b'rev = \"other\";'\n"
             "        print(json.dumps({'content': base64.b64encode(body).decode()})); sys.exit(0)\n"
             "    if 'branch=automation/atomic-cleanup' in args:\n"
             "        if 'event=pull_request' in args:\n"
@@ -404,7 +402,7 @@ class LockUpdate(unittest.TestCase):
         self.assertEqual(self.git("--git-dir", str(self.remote), "show", "automation/atomic-cleanup:flake.lock"), lock_fixture("new"))
         self.assertNotEqual(subprocess.run(
             ["git", "--git-dir", str(self.remote), "cat-file", "-e",
-             "automation/atomic-cleanup:modules/aspects/upstream/qbittorrent.nix"],
+             "automation/atomic-cleanup:modules/aspects/upstream/wpaperd-fix.nix"],
             capture_output=True).returncode, 0)
         self.assertFalse(any(r[:2] == ["workflow", "run"] for r in self.requests))
         self.assertTrue(any("event=pull_request" in r and "ci.yml/runs" in str(r) for r in self.requests))
@@ -535,7 +533,7 @@ class LockUpdate(unittest.TestCase):
         self.assertEqual(self.update(atomic_ready=True).returncode, 0)
         tip = self.atomic_sha()
         self.git("switch", "--quiet", "main", cwd=self.checkout)
-        p = self.checkout / "modules/aspects/upstream/qbittorrent.nix"
+        p = self.checkout / "modules/aspects/upstream/wpaperd-fix.nix"
         p.write_text("edited on main\\n")
         self.git("add", str(p), cwd=self.checkout)
         self.git("commit", "--quiet", "-m", "edit workaround", cwd=self.checkout)
@@ -543,7 +541,7 @@ class LockUpdate(unittest.TestCase):
         self.main = self.git("rev-parse", "HEAD", cwd=self.checkout)
         second = self.update(change=False)
         self.assertNotEqual(second.returncode, 0)
-        self.assertIn("main changed modules/aspects/upstream/qbittorrent.nix", second.stderr)
+        self.assertIn("main changed modules/aspects/upstream/wpaperd-fix.nix", second.stderr)
         self.assertEqual(self.atomic_sha(), tip)
         self.assertFalse(any(r[:2] == ["pr", "merge"] and "--match-head-commit" in r for r in self.requests))
 
@@ -552,7 +550,7 @@ class LockUpdate(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first.stderr)
         self.git("fetch", "--quiet", "origin", "automation/atomic-cleanup", cwd=self.checkout)
         self.git("switch", "--quiet", "--detach", "FETCH_HEAD", cwd=self.checkout)
-        arr = self.checkout / "modules/aspects/upstream/qbittorrent.nix"
+        arr = self.checkout / "modules/aspects/upstream/wpaperd-fix.nix"
         arr.parent.mkdir(parents=True, exist_ok=True)
         arr.write_text("tampered\n")
         self.git("add", ".", cwd=self.checkout)
@@ -648,7 +646,7 @@ class LockUpdate(unittest.TestCase):
         self.git("init", "--quiet", str(prov_repo))
         (prov_repo / "provenance.json").write_text(json.dumps({
             "base": base, "sha": tampered,
-            "watchers": "qbittorrent", "lock": lock_blob}))
+            "watchers": "wpaperd-fix", "lock": lock_blob}))
         self.git("add", "provenance.json", cwd=prov_repo)
         self.git("-c", "user.name=fixture", "-c", "user.email=fixture@example.test",
                  "commit", "--quiet", "-m", "forged", cwd=prov_repo)
@@ -657,7 +655,7 @@ class LockUpdate(unittest.TestCase):
                  f"{forged}:refs/heads/automation/atomic-cleanup-provenance",
                  cwd=prov_repo)
         (self.root / "atomic-body").write_text(
-            f"forged\n\n<!-- atomic-provenance base={base} sha={tampered} watchers=qbittorrent -->")
+            f"forged\n\n<!-- atomic-provenance base={base} sha={tampered} watchers=wpaperd-fix -->")
         self.git("switch", "--quiet", "main", cwd=self.checkout)
         second = self.update()
         self.assertNotEqual(second.returncode, 0)
@@ -708,7 +706,7 @@ class LockUpdate(unittest.TestCase):
             "automation/atomic-cleanup-provenance:provenance.json"))
         self.assertEqual(record["sha"], tip)
         self.assertEqual(record["base"], self.main)
-        self.assertEqual(record["watchers"], "qbittorrent")
+        self.assertEqual(record["watchers"], "wpaperd-fix")
         self.assertEqual(record["lock"], self.git(
             "--git-dir", str(self.remote), "rev-parse", f"{tip}:flake.lock"))
         body = (self.root / "atomic-body").read_text()
