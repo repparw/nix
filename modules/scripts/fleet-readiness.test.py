@@ -11,10 +11,6 @@ import unittest
 PROBE_SOURCE = Path(sys.argv.pop(1)).read_text()
 DELIVER_SOURCE = Path(sys.argv.pop(1)).read_text()
 
-WAITING_SONARR = "version=4.0.19.2979\nlog_read=true\nunauthorized=false\n"
-READY_SONARR = "version=4.0.20.3014\nlog_read=true\nunauthorized=false\n"
-SONARR_401 = "version=4.0.20.3014\nlog_read=true\nunauthorized=true\n"
-SONARR_NO_PROCESS = "version=\nlog_read=true\nunauthorized=false\n"
 WAITING_MOONSHINE = (
     "runtime_override=true\npersistent_override=false\ncandidate_root=true\n"
     "stream_active=true\nrunning_exe=/nix/store/candidate/bin/moonshine\n"
@@ -34,46 +30,7 @@ if [ -f "$FIXTURE/ssh-fail" ]; then
   echo "ssh: connection refused" >&2
   exit 255
 fi
-case "$*" in
-  *"fleet-readiness-completion"*)
-    : > "$FIXTURE/show-count" 2>/dev/null
-    body=$(cat)
-    fakebin="$FIXTURE/fakebin"
-    mkdir -p "$fakebin"
-    cat > "$fakebin/systemctl" <<'FAKE'
-#!/bin/sh
-if printf '%s' "$*" | grep -q "show watch-sonarr-jellyfin.service"; then
-  n=$(cat "$FIXTURE/show-count" 2>/dev/null || echo 0)
-  n=$((n + 1))
-  echo "$n" > "$FIXTURE/show-count"
-  if [ -f "$FIXTURE/ssh-completion-gone" ]; then
-    echo "LoadState=not-found"
-  elif [ -f "$FIXTURE/ssh-completion-keeps-loaded" ]; then
-    echo "LoadState=loaded"
-  elif [ -f "$FIXTURE/ssh-completion-manager-fail" ]; then
-    exit 1
-  elif [ "$n" -ge 2 ]; then
-    echo "LoadState=not-found"
-  else
-    echo "LoadState=loaded"
-  fi
-  exit 0
-fi
-if printf '%s' "$*" | grep -q "start watch-sonarr-jellyfin.service"; then
-  printf '%s\\n' "$*" >> "$FIXTURE/ssh-completion-calls"
-  if [ -f "$FIXTURE/ssh-completion-fails" ]; then
-    exit 1
-  fi
-  exit 0
-fi
-exit 1
-FAKE
-    chmod +x "$fakebin/systemctl"
-    PATH="$fakebin:$PATH" sh -c "$body"
-    exit $?;;
-  *)
-    cat "$FIXTURE/ssh-response";;
-esac
+cat "$FIXTURE/ssh-response"
 """
 
 DISCORD_STUB = """\
@@ -127,10 +84,6 @@ class Readiness(unittest.TestCase):
             text=True, capture_output=True,
         )
 
-    def completion_calls(self):
-        path = self.fix / "ssh-completion-calls"
-        return len(path.read_text().splitlines()) if path.exists() else 0
-
     def events(self, state):
         events = [json.loads(p.read_text()) for p in (state / "readiness-events").glob("*.json")]
         return sorted(events, key=lambda event: event["timestamp_us"])
@@ -145,62 +98,7 @@ class Readiness(unittest.TestCase):
         self.setUpProbe()
         state = self.root / "state"
         self.assertNotEqual(self.run_probe(state, watcher="nope").returncode, 0)
-        self.assertNotEqual(self.run_probe(state, watcher="sonarr-jellyfin; rm -rf /").returncode, 0)
-
-    def test_not_ready_then_ready_notifies_once_per_transition(self):
-        self.setUpProbe()
-        state = self.root / "state"
-        result = self.run_probe(state, watcher="sonarr-jellyfin", response=WAITING_SONARR)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        events = self.events(state)
-        self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["status"], "waiting")
-        self.assertEqual(events[0]["watcher"], "sonarr-jellyfin")
-        self.assertIn("4.0.19.2979", events[0]["message"])
-        self.assertEqual(self.last(state, "sonarr-jellyfin")["status"], "waiting")
-
-        self.run_probe(state, watcher="sonarr-jellyfin", response=WAITING_SONARR)
-        self.assertEqual(len(self.events(state)), 1, "same status must not re-notify")
-
-        self.run_probe(state, watcher="sonarr-jellyfin", response=READY_SONARR)
-        events = self.events(state)
-        self.assertEqual(len(events), 2)
-        self.assertEqual(events[1]["status"], "ready")
-        self.assertIn("4.0.20.3014", events[1]["message"])
-        self.assertIn("no 401", events[1]["message"])
-        self.assertEqual(self.last(state, "sonarr-jellyfin")["status"], "ready")
-
-        self.run_probe(state, watcher="sonarr-jellyfin", response=READY_SONARR)
-        self.assertEqual(len(self.events(state)), 2)
-
-    def test_ready_requires_running_fix_and_clean_log(self):
-        self.setUpProbe()
-        state = self.root / "state"
-        self.run_probe(state, watcher="sonarr-jellyfin", response=SONARR_401)
-        events = self.events(state)
-        self.assertEqual(events[0]["status"], "waiting")
-        self.assertIn("401", events[0]["message"])
-        state2 = self.root / "state2"
-        self.run_probe(state2, watcher="sonarr-jellyfin", response=SONARR_NO_PROCESS)
-        events = self.events(state2)
-        self.assertEqual(events[0]["status"], "waiting")
-        self.assertIn("process not found", events[0]["message"])
-
-
-    def test_sonarr_unreadable_log_cannot_be_ready(self):
-        self.setUpProbe()
-        state = self.root / "sonarr-missing-log"
-        response = "version=4.0.20.3014\nlog_read=false\nunauthorized=false\n"
-        result = self.run_probe(state, watcher="sonarr-jellyfin", response=response)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        event = self.events(state)[0]
-        self.assertEqual(event["status"], "waiting")
-        self.assertIn("unavailable", event["detail"])
-        missing_401 = self.root / "sonarr-missing-401"
-        result = self.run_probe(missing_401, watcher="sonarr-jellyfin",
-                                response="version=4.0.20.3014" + chr(10) + "log_read=true" + chr(10))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.events(missing_401)[0]["status"], "waiting")
+        self.assertNotEqual(self.run_probe(state, watcher="moonshine-pr227-runtime; invalid").returncode, 0)
 
     def test_moonshine_ready_requires_running_generated_binary(self):
         self.setUpProbe()
@@ -229,16 +127,16 @@ class Readiness(unittest.TestCase):
     def test_unavailable_keeps_previous_status_and_resumes(self):
         self.setUpProbe()
         state = self.root / "state"
-        self.run_probe(state, watcher="sonarr-jellyfin", response=WAITING_SONARR)
+        self.run_probe(state, watcher="moonshine-pr227-runtime", response=WAITING_MOONSHINE)
         self.assertEqual(len(self.events(state)), 1)
 
-        result = self.run_probe(state, watcher="sonarr-jellyfin", fail=True)
+        result = self.run_probe(state, watcher="moonshine-pr227-runtime", fail=True)
         self.assertEqual(result.returncode, 0, "an unreachable Alpha must never fail the caller")
         self.assertIn("unavailable", result.stderr)
         self.assertEqual(len(self.events(state)), 1)
-        self.assertEqual(self.last(state, "sonarr-jellyfin")["status"], "waiting")
+        self.assertEqual(self.last(state, "moonshine-pr227-runtime")["status"], "waiting")
 
-        self.run_probe(state, watcher="sonarr-jellyfin", response=READY_SONARR)
+        self.run_probe(state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE)
         events = self.events(state)
         self.assertEqual(len(events), 2, "resume after failure reports the pending transition")
         self.assertEqual(events[1]["status"], "ready")
@@ -269,31 +167,21 @@ class Readiness(unittest.TestCase):
         self.assertEqual(events[1]["status"], "ready")
         self.assertIn("runtime matches its generated unit", events[1]["message"])
 
-    def test_full_pass_covers_both_watchers(self):
-        self.setUpProbe()
-        state = self.root / "state"
-        result = self.run_probe(state, response=READY_SONARR)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        events = {event["watcher"]: event for event in self.events(state)}
-        self.assertEqual(sorted(events), ["moonshine-pr227-runtime", "sonarr-jellyfin"])
-        self.assertEqual(events["sonarr-jellyfin"]["status"], "ready")
-        self.assertEqual(events["moonshine-pr227-runtime"]["status"], "waiting")
-
     def test_events_carry_complete_protocol(self):
         self.setUpProbe()
         state = self.root / "state"
-        self.run_probe(state, watcher="sonarr-jellyfin", response=READY_SONARR)
+        self.run_probe(state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE)
         event = self.events(state)[0]
         self.assertEqual(event["schema_version"], 1)
         self.assertEqual(event["kind"], "readiness")
         self.assertRegex(event["event_id"], r"^[0-9a-f]{64}$")
         self.assertIsInstance(event["timestamp_us"], int)
-        self.assertEqual(event["detail"], "sonarr 4.0.20.3014 running; no 401 in recent sonarr log")
+        self.assertIn("matches its generated unit", event["detail"])
 
     def test_deliverer_posts_once_and_acks(self):
         self.setUpProbe()
         state = self.root / "state"
-        self.run_probe(state, watcher="sonarr-jellyfin", response=READY_SONARR)
+        self.run_probe(state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE)
         entries = sorted((state / "readiness-events").glob("*.json"))
         self.assertEqual(len(entries), 1)
 
@@ -303,9 +191,9 @@ class Readiness(unittest.TestCase):
         calls = (self.fix / "discord-calls").read_text().splitlines()
         self.assertEqual(len(calls), 1)
         self.assertIn("post", calls[0])
-        self.assertIn("4.0.20.3014", calls[0])
+        self.assertIn("ready", calls[0])
 
-        self.run_probe(state, watcher="sonarr-jellyfin", response=WAITING_SONARR)
+        self.run_probe(state, watcher="moonshine-pr227-runtime", response=WAITING_MOONSHINE)
         (self.fix / "discord-calls").unlink(missing_ok=True)
         (self.fix / "discord-fails").write_text("1")
         result = self.run_deliver(state)
@@ -323,8 +211,8 @@ class Readiness(unittest.TestCase):
     def test_three_undelivered_transitions_remain_distinct_and_ordered(self):
         self.setUpProbe()
         state = self.root / "cycle"
-        for response in (WAITING_SONARR, READY_SONARR, WAITING_SONARR):
-            result = self.run_probe(state, watcher="sonarr-jellyfin", response=response)
+        for response in (WAITING_MOONSHINE, READY_MOONSHINE, WAITING_MOONSHINE):
+            result = self.run_probe(state, watcher="moonshine-pr227-runtime", response=response)
             self.assertEqual(result.returncode, 0, result.stderr)
         events = self.events(state)
         self.assertEqual([event["status"] for event in events], ["waiting", "ready", "waiting"])
@@ -333,9 +221,9 @@ class Readiness(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = (self.fix / "discord-calls").read_text().splitlines()
         self.assertEqual(len(calls), 3)
-        self.assertIn("4.0.19.2979", calls[0])
-        self.assertIn("4.0.20.3014", calls[1])
-        self.assertIn("4.0.19.2979", calls[2])
+        self.assertIn("waiting", calls[0])
+        self.assertIn("ready", calls[1])
+        self.assertIn("waiting", calls[2])
         self.assertEqual(list((state / "readiness-events").glob("*.json")), [])
 
     def test_deliverer_skips_malformed_entries_without_posting(self):
@@ -348,108 +236,22 @@ class Readiness(unittest.TestCase):
         self.assertEqual(len(list((state / "readiness-events").glob("*.json"))), 2)
         self.assertFalse((self.fix / "discord-calls").exists())
 
-    def test_delivered_ready_event_runs_alpha_completion(self):
+    def test_deliverer_discards_retired_events(self):
         self.setUpProbe()
         state = self.root / "state"
-        result = self.run_probe(state, watcher="sonarr-jellyfin", response=READY_SONARR)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        result = self.run_deliver(state)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.completion_calls(), 1, "a ready transition must run Alpha's completion one-shot")
-        self.assertEqual(len(list((state / "readiness-events").glob("*.json"))), 0)
-        self.assertEqual((self.fix / "discord-calls").read_text().count("post"), 1)
-
-    def test_failed_completion_retries_action_but_not_notification(self):
-        self.setUpProbe()
-        state = self.root / "state"
-        self.run_probe(state, watcher="sonarr-jellyfin", response=READY_SONARR)
-        (self.fix / "ssh-completion-fails").write_text("1")
-        result = self.run_deliver(state)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.completion_calls(), 1)
-        self.assertEqual(len(list((state / "readiness-events").glob("*.json"))), 1,
-                         "a failed action must keep the event queued")
-        self.assertEqual((self.fix / "discord-calls").read_text().count("post"), 1)
-        (self.fix / "ssh-completion-fails").unlink()
-        result = self.run_deliver(state)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.completion_calls(), 2, "the next cycle must retry the action")
-        self.assertEqual((self.fix / "discord-calls").read_text().count("post"), 1,
-                         "a retried action must not post the notification again")
-        self.assertEqual(len(list((state / "readiness-events").glob("*.json"))), 0)
-
-    def test_regressed_conditions_keep_completion_pending(self):
-        self.setUpProbe()
-        state = self.root / "state"
-        self.run_probe(state, watcher="sonarr-jellyfin", response=READY_SONARR)
-        (self.fix / "ssh-completion-keeps-loaded").write_text("1")
-        result = self.run_deliver(state)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.completion_calls(), 1, "the one-shot must actually run")
-        self.assertEqual(len(list((state / "readiness-events").glob("*.json"))), 1,
-                         "an uncompleted cutover keeps the event pending")
-        result = self.run_deliver(state)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.fix / "discord-calls").read_text().count("post"), 1,
-                         "pending action retries must not re-post the notification")
-
-    def test_self_deleted_unit_is_terminal_clean(self):
-        self.setUpProbe()
-        state = self.root / "state"
-        self.run_probe(state, watcher="sonarr-jellyfin", response=READY_SONARR)
-        (self.fix / "ssh-completion-gone").write_text("1")
-        result = self.run_deliver(state)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.completion_calls(), 0,
-                         "a manager-reported missing unit needs no start attempt")
-        self.assertEqual(len(list((state / "readiness-events").glob("*.json"))), 0)
-
-    def test_manager_unanswered_is_retryable_not_finished(self):
-        self.setUpProbe()
-        state = self.root / "state"
-        self.run_probe(state, watcher="sonarr-jellyfin", response=READY_SONARR)
-        (self.fix / "ssh-completion-manager-fail").write_text("1")
-        result = self.run_deliver(state)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(list((state / "readiness-events").glob("*.json"))), 1,
-                         "an unanswered manager keeps the event queued")
-        self.assertEqual((self.fix / "discord-calls").read_text().count("post"), 1)
-
-    def test_ssh_transport_failure_keeps_queued_event(self):
-        self.setUpProbe()
-        state = self.root / "state"
-        self.run_probe(state, watcher="sonarr-jellyfin", response=READY_SONARR)
-        (self.fix / "ssh-fail").write_text("1")
-        result = self.run_deliver(state)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        entries = list((state / "readiness-events").glob("*.json"))
-        self.assertEqual(len(entries), 1)
-        self.assertTrue((self.fix / "discord-calls").exists(),
-                        "the notification was accepted before the transfer failed")
-
-    def test_completion_fires_only_for_ready_sonarr_transitions(self):
-        self.setUpProbe()
-        state = self.root / "state"
-        self.run_probe(state, watcher="sonarr-jellyfin", response=WAITING_SONARR)
-        self.run_probe(state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE)
-        result = self.run_deliver(state)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.completion_calls(), 0, "waiting and Moonshine events must not run the action")
-        self.assertEqual(len(list((state / "readiness-events").glob("*.json"))), 0)
-        acks = list((state / "readiness-events").glob("*.posted"))
-        self.assertEqual(acks, [], "acked entries must consume their companion when delivered")
-
-    def test_failed_post_blocks_completion_attempt(self):
-        self.setUpProbe()
-        state = self.root / "state"
-        self.run_probe(state, watcher="sonarr-jellyfin", response=READY_SONARR)
-        (self.fix / "discord-fails").write_text("1")
-        result = self.run_deliver(state)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.completion_calls(), 0, "the action must trail the accepted notification")
-        self.assertEqual(len(list((state / "readiness-events").glob("*.json"))), 1)
-        self.assertFalse(list((state / "readiness-events").glob("*.posted")),
-                         "a failed post must not record an acceptance")
+        self.run_probe(state, response=READY_MOONSHINE)
+        outbox = state / "readiness-events"
+        for status in ("waiting", "ready"):
+            entry = outbox / f"retired-{status}.json"
+            event = self.events(state)[0] | {"watcher": "sonarr-jellyfin", "status": status}
+            entry.write_text(json.dumps(event))
+            if status == "ready":
+                entry.with_suffix(".json.posted").touch()
+        self.assertEqual(self.run_deliver(state).returncode, 0)
+        self.assertEqual(list(outbox.glob("*.json*")), [])
+        calls = (self.fix / "discord-calls").read_text().splitlines()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("moonshine-pr227-runtime", calls[0])
 
 
 if __name__ == "__main__":

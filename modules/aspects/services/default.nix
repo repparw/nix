@@ -119,12 +119,6 @@
 
           services.resolved.settings.Resolve.DNSStubListenerExtra = "0.0.0.0";
 
-          nixpkgs.overlays = [
-            (final: prev: {
-              striptracks = final.callPackage ../../_packages/striptracks.nix { };
-            })
-          ];
-
           systemd.services = servicesLib.containerBackupAfters localBackupCfg;
 
           fileSystems = servicesLib.backupMounts localBackupCfg // {
@@ -160,7 +154,6 @@
             "d ${cfg.mediaPortalDir} 0755 root root - -"
             "d ${cfg.mediaPortalDir}/hdd 0755 root root - -"
             "d ${cfg.mediaPortalDir}/seagate 0755 root root - -"
-            "d ${cfg.mediaPortalDir}/torrents 2770 root media - -"
           ];
         };
       };

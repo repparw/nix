@@ -227,12 +227,6 @@ def detect(name, lock):
             return "merged-not-pinned"
         return "PINNED-READY" if t3code_browser_wrapped(revision) else "waiting-source"
     revision = pin(lock, "nixpkgs")
-    if name == "qbittorrent":
-        repo, number, package = "qbittorrent/qBittorrent", 24055, "qbittorrent"
-        pr = api(f"repos/{repo}/pulls/{number}")
-        if not pr.get("merged"):
-            return "waiting-upstream"
-        return "PINNED-READY" if package_contains(package, repo, pr["merge_commit_sha"], revision) else "merged-not-pinned"
     if name == "wpaperd-fix":
         fixed = package_contains("wpaperd", "danyspin97/wpaperd", "442b962df717dfb6e3d86a3a4bfd1111882323b8", revision)
     else:

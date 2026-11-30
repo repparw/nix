@@ -132,14 +132,12 @@
               path = config.modules.services.definitions.jellyfin.backup.path;
               pattern = "jellyfin-backup-*.zip";
             };
-          }
-          // lib.genAttrs [ "sonarr" "radarr" "prowlarr" "bazarr" ] (name: {
-            path =
-              config.modules.services.definitions.${name}.backup.path
-              + lib.optionalString (name != "bazarr") "/scheduled";
-            pattern = "${name}_backup_*.zip";
-            maxAgeSeconds = 26 * 60 * 60;
-          });
+            prowlarr = {
+              path = config.modules.services.definitions.prowlarr.backup.path + "/scheduled";
+              pattern = "prowlarr_backup_*.zip";
+              maxAgeSeconds = 26 * 60 * 60;
+            };
+          };
         };
 
         modules.coredump-watch = {
