@@ -24,21 +24,37 @@
           in
           ''
             settings="${config.home.homeDirectory}/.t3/userdata/settings.json"
+            caches_dir="${config.home.homeDirectory}/.t3/caches"
             if [ ! -e "$settings" ]; then
               echo '{}' > "$settings"
             fi
-            result=$(${curl} -fsS -m 60 https://models.dev/api.json 2>/dev/null \
-              | ${jq} -c -f ${modelHidesJq} 2>/dev/null) || result=
+            cache_slugs() {
+              if [ -f "$caches_dir/$1.json" ]; then
+                ${jq} -c '[(.models // [])[].slug]' "$caches_dir/$1.json" 2>/dev/null || echo '[]'
+              else
+                echo '[]'
+              fi
+            }
+            caches=$(${jq} -n \
+              --argjson opencode "$(cache_slugs opencode)" \
+              --argjson codex "$(cache_slugs codex)" \
+              --argjson codex_2 "$(cache_slugs codex_2)" \
+              --argjson antigravity "$(cache_slugs antigravity)" \
+              '{ opencode: $opencode, codex: $codex, codex_2: $codex_2, antigravity: $antigravity }')
+            catalog=$(${curl} -fsS -m 60 https://models.dev/api.json 2>/dev/null) || catalog='{}'
+            result=$(printf '%s\n' "$catalog" \
+              | ${jq} -c --argjson caches "$caches" -f ${modelHidesJq} 2>/dev/null) || result=
             if [ -n "''${result:-}" ]; then
               dynamic="$(${json5Exe} --as-json "$settings")"
               merged=$(${jq} -n \
                 --argjson dynamic "$dynamic" \
                 --argjson result "$result" \
-                '$dynamic
-                | .providerModelPreferences.opencode.hiddenModels = (
-                    ((($dynamic.providerModelPreferences.opencode.hiddenModels // []) - $result.keeps) + $result.hides)
+                'reduce ($result | to_entries[]) as $entry ($dynamic;
+                  .providerModelPreferences[$entry.key].hiddenModels = (
+                    (((.providerModelPreferences[$entry.key].hiddenModels // []) - $entry.value.keeps) + $entry.value.hides)
                     | unique
-                  )') || exit 1
+                  )
+                )') || exit 1
               printf '%s\n' "$merged" > "$settings"
             fi
           ''
@@ -85,6 +101,7 @@
           enableMcpIntegration = true;
           mutableSettings = true;
           settings = {
+            disabled_providers = [ "opencode-go" ];
             small_model = "opencode/muse-spark-1.3-contributor-free";
             # GitHub Student/Free Copilot plans only allow Auto model
             # selection; this plugin adds the github-copilot/auto router

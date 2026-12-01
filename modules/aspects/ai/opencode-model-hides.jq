@@ -1,83 +1,103 @@
-# Emit {hides, keeps} for the opencode provider's hiddenModels from the
-# models.dev catalog. hides are added to the list; keeps are subtracted first
-# so re-surfaced models survive. nous-portal and explabs are plugin providers
-# absent from models.dev; one paid muse-ember is kept for API usage.
+# Emit { "<harness>": { hides: [...], keeps: [...] }, ... } for T3 Code's
+# providerModelPreferences.*.hiddenModels.
+#
+# Inputs:
+#   .          -> models.dev catalog (or {} if offline)
+#   $caches    -> { opencode: [...slugs], codex: [...slugs], codex_2: [...slugs], antigravity: [...slugs] }
+#
+# Two primitives:
+#   allowlist: hide every known model for the provider/harness except `keep`
+#   free:      keep only free models (optionally matching `suffix` or `extra_free`),
+#              plus explicit `keep` overrides; hide everything else
 
-def free:
+def is_free:
   (.cost == null) or ((.cost.input // 0) == 0 and (.cost.output // 0) == 0);
 
-def deprecated: .status == "deprecated";
+def is_deprecated: .status == "deprecated";
 
-def blacklist:
-  [ "@cf/moonshotai/kimi-k2.6"
-  , "@cf/moonshotai/kimi-k2.7-code"
-  , "@cf/zai-org/glm-5.2"
-  , "@cf/zai-org/glm-5.3"
-  , "@cf/zai-org/glm-5.3-flash"
-  , "@cf/deepseek-ai/deepseek-v4-flash-0731"
-  , "@cf/deepseek-ai/deepseek-v4.1-flash-1017"
-  , "@cf/deepseek-ai/deepseek-v4-pro-0813"
-  ];
-
-# Split a provider's models object into keep/hide id lists using the
-# per-family latest rule. Models with no family are kept unless deprecated.
-def legacy_split:
-  . as $models
-  | ($models | to_entries | map(.value + { __id: .key })) as $all
-  | ($all | map(select(((.family // "") == "") and (deprecated | not))) | map(.__id)) as $nofamily
+# Latest non-deprecated model(s) per family (plus family-less non-deprecated).
+def latest_ids:
+  to_entries | map(.value + { __id: .key }) as $all
+  | ($all | map(select(((.family // "") == "") and (is_deprecated | not))) | map(.__id)) as $nofamily
   | ($all | map(select((.family // "") != "")) | group_by(.family) | map(
       . as $g
       | (map(select(.__id | endswith("-latest")))) as $alias
       | if ($alias | length) > 0 then
-          $alias | map(select(deprecated | not) | .__id)
+          $alias | map(select(is_deprecated | not) | .__id)
         else
-          ($g | map(select(deprecated | not)) | map(.release_date // "")) as $dates
-          | ($dates | max) as $newest
-          | $g | map(select((deprecated | not) and ((.release_date // "") == $newest)) | .__id)
+          ($g | map(select(is_deprecated | not)) | map(.release_date // "") | max) as $newest
+          | $g | map(select((is_deprecated | not) and ((.release_date // "") == $newest)) | .__id)
         end
-    ) | add) as $family_keeps
-  | ($nofamily + $family_keeps) as $keeps
-  | { keeps: $keeps, hides: ($all | map(.__id) - $keeps) };
+    ) | add // []) as $family_keeps
+  | ($nofamily + $family_keeps) | unique;
 
-# Apply the free-only filter on top of the legacy split.
-def free_only_split:
-  . as $models
-  | ($models | legacy_split) as $split
-  | ($split.keeps | map(select($models[.] | free))) as $keeps
-  | { keeps: $keeps, hides: ($split.hides + ($split.keeps - $keeps)) };
+def opencode_rules:
+  {
+    google:                  { mode: "allowlist", keep: [ "gemini-4-neon" ] },
+    mistral:                 { mode: "allowlist", keep: [ "mistral-large-latest" ] },
+    "cloudflare-workers-ai": { mode: "allowlist", keep: [ "@cf/thinkingmachines/inkling-2-small" ] },
+    nvidia:                  { mode: "allowlist", keep: [
+                                 "stepfun-ai/step-5-preview",
+                                 "z-ai/glm-5.3-flash",
+                                 "minimaxai/minimax-m3.1-flash"
+                               ] },
+    groq:                    { mode: "allowlist", keep: [] },
+    huggingface:             { mode: "allowlist", keep: [] },
+    "opencode-go":           { mode: "allowlist", keep: [] },
+    opencode:                { mode: "free", keep: [] },
+    orcarouter:              { mode: "free", suffix: "-free", extra_free: [ "orcarouter/free" ], keep: [] },
+    openrouter:              { mode: "free", suffix: ":free", extra_free: [ "openrouter/free" ], keep: [ "meta/muse-ember" ] }
+  };
 
-def result_for($id; $mode):
-  .[$id].models as $models
-  | if $mode == "drop" then
-      { hides: ($models | keys | map($id + "/" + .)), keeps: [] }
-    elif $mode == "blacklist" then
-      { hides: [$models | keys[] | select(. as $k | blacklist | index($k)) | $id + "/" + .],
-        keeps: [$models | keys[] | select((. as $k | blacklist | index($k)) | not) | $id + "/" + .] }
-    elif $mode == "free" then
-      ($models | free_only_split) as $r
-      | { hides: ($r.hides | map($id + "/" + .)), keeps: ($r.keeps | map($id + "/" + .)) }
-    else
-      ($models | legacy_split) as $r
-      | { hides: ($r.hides | map($id + "/" + .)), keeps: ($r.keeps | map($id + "/" + .)) }
-    end;
+def harness_allowlists:
+  {
+    codex:       [ "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna" ],
+    codex_2:     [ "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna" ],
+    antigravity: [
+      "gemini-4-neon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "gemini-pro-orchestrator",
+      "gemini-pro-orchestrator-argon"
+    ]
+  };
+
+def eval_opencode_provider($catalog; $live_slugs; $id; $rule):
+  ($catalog[$id].models // {}) as $models
+  | ($live_slugs | map(select(startswith($id + "/")) | ltrimstr($id + "/"))) as $live
+  | ((($models | keys) + $live) | unique) as $all
+  | (if $rule.mode == "allowlist" then
+       $rule.keep
+     else
+       ($models | latest_ids) as $latest
+       | ($rule.suffix // null) as $sfx
+       | ($rule.extra_free // []) as $extra
+       | (if $sfx != null then
+            $all | map(select(
+              (endswith($sfx) or (. as $k | $extra | index($k) != null))
+              and (($models[.] // null) as $m | ($m == null) or (($m | is_deprecated | not) and ($m | is_free)))
+            ))
+          else
+            $latest | map(select($models[.] | is_free))
+          end)
+       | (. + ($rule.keep // [])) | unique
+     end) as $keeps
+  | {
+      keeps: ($keeps | map($id + "/" + .)),
+      hides: (($all - $keeps) | map($id + "/" + .))
+    };
 
 . as $catalog
-| {
-    openrouter: "legacy",
-    groq: "drop",
-    huggingface: "legacy",
-    "cloudflare-workers-ai": "blacklist",
-    nvidia: "legacy",
-    google: "legacy",
-    mistral: "legacy",
-    opencode: "free",
-    orcarouter: "free",
-    "opencode-go": "drop"
-  } as $modes
-| [ $modes | to_entries[]
-    | .key as $id
-    | .value as $mode
-    | $catalog | result_for($id; $mode) ]
-| { hides: (map(.hides) | add), keeps: (map(.keeps) | add) }
-| .keeps += [ "opencode/muse-ember-1.0", "explabs/muse-ember" ]
-| .hides = (.hides - .keeps)
+| ([ opencode_rules | to_entries[]
+     | eval_opencode_provider($catalog; ($caches.opencode // []); .key; .value) ]
+   | { hides: (map(.hides) | add // [] | unique), keeps: (map(.keeps) | add // [] | unique) }
+   | .hides = (.hides - .keeps)) as $opencode
+| (harness_allowlists | to_entries | map(
+     .key as $h
+     | .value as $keeps
+     | ($caches[$h] // []) as $all
+     | { ($h): { keeps: $keeps, hides: (($all - $keeps) | unique) } }
+   ) | add) as $others
+| ({ opencode: $opencode } + $others)
