@@ -125,6 +125,7 @@
           monitoring-fleet = import ./_tests/monitoring-fleet.nix { inherit inputs lib pkgs; };
 
           host-persistence = import ./_tests/host-persistence.nix { inherit inputs lib pkgs; };
+          host-persistence-btrfs-vm = import ./_tests/host-persistence-btrfs-vm.nix { inherit inputs pkgs; };
           host-persistence-vm = import ./_tests/host-persistence-vm.nix { inherit inputs pkgs; };
 
           # Every host must see the same topology, including machines that
