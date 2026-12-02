@@ -15,6 +15,7 @@
       den.aspects.nixos-services._.firmware
       den.aspects.nixos-services._.coredump-watch
       den.aspects.nixos-services._.free-model-watch
+      den.aspects.nixos-services._.wealthfolio
       den.aspects.cachix-push
     ];
 
