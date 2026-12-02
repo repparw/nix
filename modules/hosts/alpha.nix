@@ -28,6 +28,8 @@
       }:
       let
         home = config.users.users.repparw.home;
+        # TODO(cutover): replace with `blkid -s UUID -o value /dev/mapper/cryptroot` after `mkfs.btrfs`
+        btrfsRootDevice = "/dev/disk/by-uuid/REPLACE_WITH_BTRFS_ROOT_UUID";
         stateRoot = "/run/home-state-backup";
         persistentStateDir = "/var/lib/home-state-backup";
         prepareHomeState = import ../_scripts/prepare-home-state.nix { inherit pkgs lib; } {
@@ -185,7 +187,17 @@
               "usb_storage"
               "uas"
               "sd_mod"
+              "aesni_intel"
             ];
+            # Systemd initrd is unconditional in pinned nixpkgs (boot.initrd.systemd.enable was removed).
+            systemd.tpm2.enable = true;
+            luks.devices."cryptroot" = {
+              # TODO(cutover): replace with `blkid -s UUID -o value /dev/nvme0n1p2` after `cryptsetup luksFormat`
+              device = "/dev/disk/by-uuid/REPLACE_WITH_LUKS_PART_UUID";
+              allowDiscards = true;
+              bypassWorkqueues = true;
+              crypttabExtraOpts = [ "tpm2-device=auto" ];
+            };
           };
           kernelModules = [ "kvm-amd" ];
           loader = {
@@ -201,7 +213,15 @@
           zswap.enable = true;
         };
 
-        virtualisation.vmVariant.boot.zswap.enable = lib.mkForce false;
+        security.tpm2 = {
+          enable = true;
+          tctiEnvironment.enable = true;
+        };
+
+        virtualisation.vmVariant = {
+          boot.zswap.enable = lib.mkForce false;
+          boot.initrd.luks.devices = lib.mkForce { };
+        };
 
         fileSystems = {
           # Keep SQLite VACUUM INTO exports in RAM, with bounded usage and
@@ -220,8 +240,56 @@
           };
 
           "/" = {
-            device = "/dev/disk/by-uuid/51c5e80b-e22e-4d62-a3e2-ebb531deb05b";
+            device = btrfsRootDevice;
             fsType = "btrfs";
+          };
+
+          "/home" = {
+            device = btrfsRootDevice;
+            fsType = "btrfs";
+            options = [
+              "subvol=@home"
+              "noatime"
+              "compress=zstd"
+              "discard=async"
+            ];
+          };
+
+          "/nix" = {
+            device = btrfsRootDevice;
+            fsType = "btrfs";
+            options = [
+              "subvol=@nix"
+              "noatime"
+              "compress=zstd"
+              "discard=async"
+            ];
+          };
+
+          "/persist" = {
+            device = btrfsRootDevice;
+            fsType = "btrfs";
+            neededForBoot = true;
+            options = [
+              "subvol=@persist"
+              "noatime"
+              "compress=zstd"
+              "discard=async"
+            ];
+          };
+
+          # Separate subvolume so an active swapfile never blocks snapshots of `@`.
+          # Do not pass `nodatacow` as a Btrfs mount option here: Btrfs mount options
+          # are filesystem-wide, whereas `chattr +C /.swap` and `btrfs filesystem mkswapfile`
+          # (invoked automatically by NixOS `swapDevices`) apply NOCOW + no-compression
+          # strictly to `@swap` and its swapfile.
+          "/.swap" = {
+            device = btrfsRootDevice;
+            fsType = "btrfs";
+            options = [
+              "subvol=@swap"
+              "noatime"
+            ];
           };
 
           "/boot" = {
@@ -271,7 +339,7 @@
 
         swapDevices = [
           {
-            device = "/swapfile";
+            device = "/.swap/swapfile";
             size = 4096;
           }
         ];
