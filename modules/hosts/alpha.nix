@@ -8,6 +8,7 @@
     includes = [
       den.aspects.networking._.home
       den.aspects.backup
+      den.aspects.alpha-persistence
       den.aspects.btrfs-maintenance
       den.aspects.logid
       den.aspects.media-stack
@@ -271,7 +272,7 @@
 
         swapDevices = [
           {
-            device = "/swapfile";
+            device = if config.modules.persistence.enable then "/persist/swapfile" else "/swapfile";
             size = 4096;
           }
         ];
