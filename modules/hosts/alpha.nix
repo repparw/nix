@@ -168,6 +168,28 @@
 
         modules.free-model-watch.enable = true;
 
+        sops.secrets.vanta-owner-email = {
+          sopsFile = ../../secrets/vanta-alpha.sops.yaml;
+          owner = "root";
+          group = "root";
+          mode = "0400";
+          restartUnits = [ "vanta.service" ];
+        };
+
+        sops.secrets.vanta-agent-key = {
+          sopsFile = ../../secrets/vanta-alpha.sops.yaml;
+          owner = "root";
+          group = "root";
+          mode = "0400";
+          restartUnits = [ "vanta.service" ];
+        };
+
+        modules.vanta = {
+          enable = true;
+          ownerEmailFile = config.sops.secrets.vanta-owner-email.path;
+          agentKeyFile = config.sops.secrets.vanta-agent-key.path;
+        };
+
         boot = {
           kernelPackages = pkgs.linuxPackages_latest;
           initrd = {
