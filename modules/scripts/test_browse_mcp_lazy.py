@@ -1,11 +1,13 @@
-"""Regression checks for Browse MCP guidance filtering."""
+"""Regression checks for Browse MCP lazy startup and guidance filtering."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 SCRIPT = Path(__file__).with_name("browse-mcp-lazy.py")
@@ -82,6 +84,109 @@ class GuidanceTest(unittest.TestCase):
             self.assertEqual(len(completed.stdout.splitlines()), 1)
             self.assertNotIn("Never solve", completed.stdout.decode())
             self.assertIn("handoff", completed.stdout.decode())
+
+
+class EnsureBrowserTest(unittest.TestCase):
+    def write_executable(self, path, body):
+        path.write_text(f"#!{sys.executable}\n{body}")
+        path.chmod(0o755)
+        return path
+
+    def run_ensure(self, directory, browse_script, helium_script, pgrep_script):
+        clock = [0.0]
+        real_sleep = browse.time.sleep
+
+        def fake_monotonic():
+            return clock[0]
+
+        def fake_sleep(seconds):
+            clock[0] += seconds
+            real_sleep(0.02)
+
+        with (
+            mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": directory}),
+            mock.patch.object(browse.time, "monotonic", side_effect=fake_monotonic),
+            mock.patch.object(browse.time, "sleep", side_effect=fake_sleep),
+        ):
+            browse.ensure_browser(str(browse_script), str(helium_script), str(pgrep_script))
+
+    def test_starts_relay_when_helium_already_running(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / "events.log"
+            probes = root / "probes.log"
+            fake_browse = self.write_executable(
+                root / "browse",
+                f"""import json, pathlib, sys
+log = pathlib.Path({str(log)!r})
+probes = pathlib.Path({str(probes)!r})
+events = log.read_text().splitlines() if log.exists() else []
+if sys.argv[1:] == ["tabs"]:
+    with log.open("a") as f:
+        f.write("relay\\n")
+    print(json.dumps({{"tabs": []}}))
+elif sys.argv[1:] == ["status", "--json"]:
+    if "relay" in events:
+        with probes.open("a") as f:
+            f.write("probe\\n")
+        count = len(probes.read_text().splitlines())
+        print(json.dumps({{"connected": count >= 2}}))
+    else:
+        print(json.dumps({{"relay": {{"running": False}}}}))
+""",
+            )
+            fake_helium = self.write_executable(
+                root / "helium",
+                f"""import pathlib
+with pathlib.Path({str(log)!r}).open("a") as f:
+    f.write("helium\\n")
+""",
+            )
+            fake_pgrep = self.write_executable(
+                root / "pgrep",
+                f"""import pathlib, sys
+with pathlib.Path({str(log)!r}).open("a") as f:
+    f.write("pgrep\\n")
+sys.exit(0)
+""",
+            )
+
+            self.run_ensure(directory, fake_browse, fake_helium, fake_pgrep)
+            events = log.read_text().splitlines() if log.exists() else []
+            self.assertEqual(events, ["relay", "pgrep"])
+
+    def test_starts_relay_before_launching_helium(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / "events.log"
+            fake_browse = self.write_executable(
+                root / "browse",
+                f"""import json, pathlib, sys
+log = pathlib.Path({str(log)!r})
+events = log.read_text().splitlines() if log.exists() else []
+if sys.argv[1:] == ["tabs"]:
+    with log.open("a") as f:
+        f.write("relay\\n")
+    print(json.dumps({{"tabs": []}}))
+elif sys.argv[1:] == ["status", "--json"]:
+    if "relay" in events and "helium" in events:
+        print(json.dumps({{"connected": True}}))
+    else:
+        print(json.dumps({{"connected": False}}))
+""",
+            )
+            fake_helium = self.write_executable(
+                root / "helium",
+                f"""import pathlib
+with pathlib.Path({str(log)!r}).open("a") as f:
+    f.write("helium\\n")
+""",
+            )
+            fake_pgrep = self.write_executable(root / "pgrep", "import sys; sys.exit(1)\n")
+
+            self.run_ensure(directory, fake_browse, fake_helium, fake_pgrep)
+            events = log.read_text().splitlines() if log.exists() else []
+            self.assertEqual(events, ["relay", "helium"])
 
 
 if __name__ == "__main__":

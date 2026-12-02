@@ -132,6 +132,15 @@ def ensure_browser(browse, helium, pgrep):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if connected(browse):
             return
+        # Start the relay before checking Helium so an already-running
+        # browser can reconnect and a newly launched one finds it listening.
+        try:
+            subprocess.run([browse, "tabs"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=8)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        if connected(browse):
+            return
         try:
             running = subprocess.run(
                 [pgrep, "-u", str(os.getuid()), "-x", "helium"],
@@ -140,12 +149,6 @@ def ensure_browser(browse, helium, pgrep):
         except (OSError, subprocess.TimeoutExpired):
             running = False
         if not running:
-            # The extension needs a listening relay when Helium opens.
-            try:
-                subprocess.run([browse, "tabs"], stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=8)
-            except (OSError, subprocess.TimeoutExpired):
-                pass
             try:
                 subprocess.Popen([helium], stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
