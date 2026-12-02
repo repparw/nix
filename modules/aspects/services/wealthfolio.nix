@@ -12,7 +12,12 @@
     };
 
     nixos =
-      { config, lib, pkgs, ... }:
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
       let
         cfg = config.modules.services;
         service = cfg.definitions.wealthfolio;
@@ -72,15 +77,17 @@
           content = ''
             chain input {
               type filter hook input priority filter - 5; policy accept;
-              iifname "tailscale0" ip saddr ${edgeAddress} ip daddr ${cfg.hostAddresses.${cfg.hostName}} tcp dport ${toString service.port} accept
+              iifname "tailscale0" ip saddr ${edgeAddress} ip daddr ${
+                cfg.hostAddresses.${cfg.hostName}
+              } tcp dport ${toString service.port} accept
               tcp dport ${toString service.port} counter drop
             }
           '';
         };
 
-        # Copy a quiescent database generation, including the profile
-        # registry and encryption key. Publish one archive under the same
-        # lock used by Alpha's Restic wrapper so readers see a stable export.
+        # Snapshot every profile SQLite database online (VACUUM INTO + quick_check)
+        # alongside the profile registry, secrets vault, and encryption key.
+        # Publish one archive under Alpha's Restic staging lock with zero downtime.
         modules.backup = {
           paths = [ backupDir ];
           exports.wealthfolio = {
@@ -90,11 +97,13 @@
           };
         };
 
+        modules.fleet-unit-state.retainedJobs = [ "wealthfolio-backup" ];
+
         systemd.services.wealthfolio-backup = {
-          description = "Create consistent Wealthfolio backup";
+          description = "Create consistent online Wealthfolio backup";
           path = with pkgs; [
             coreutils
-            gnutar
+            python3
             systemd
             util-linux
           ];
@@ -110,24 +119,78 @@
             set -euo pipefail
             systemctl is-active --quiet wealthfolio.service
             stage=$(mktemp -d /var/lib/wealthfolio-backup/stage.XXXXXXXX)
-            restore_service=1
             cleanup() {
-              if [ "$restore_service" = 1 ]; then
-                systemctl start wealthfolio.service wealthfolio-edge.socket || true
-              fi
               rm -rf -- "$stage"
             }
             trap cleanup EXIT
 
-            systemctl stop wealthfolio-edge.socket wealthfolio-edge.service
-            systemctl stop wealthfolio.service
-            mkdir -m 0700 "$stage/data"
-            cp -a /var/lib/wealthfolio/. "$stage/data/"
-            install -m 0400 ${lib.escapeShellArg keyFile} "$stage/secret-key"
-            systemctl start wealthfolio.service wealthfolio-edge.socket
-            restore_service=0
+            export WF_SRC="/var/lib/wealthfolio"
+            export WF_KEY=${lib.escapeShellArg keyFile}
+            export WF_STAGE="$stage"
+            python3 - << 'PY'
+            import os
+            import shutil
+            import sqlite3
+            import tarfile
+            from pathlib import Path
 
-            tar -C "$stage" -cf "$stage/wealthfolio.tar" data secret-key
+            MAGIC = b"SQLite format 3\0"
+            src = Path(os.environ["WF_SRC"]).resolve(strict=True)
+            key = Path(os.environ["WF_KEY"])
+            stage = Path(os.environ["WF_STAGE"])
+            data_stage = stage / "data"
+            data_stage.mkdir(mode=0o700)
+
+            if not (src / "profiles.json").is_file():
+                raise RuntimeError(f"missing profile registry: {src / 'profiles.json'}")
+            if not key.is_file() or key.stat().st_size == 0:
+                raise RuntimeError(f"missing or empty encryption key: {key}")
+
+            db_count = 0
+            for root, dirs, files in os.walk(src):
+                rel_root = Path(root).relative_to(src)
+                dirs[:] = [d for d in dirs if d not in ("scratch", "backups")]
+                (data_stage / rel_root).mkdir(parents=True, exist_ok=True)
+                for name in files:
+                    if name.endswith(("-wal", "-shm", "-journal")):
+                        continue
+                    src_file = Path(root) / name
+                    dst_file = data_stage / rel_root / name
+                    if name.endswith(".db"):
+                        with src_file.open("rb") as fh:
+                            if fh.read(16) != MAGIC:
+                                raise RuntimeError(
+                                    f"unsupported non-plaintext SQLite database (SQLCipher?): {src_file}"
+                                )
+                        conn = sqlite3.connect(f"file:{src_file}?mode=ro", uri=True, timeout=30)
+                        try:
+                            escaped = str(dst_file).replace(chr(39), chr(39) * 2)
+                            conn.execute(f"VACUUM INTO '{escaped}'")
+                        finally:
+                            conn.close()
+                        chk = sqlite3.connect(f"file:{dst_file}?mode=ro&immutable=1", uri=True)
+                        try:
+                            if chk.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                                raise RuntimeError(f"SQLite quick_check failed: {dst_file}")
+                        finally:
+                            chk.close()
+                        db_count += 1
+                    else:
+                        shutil.copy2(src_file, dst_file)
+
+            if db_count == 0:
+                raise RuntimeError(f"no SQLite databases found under {src}")
+
+            key_stage = stage / "secret-key"
+            shutil.copyfile(key, key_stage)
+            os.chmod(key_stage, 0o400)
+
+            archive = stage / "wealthfolio.tar"
+            with tarfile.open(archive, "w") as tf:
+                tf.add(data_stage, arcname="data")
+                tf.add(key_stage, arcname="secret-key")
+            PY
+
             test -s "$stage/wealthfolio.tar"
             mkdir -p ${lib.escapeShellArg backupDir}
             exec 9>/run/home-state-backup/.stage.lock
