@@ -15,7 +15,9 @@
     let
       cfg = config.modules.persistence;
       separateFilesystems =
-        cfg.enable && config.fileSystems."/".device != config.fileSystems."/persist".device;
+        cfg.enable
+        && (config.fileSystems ? "/persist")
+        && config.fileSystems."/".device != config.fileSystems."/persist".device;
     in
     {
       imports = [ (inputs.impermanence + "/nixos.nix") ];
