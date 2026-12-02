@@ -19,8 +19,19 @@ let
     };
   piHost = mkHost "pi";
   epsilonHost = mkHost "epsilon";
+  alphaHost = mkHost "alpha";
   pi = piHost.config;
   epsilon = epsilonHost.config;
+  alpha = alphaHost.config;
+  alphaUnprepared =
+    (hosts.alpha.extendModules {
+      modules = [
+        {
+          modules.persistence.enable = true;
+          modules.persistence.mutableAccounts = true;
+        }
+      ];
+    }).config;
   unprepared =
     (hosts.epsilon.extendModules {
       modules = [
@@ -93,7 +104,49 @@ let
     ) epsilonHost.mounts) "/home/repparw must have a persistence mount";
     mkPersistenceResult epsilonHost;
 in
-assert require "alpha" (!(hosts.alpha.config.modules ? persistence)) "persistence must be absent";
+assert require "alpha" (
+  !alpha.modules.persistence.enable
+) "persistence must be disabled by default";
+assert require "alpha" (
+  !alpha.environment.persistence."/persist".enable
+) "/persist persistence must be disabled by default";
+assert require "alpha" (
+  alpha.fileSystems."/".fsType == "btrfs"
+) "root filesystem must remain btrfs";
+assert require "alpha" (
+  !(alpha.fileSystems ? "/persist")
+) "/persist filesystem must not be declared";
+assert require "alpha" (alphaHost.mounts == [ ]) "no persistence mounts may be active";
+assert require "alpha" (
+  !(alpha.boot.initrd.systemd.services ? check-persistence-state)
+) "initrd persistence guard must be absent";
+assert require "alpha" (
+  (builtins.head alpha.swapDevices).device == "/.swap/swapfile"
+) "swap device must remain /.swap/swapfile while disabled";
+assert require "alpha" (lib.all
+  (
+    path:
+    lib.any (
+      entry: (if builtins.isString entry then entry else entry.directory) == path
+    ) alpha.environment.persistence."/persist".directories
+  )
+  [
+    "/home"
+    "/var/log"
+    "/var/lib/nixos"
+    "/var/lib/nixos-containers"
+    "/var/lib"
+  ]
+) "disabled persistence inventory must include required alpha directories";
+assert require "alpha with unprepared persistence" (
+  (builtins.head alphaUnprepared.swapDevices).device == "/persist/swapfile"
+) "enabling persistence must select /persist/swapfile";
+assert require "alpha with unprepared persistence" (lib.any (
+  assertion: !assertion.assertion && lib.hasPrefix "Alpha persistence requires" assertion.message
+) alphaUnprepared.assertions) "expected an assertion about Alpha tmpfs-root layout";
+assert require "alpha with unprepared persistence" (lib.any (
+  assertion: !assertion.assertion && lib.hasPrefix "Host persistence requires" assertion.message
+) alphaUnprepared.assertions) "expected an assertion about persistence boot readiness";
 assert require "pi" (lib.elem "/boot/firmware" pi.services.restic.backups.offsite.paths)
   "offsite backup must include /boot/firmware";
 assert require "epsilon" (lib.elem "/boot/efi" epsilon.services.restic.backups.offsite.paths)
@@ -111,5 +164,11 @@ pkgs.writeText "host-persistence-evaluation.json" (
   builtins.toJSON {
     pi = piResult;
     epsilon = epsilonResult;
+    alpha = {
+      disabledByDefault = true;
+      rootFilesystem = alpha.fileSystems."/".fsType;
+      swapFile = (builtins.head alpha.swapDevices).device;
+      persistentMounts = [ ];
+    };
   }
 )
