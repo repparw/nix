@@ -28,8 +28,7 @@
       }:
       let
         home = config.users.users.repparw.home;
-        # TODO(cutover): replace with `blkid -s UUID -o value /dev/mapper/cryptroot` after `mkfs.btrfs`
-        btrfsRootDevice = "/dev/disk/by-uuid/REPLACE_WITH_BTRFS_ROOT_UUID";
+        btrfsRootDevice = "/dev/disk/by-uuid/1337eff3-56ef-4918-8726-b5d0f3c3c041";
         stateRoot = "/run/home-state-backup";
         persistentStateDir = "/var/lib/home-state-backup";
         prepareHomeState = import ../_scripts/prepare-home-state.nix { inherit pkgs lib; } {
@@ -192,8 +191,7 @@
             # Systemd initrd is unconditional in pinned nixpkgs (boot.initrd.systemd.enable was removed).
             systemd.tpm2.enable = true;
             luks.devices."cryptroot" = {
-              # TODO(cutover): replace with `blkid -s UUID -o value /dev/nvme0n1p2` after `cryptsetup luksFormat`
-              device = "/dev/disk/by-uuid/REPLACE_WITH_LUKS_PART_UUID";
+              device = "/dev/disk/by-uuid/25e33edd-ba4c-484b-be6c-3949e17f7d60";
               allowDiscards = true;
               bypassWorkqueues = true;
               crypttabExtraOpts = [ "tpm2-device=auto" ];
