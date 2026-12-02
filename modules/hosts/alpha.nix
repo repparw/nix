@@ -224,11 +224,13 @@
         fileSystems = {
           # Keep SQLite VACUUM INTO exports in RAM, with bounded usage and
           # no swap writes. Ordinary home files go straight into Restic.
+          # Sized for two simultaneous generations (published + staging) before
+          # atomic swap; opencode.db alone is ~1.8 GiB.
           "${stateRoot}" = {
             device = "tmpfs";
             fsType = "tmpfs";
             options = [
-              "size=2G"
+              "size=8G"
               "mode=0700"
               "noswap"
               "nodev"

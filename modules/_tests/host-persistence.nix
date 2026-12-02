@@ -232,7 +232,7 @@ assert require "alpha" (
 assert require "alpha" (lib.all
   (option: lib.elem option hosts.alpha.config.fileSystems."/run/home-state-backup".options)
   [
-    "size=2G"
+    "size=8G"
     "mode=0700"
     "noswap"
   ]
