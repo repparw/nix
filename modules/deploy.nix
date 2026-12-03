@@ -109,10 +109,12 @@ let
           [
             "@FLEET_HOST_JSON@"
             "@PACKAGE_EVENT_SCRIPT@"
+            "@NIX_ACCESS_TOKENS_PATH@"
           ]
           [
             hostAddressJson
             "${packageEvent}/bin/package-update-event.py"
+            controllerConfig.sops.secrets.accessTokens.path
           ]
           (builtins.readFile ./scripts/fleet-update.sh);
     };
