@@ -10,11 +10,34 @@
     let
       cfg = config.modules.bna-bills;
       bnaBills = import ./bna-bills/_package.nix { inherit pkgs; };
+      reminders = pkgs.writeShellApplication {
+        name = "paperless-bill-reminders";
+        runtimeInputs = [
+          pkgs.python3
+          pkgs.util-linux
+        ];
+        text = ''
+          /run/current-system/sw/bin/nixos-container run paperless -- paperless-manage shell -v 0 -c \
+            'import sys; from pathlib import Path; sys.argv = ["paperless_statements", "${toString cfg.paperlessAfterDocumentId}"]; exec(Path("${./bna-bills/paperless_statements.py}").read_text())' |
+            runuser -u bnabills -- python3 ${./bna-bills/paperless_reminders.py} ${bnaBills.source} \
+              --write --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3
+        '';
+      };
       port = 3997;
     in
     {
       options.modules.bna-bills = {
         enable = lib.mkEnableOption "Banco Nación statement webhook that pushes CalDAV VTODO tasks";
+        paperlessAfterDocumentId = lib.mkOption {
+          type = lib.types.nullOr lib.types.ints.positive;
+          default = null;
+          description = ''
+            Enable Paperless reminders for new categorized mail documents above this
+            document ID. Set at cutover after routing the three verified card
+            layouts away from the old writer. Provincia Mastercard remains on
+            the email-body parser.
+          '';
+        };
         environmentFile = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
@@ -40,6 +63,32 @@
           description = "Banco Nación statement webhook";
         };
         users.groups.bnabills = { };
+
+        systemd.services.paperless-bill-reminders = lib.mkIf (cfg.paperlessAfterDocumentId != null) {
+          description = "Create bill reminders after successful Paperless import";
+          after = [
+            "container@paperless.service"
+            "network-online.target"
+          ];
+          serviceConfig = {
+            Type = "oneshot";
+            User = "bnabills";
+            Group = "bnabills";
+            EnvironmentFile = cfg.environmentFile;
+            StateDirectory = "paperless-bill-reminders";
+            StateDirectoryMode = "0700";
+            UMask = "0077";
+            # The container command needs host root. The writer runs as bnabills.
+            ExecStart = "+${lib.getExe reminders}";
+          };
+        };
+        systemd.timers.paperless-bill-reminders = lib.mkIf (cfg.paperlessAfterDocumentId != null) {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnCalendar = "*:03/10";
+            Persistent = true;
+          };
+        };
 
         systemd.services.bna-bills = {
           description = "Banco Nación statement webhook for cf-bills";

@@ -3,6 +3,7 @@ let
   source = pkgs.writeText "bna_bills.py" (builtins.readFile ./bna_bills.py);
 in
 {
+  inherit source;
   receiver = pkgs.writeShellApplication {
     name = "bna-bills";
     runtimeInputs = [
@@ -28,6 +29,9 @@ in
         cp ${./bna_bills.py} bna_bills.py
         cp ${./test_bna_bills.py} test_bna_bills.py
         python3 test_bna_bills.py ./bna_bills.py
+        cp ${./paperless_reminders.py} paperless_reminders.py
+        cp ${./test_paperless_reminders.py} test_paperless_reminders.py
+        python3 test_paperless_reminders.py ./bna_bills.py
         touch $out
       '';
 }
