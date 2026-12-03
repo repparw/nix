@@ -27,42 +27,6 @@
         service = cfg.definitions.jellyfin;
         jellyfinBackupKeyFile = config.sops.secrets.jellyfinBackupKey.path;
 
-        # Authelia authentication plugin (github.com/nikarh/jellyfin-plugin-authelia),
-        # pinned to the release matching the server's plugin ABI. Logins keep the
-        # native Jellyfin form and API; passwords are verified against Authelia's
-        # HTTP API instead of the local hash. Bump the pin with the server's ABI:
-        # the release manifest declares targetAbi per version.
-        autheliaPluginRelease = pkgs.fetchzip {
-          name = "jellyfin-plugin-authelia-authentication-1.0.17.0";
-          url = "https://github.com/nikarh/jellyfin-plugin-authelia/releases/download/1.0.17/authelia-authentication_1.0.17.0.zip";
-          sha256 = "sha256-n+e9cJYVeOjOS70agtAVhOo9Bo3tFRS5ww0+KfxWo/U=";
-          stripRoot = false;
-        };
-        autheliaPluginLogo = pkgs.fetchurl {
-          url = "https://raw.githubusercontent.com/nikarh/jellyfin-plugin-authelia/master/logo.png";
-          sha256 = "sha256-s9ILReVI7jol/MWI5t1kG4i6caHp1Is7iVKbcD42kV4=";
-        };
-        # Keep the pinned plugin installed across server restarts. The plugin
-        # manager owns the live tree, but this pin restores missing binaries.
-        seedAutheliaPlugin = pkgs.writeShellApplication {
-          name = "jellyfin-authelia-seed";
-          runtimeInputs = [ pkgs.coreutils ];
-          text = ''
-            set -euo pipefail
-            pluginDir='/var/lib/jellyfin/plugins/Authelia Authentication_1.0.17.0'
-
-            if [ ! -f "$pluginDir/Authelia-Auth.dll" ]; then
-              echo "seeding Authelia Authentication 1.0.17.0 from the declarative source"
-              mkdir -p "$pluginDir"
-              # install, not cp: store files are mode 0444, and Jellyfin rewrites
-              # meta.json on every start. A read-only copy aborts server startup.
-              install -m 644 ${autheliaPluginRelease}/Authelia-Auth.dll ${autheliaPluginRelease}/meta.json "$pluginDir/"
-              install -m 644 ${autheliaPluginLogo} "$pluginDir/logo.png"
-            fi
-
-            chmod 644 "$pluginDir/Authelia-Auth.dll" "$pluginDir/meta.json" "$pluginDir/logo.png" 2>/dev/null || true
-          '';
-        };
         createBackup = pkgs.writeShellApplication {
           name = "jellyfin-create-backup";
           runtimeInputs = [
@@ -146,10 +110,6 @@
                   enable = true;
                   openFirewall = true;
                 };
-
-                systemd.services.jellyfin.serviceConfig.ExecStartPre = [
-                  (lib.getExe seedAutheliaPlugin)
-                ];
 
                 hardware.graphics = {
                   enable = true;
