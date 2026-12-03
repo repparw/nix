@@ -22,9 +22,7 @@ Review their intended consumers and explicit route/path restrictions before
 broadening them. Keep any such exception in the shared policy, rather than
 introducing one-off proxy routes in a service module.
 
-Public HTTP ingress uses Cloudflare Tunnel; LAN-only services stay on Pi's
-local HTTPS edge (`lanEdge`) instead of exposing WAN HTTP/HTTPS ports.
-Non-HTTP peer protocols only expose direct WAN ports where required. Local
-access, DNS, certificate handling, and the actual allowlists live in the Nix
-modules. Do not maintain a second list of public endpoints or firewall ports
-in this document.
+Public ingress normally uses Cloudflare Tunnel, with separate direct paths
+only where their purpose requires them. Local access, DNS, certificate
+handling, and the actual allowlists live in the Nix modules. Do not maintain
+a second list of public endpoints or firewall ports in this document.
