@@ -166,8 +166,6 @@
 
               users.users.hermes.uid = 345;
               users.groups.hermes.gid = 345;
-
-              system.stateVersion = "26.05";
             };
         };
 
