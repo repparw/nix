@@ -47,19 +47,10 @@ Keep the existing private inventory and state during a provider change.
 An existing, already-adopted state needs a read-only plan, not regenerated
 imports or inventory.
 
-For a deliberate inventory reconciliation, first verify both RSA keys on a
-trusted LAN connection with the source checkout and environment described in
-**Setup**:
-
-```sh
-python -m tplink_py.keyprobe --host http://192.168.0.1
-```
-
-Compare both reported SHA-256 SPKI fingerprints with independent trusted
-evidence. The probe reads public keys without logging in. Set
-`TPLINK_PASSWORD`, `TPLINK_PASSWORD_KEY_PIN`, and `TPLINK_AUTH_KEY_PIN`
-locally through the approved credential source before proceeding. The
-inventory utility uses `TPLINK_*` names, not `TF_VAR_*`.
+For a deliberate inventory reconciliation, set `TPLINK_PASSWORD` locally
+through the approved credential source on a trusted LAN connection, using the
+source checkout and environment described in **Setup** (the inventory utility
+uses `TPLINK_*` names, not `TF_VAR_*`).
 
 Generate into a _private staging directory_, never directly over the live
 `inventory.auto.tfvars` or `imports.tf`:
@@ -75,7 +66,7 @@ diff -u ~/Projects/nix/infra/router/imports.tf "$stage/imports.tf" || true
 ```
 
 Inventory generation logs into the router for read operations. A `--dry-run`
-prevents file writes but still requires verified keys and authentication.
+prevents file writes but still requires authentication.
 Do not treat missing private files as permission for implicit initial
 adoption. Stage and separately review any desired-configuration change,
 including out-of-band edits.
@@ -98,17 +89,14 @@ mirrors for this provider and the old root-local `.terraform/` cache. Replace
 any old local-build lockfile with the committed release lockfile, then run
 `tofu init`. Review `tofu plan` before applying the implementation change.
 
-For this OpenTofu root, both independently enrolled RSA key fingerprints are
-required even though the public provider exposes optional pin attributes.
-Supply `TF_VAR_password_key_pin` and `TF_VAR_auth_key_pin` alongside
-`TF_VAR_router_password` through local secret inputs; never commit their
-values. Pin validation rejects null, empty and malformed fingerprints.
-Verify both keys with `tplink_py.keyprobe` on the trusted LAN before the
-first provider login. OpenTofu and the Python inventory utility use
-different environment variable names.
+Supply `TF_VAR_router_password` through local secret inputs; never commit its
+value. Static RSA key pinning (`password_key_pin` / `auth_key_pin`) is
+deliberately not used here: the Archer AX23 v2 regenerates both pre-auth RSA
+keys on every reboot or power cycle, so they are boot-ephemeral transport keys
+rather than a persistent router identity. Run OpenTofu only from a trusted
+wired LAN connection.
 
-Only key enrollment and inventory generation require a source checkout and
-Python environment:
+Only inventory generation requires a source checkout and Python environment:
 
 ```sh
 git clone https://github.com/repparw/terraform-provider-tplink
@@ -128,7 +116,7 @@ initialize the released provider and require a zero-change plan:
 
 ```sh
 cd ~/Projects/nix/infra/router
-# Supply the router password and both enrolled TF_VAR_*_key_pin values.
+# Supply TF_VAR_router_password through local secret inputs.
 tofu init
 tofu providers schema -json > /dev/null
 tofu plan -detailed-exitcode
