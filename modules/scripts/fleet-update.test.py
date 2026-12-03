@@ -28,6 +28,8 @@ if name == "nix":
         sys.exit(1)
     print(json.dumps({"revision": revision, "locked": {"rev": revision}}))
 elif name == "curl":
+    if "-K" in args and "-" in args:
+        (root / "curl-stdin").write_text(sys.stdin.read())
     if config.get("api_error"):
         sys.exit(22)
     print(json.dumps(config["ci"]))
@@ -82,6 +84,8 @@ class Deployment(unittest.TestCase):
         ))
         script = script.replace("@PACKAGE_EVENT_SCRIPT@",
                                 str(Path(__file__).with_name("package-update-event.py")))
+        script = script.replace("@NIX_ACCESS_TOKENS_PATH@",
+                                str(self.root / "missing-access-tokens"))
         self.script.write_text("set -euo pipefail\n" + script)
 
     def deploy(self, ci=None, arguments=None, env=None, **config):
@@ -194,6 +198,44 @@ class Deployment(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.calls_to("deploy"), [])
             self.assertFalse((self.state / "last-attempted-revision").exists())
+
+    def test_lock_update_pull_request_ci_is_accepted(self):
+        pr_run = run(
+            event="pull_request",
+            head_branch="automation/flake-lock",
+            head_repository={"full_name": "repparw/nix"},
+        )
+        result = self.deploy(ci={"workflow_runs": [pr_run]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.calls_to("deploy")), 1)
+
+    def test_untrusted_pull_request_ci_is_rejected(self):
+        cases = (
+            dict(event="pull_request", head_branch="automation/flake-lock",
+                 head_repository={"full_name": "fork/nix"}),
+            dict(event="pull_request", head_branch="feat/other",
+                 head_repository={"full_name": "repparw/nix"}),
+            dict(event="pull_request", head_branch="automation/flake-lock"),
+        )
+        for fields in cases:
+            with self.subTest(fields=fields):
+                result = self.deploy(ci={"workflow_runs": [run(**fields)]})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("CI unavailable or not successful", result.stderr)
+                self.assertEqual(self.calls_to("deploy"), [])
+
+    def test_github_token_is_passed_to_curl_via_stdin_config(self):
+        tokens = self.root / "accessTokens"
+        tokens.write_text("# comment github.com=ignored\nextra-access-tokens = github.com=ghp_test123\n")
+        result = self.deploy(env={"FLEET_GITHUB_TOKEN_FILE": str(tokens)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        curl_call = self.calls_to("curl")[0]
+        self.assertIn("-K", curl_call)
+        self.assertNotIn("ghp_test123", " ".join(curl_call))
+        self.assertEqual(
+            (self.root / "curl-stdin").read_text(),
+            'header = "Authorization: Bearer ghp_test123"\n',
+        )
 
 
 if __name__ == "__main__":
