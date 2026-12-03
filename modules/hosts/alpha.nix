@@ -204,6 +204,7 @@
               enable = true;
               configurationLimit = 10;
               consoleMode = "max";
+              bootCounting.enable = true;
             };
             timeout = 1;
             efi.canTouchEfiVariables = true;
