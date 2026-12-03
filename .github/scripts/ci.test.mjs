@@ -125,6 +125,15 @@ test('all successful checks pass and invalid or empty selections cannot pass sil
   }
 });
 
+test('offline preparation requires a nonempty cache directory argument', () => {
+  const script = join(root, '.github/scripts/prepare-offline-eval.sh');
+  for (const args of [[], ['']]) {
+    const result = spawnSync('bash', [script, ...args], { encoding: 'utf8' });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /cache directory argument is required/);
+  }
+});
+
 test('offline preparation falls back to locked GitHub archives and reuses cached inputs', () => {
   const directory = mkdtempSync(join(tmpdir(), 'ci-input-test-'));
   try {

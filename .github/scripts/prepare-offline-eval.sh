@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cache=${1:-}
-if [[ -n $cache && -f $cache/nix-cache-info ]]; then
+cache=${1:?cache directory argument is required}
+if [[ -f $cache/nix-cache-info ]]; then
   nix copy --all --from "file://$cache"
 fi
 
@@ -19,7 +19,7 @@ if ! archive=$(nix flake archive --no-update-lock-file --json); then
   archive=$(nix flake archive --no-update-lock-file --json)
 fi
 
-if [[ -n $cache && ! -f $cache/nix-cache-info ]]; then
+if [[ ! -f $cache/nix-cache-info ]]; then
   jq -r '.inputs | .. | objects | .path | strings' <<< "$archive" |
     sort -u | xargs -r nix copy --to "file://$cache?compression=zstd"
 fi
