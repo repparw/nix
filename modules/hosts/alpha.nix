@@ -437,15 +437,6 @@
 
         services.resolved.settings.Resolve.DNSOverTLS = true;
 
-        networking.wireless.iwd = {
-          enable = true;
-          settings = {
-            General.AddressRandomization = "network";
-            Settings.AutoConnect = true;
-          };
-        };
-        systemd.services.iwd.wantedBy = lib.mkForce [ ];
-
       };
   };
 

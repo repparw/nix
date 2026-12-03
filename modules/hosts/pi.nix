@@ -6,7 +6,7 @@
   den.aspects.pi = {
     includes = [
       den.aspects.networking._.home
-      den.aspects.managed-server
+      den.aspects.server
       den.aspects.host-backup
       den.aspects.pi-services-backup
       den.aspects.nixos-services._.free-games-claimer
@@ -234,7 +234,6 @@
         ];
 
         services.fstrim.enable = true;
-        zramSwap.enable = true;
 
         fileSystems = {
           "/" = {
