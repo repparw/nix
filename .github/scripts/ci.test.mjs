@@ -148,7 +148,7 @@ case "$1 $2" in
     ;;
   'store prefetch-file') touch prefetched ;;
   'copy --to') mkdir -p cache; touch cache/nix-cache-info ;;
-  'copy --all') touch restored ;;
+  'copy --all') [[ ! -f reject-cache ]] || exit 1; touch restored ;;
 esac
 `, { mode: 0o755 });
     writeFileSync(join(directory, 'flake.lock'), JSON.stringify({ nodes: {
@@ -171,9 +171,17 @@ esac
       'build --no-update-lock-file --no-link --inputs-from . nixpkgs#base16-schemes',
     ]);
     rmSync(join(directory, 'prefetched'));
-    assert.deepEqual(run().slice(cold.length), [
+    const warm = run();
+    assert.deepEqual(warm.slice(cold.length), [
       `copy --all --from file://${cache}`,
       'flake archive --no-update-lock-file --json',
+      cold.at(-1),
+    ]);
+    rmSync(join(directory, 'restored'));
+    writeFileSync(join(directory, 'reject-cache'), '');
+    assert.deepEqual(run().slice(warm.length), [
+      `copy --all --from file://${cache}`,
+      ...cold.slice(0, 3),
       cold.at(-1),
     ]);
   } finally {

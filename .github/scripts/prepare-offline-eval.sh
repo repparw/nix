@@ -2,8 +2,10 @@
 set -euo pipefail
 
 cache=${1:?cache directory argument is required}
-if [[ -f $cache/nix-cache-info ]]; then
-  nix copy --all --from "file://$cache"
+# actions/cache does not preserve trusted signatures, so a restored cache can
+# be rejected here. Missing inputs are then fetched from the lockfile below.
+if [[ -f $cache/nix-cache-info ]] && ! nix copy --all --from "file://$cache"; then
+  printf '%s\n' 'Could not restore all cached flake inputs. Fetching missing inputs from the lockfile.' >&2
 fi
 
 if ! archive=$(nix flake archive --no-update-lock-file --json); then
