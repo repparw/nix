@@ -6,6 +6,7 @@
 {
   den.aspects.rclone = {
     provides.to-hosts.nixos = { config, ... }: {
+      programs.fuse.enable = true;
       sops.secrets = builtins.listToAttrs (
         map
           (name: {
