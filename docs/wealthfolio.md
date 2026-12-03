@@ -15,7 +15,7 @@ Restrict access to trusted administrators using Authelia two-factor
 authentication. Create one profile per owner. Each profile has its own
 database, and the same authenticated session can switch between profiles.
 
-Verify that `finance.repparw.com` sends anonymous users to Authelia and
+Verify that `portfolio.repparw.com` sends anonymous users to Authelia and
 denies anonymous API and MCP requests. Verify that the backend listens on
 Epsilon's loopback interface. Use that listener for MCP with a separate token for
 each profile and its `X-WF-Profile-Id` header. Keep MCP behind Authelia on

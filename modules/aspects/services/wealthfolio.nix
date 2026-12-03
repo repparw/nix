@@ -4,7 +4,7 @@
     service-registry = {
       name = "wealthfolio";
       definition = {
-        hostname = "finance";
+        hostname = "portfolio";
         port = 18089;
         auth = "two_factor";
         monitor = true;
