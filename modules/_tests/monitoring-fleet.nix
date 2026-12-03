@@ -132,7 +132,7 @@ assert lib.hasInfix
 assert (cfg "epsilon").containers.paperless.forwardPorts == [ ];
 assert !(lib.hasInfix ''name = "wealthfolio"'' (alloyConfig "pi"));
 assert lib.hasInfix
-  ''{ name = "wealthfolio", address = "http://${(cfg "epsilon").modules.services.hostAddresses.alpha}:${toString (cfg "epsilon").modules.services.definitions.wealthfolio.port}"''
+  ''{ name = "wealthfolio", address = "http://127.0.0.1:${toString (cfg "epsilon").modules.services.definitions.wealthfolio.port}"''
   (alloyConfig "epsilon");
 assert lib.all (port: !(builtins.elem port (cfg "epsilon").networking.firewall.allowedTCPPorts)) [
   9090

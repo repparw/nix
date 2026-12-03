@@ -23,6 +23,7 @@
       den.aspects.nixos-services._.automations
       den.aspects.nixos-services._.archisteamfarm
       den.aspects.nixos-services._.paperless
+      den.aspects.nixos-services._.wealthfolio
     ];
     nixos =
       {
