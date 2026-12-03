@@ -124,6 +124,8 @@
 
         systemd.user.services.vicinae.Service.Environment = [
           "VICINAE_NODE_BIN=${pkgs.nodejs_24}/bin/node"
+          # Qalculate prints locale grouping separators that it cannot parse back.
+          "LC_NUMERIC=C.UTF-8"
         ];
 
         xdg.configFile."vicinae/settings.json".enable = lib.mkForce false;
