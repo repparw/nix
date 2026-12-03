@@ -3,7 +3,7 @@ import json
 import subprocess
 import sys
 
-from documents.models import Document
+from documents.models import Document, PaperlessTask
 
 
 def ready_statements(after_id, root_ids=None):
@@ -14,6 +14,10 @@ def ready_statements(after_id, root_ids=None):
     ).select_related("correspondent").prefetch_related("tags")
     if root_ids is not None:
         roots = roots.filter(id__in=root_ids)
+    consumed = PaperlessTask.objects.filter(
+        task_type=PaperlessTask.TaskType.CONSUME_FILE,
+        status=PaperlessTask.Status.SUCCESS,
+    )
     result = []
     for root in roots:
         tags = {tag.name for tag in root.tags.all()}
@@ -31,6 +35,12 @@ def ready_statements(after_id, root_ids=None):
             "-version_index", "-id",
         ).first() or root
         if not latest.content or not latest.content.strip() or not latest.filename:
+            continue
+        document_ids = {root.pk, latest.pk}
+        successful_ids = set(consumed.filter(result_data__document_id__in=document_ids).values_list(
+            "result_data__document_id", flat=True,
+        ))
+        if successful_ids != document_ids:
             continue
         text = latest.content
         if bank == "bna":
