@@ -16,6 +16,7 @@
       den.aspects.host-backup
       den.aspects.monitoring._.backup
       den.aspects.nixos-services._.edge
+      den.aspects.nixos-services._.market-desk
       den.aspects.nixos-services._.hermes
       den.aspects.nixos-services._.grafana-alert-triage
       den.aspects.nixos-services._.bna-bills
