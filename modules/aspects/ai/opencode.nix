@@ -28,34 +28,36 @@
             if [ ! -e "$settings" ]; then
               echo '{}' > "$settings"
             fi
-            cache_slugs() {
-              if [ -f "$caches_dir/$1.json" ]; then
-                ${jq} -c '[(.models // [])[].slug]' "$caches_dir/$1.json" 2>/dev/null || echo '[]'
-              else
-                echo '[]'
-              fi
-            }
-            caches=$(${jq} -n \
-              --argjson opencode "$(cache_slugs opencode)" \
-              --argjson codex "$(cache_slugs codex)" \
-              --argjson codex_2 "$(cache_slugs codex_2)" \
-              --argjson antigravity "$(cache_slugs antigravity)" \
-              '{ opencode: $opencode, codex: $codex, codex_2: $codex_2, antigravity: $antigravity }')
-            catalog=$(${curl} -fsS -m 60 https://models.dev/api.json 2>/dev/null) || catalog='{}'
-            result=$(printf '%s\n' "$catalog" \
+            cache_files=()
+            for h in opencode codex codex_2 antigravity; do
+              [ -f "$caches_dir/$h.json" ] && cache_files+=("$caches_dir/$h.json")
+            done
+            if [ "''${#cache_files[@]}" -gt 0 ]; then
+              caches=$(${jq} -n '
+                reduce inputs as $in ({};
+                  .[input_filename | split("/")[-1] | rtrimstr(".json")] = [($in.models // [])[].slug | strings]
+                )
+              ' "''${cache_files[@]}" 2>/dev/null) || caches='{}'
+            else
+              caches='{}'
+            fi
+            result=$(({ ${curl} -fsS -m 60 https://models.dev/api.json 2>/dev/null || echo '{}'; }) \
               | ${jq} -c --argjson caches "$caches" -f ${modelHidesJq} 2>/dev/null) || result=
             if [ -n "''${result:-}" ]; then
-              dynamic="$(${json5Exe} --as-json "$settings")"
-              merged=$(${jq} -n \
-                --argjson dynamic "$dynamic" \
-                --argjson result "$result" \
-                'reduce ($result | to_entries[]) as $entry ($dynamic;
-                  .providerModelPreferences[$entry.key].hiddenModels = (
-                    (((.providerModelPreferences[$entry.key].hiddenModels // []) - $entry.value.keeps) + $entry.value.hides)
-                    | unique
-                  )
-                )') || exit 1
-              printf '%s\n' "$merged" > "$settings"
+              tmp=$(mktemp "$settings.XXXXXX")
+              if ${json5Exe} --as-json "$settings" \
+                | ${jq} --argjson result "$result" \
+                  'reduce ($result | to_entries[]) as $entry (.;
+                    .providerModelPreferences[$entry.key].hiddenModels = (
+                      (((.providerModelPreferences[$entry.key].hiddenModels // []) - $entry.value.keeps) + $entry.value.hides)
+                      | unique
+                    )
+                  )' > "$tmp"; then
+                mv "$tmp" "$settings"
+              else
+                rm -f "$tmp"
+                exit 1
+              fi
             fi
           ''
         );
