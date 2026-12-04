@@ -4,9 +4,11 @@
     service-registry = {
       name = "market-desk";
       definition = {
-        hostname = "desk";
+        hostname = "market";
         port = 18129;
         auth = "two_factor";
+        monitor = true;
+        monitorThroughIngress = true;
       };
     };
 

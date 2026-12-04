@@ -23,6 +23,9 @@ release root-owned and readable by the service in its private mount
 namespace. Keep previous releases for rollback. Build each revision in a
 fresh directory and publish it with a rename on the same filesystem.
 
+The canonical address is <https://market.repparw.com/>. Authelia protects
+the entire hostname, and Glance probes the same ingress.
+
 Use the fleet controller's normal Epsilon transaction. Verify that an
 anonymous request to the desk and a POST to the desk both stop at
 Authelia. Then sign in with two factors and open Chart desk from the

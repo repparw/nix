@@ -125,7 +125,7 @@ in
           checkUrl =
             if service.healthcheck != null then
               "${browserUrl}${service.healthcheck}"
-            else if service.auth == "bypass" then
+            else if service.auth == "bypass" || (service.monitorThroughIngress or false) then
               browserUrl
             else
               serviceUrl cfg hostConfig name;

@@ -54,6 +54,11 @@ let
         default = null;
         description = "Unauthenticated liveness path. When set, the edge bypasses it and monitors probe https://host/healthcheck.";
       };
+      monitorThroughIngress = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Have Glance probe the public route instead of the backend.";
+      };
       probePublicRoute = mkOption {
         type = types.bool;
         default = false;
