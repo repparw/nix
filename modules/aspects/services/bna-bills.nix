@@ -45,8 +45,8 @@
                   type = lib.types.ints.positive;
                   description = "UIDVALIDITY of Gmail All Mail at cutover.";
                 };
+                deliver = lib.mkEnableOption "CalDAV delivery and bank-mail archiving";
               };
-              deliver = lib.mkEnableOption "CalDAV delivery and bank-mail archiving";
             }
           );
           default = null;
