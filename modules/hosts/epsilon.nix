@@ -74,23 +74,7 @@
           }
         ];
 
-        modules.backup = {
-          paths = [ "/home/containers/config" ];
-          exports = {
-            miniflux = {
-              unit = "miniflux-backup.service";
-              machine = "miniflux";
-              path = config.modules.services.definitions.miniflux.backup.path;
-              pattern = "miniflux-backup-*.sql.gz";
-            };
-            paperless = {
-              unit = "paperless-exporter.service";
-              machine = "paperless";
-              path = config.modules.services.definitions.paperless.backup.path;
-              pattern = "manifest.json";
-            };
-          };
-        };
+        modules.backup.paths = [ "/home/containers/config" ];
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
 

@@ -15,6 +15,7 @@
       {
         config,
         lib,
+        options,
         pkgs,
         ...
       }:
@@ -58,16 +59,19 @@
         # Snapshot every profile SQLite database online (VACUUM INTO + quick_check)
         # alongside the profile registry, secrets vault, and encryption key.
         # Publish the complete archive atomically.
-        modules.backup = {
-          paths = [ backupDir ];
-          exports.wealthfolio = {
-            unit = "wealthfolio-backup.service";
-            path = backupDir;
-            pattern = "wealthfolio.tar";
+        modules = {
+          fleet-unit-state.retainedJobs = [ "wealthfolio-backup" ];
+        }
+        // lib.optionalAttrs (options ? modules.backup.paths && options ? modules.backup.exports) {
+          backup = {
+            paths = [ backupDir ];
+            exports.wealthfolio = {
+              unit = "wealthfolio-backup.service";
+              path = backupDir;
+              pattern = "wealthfolio.tar";
+            };
           };
         };
-
-        modules.fleet-unit-state.retainedJobs = [ "wealthfolio-backup" ];
 
         systemd.services.wealthfolio-backup = {
           description = "Create consistent online Wealthfolio backup";

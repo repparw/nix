@@ -20,13 +20,19 @@
     };
 
     nixos =
-      { config, pkgs, ... }:
+      {
+        config,
+        options,
+        pkgs,
+        ...
+      }:
       let
         cfg = config.modules.services;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         service = cfg.definitions.jellyfin;
         jellyfinBackupKeyFile = config.sops.secrets.jellyfinBackupKey.path;
 
+        pattern = "jellyfin-backup-*.zip";
         createBackup = pkgs.writeShellApplication {
           name = "jellyfin-create-backup";
           runtimeInputs = [
@@ -57,6 +63,14 @@
       {
         config = lib.mkMerge [
           {
+            modules = lib.optionalAttrs (options ? modules.backup.exports) {
+              backup.exports.jellyfin = {
+                unit = "jellyfin-backup.service";
+                path = service.backup.path;
+                inherit pattern;
+              };
+            };
+
             sops.secrets.jellyfinBackupKey = {
               sopsFile = ../../../secrets/jellyfin.sops.yaml;
               owner = "root";
@@ -134,7 +148,7 @@
             description = "jellyfin backup via native API";
             backupDir = service.backup.path;
             inherit createBackup;
-            filePattern = "jellyfin-backup-*.zip";
+            filePattern = pattern;
           })
         ];
       };

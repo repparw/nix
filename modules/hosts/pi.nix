@@ -135,21 +135,13 @@
           };
         };
 
-        modules.backup = {
-          paths = [
-            "/var/lib/pi-services-backup"
-            "/home/containers/config"
-            "/var/lib/auto-update"
-            "/var/lib/fleet-health"
-            "/var/lib/bluetooth"
-            "/var/lib/systemd/rfkill"
-          ];
-          exports.pi-services = {
-            unit = "pi-services-backup.service";
-            path = "/var/lib/pi-services-backup/current";
-            pattern = ".pi-services-export.json";
-          };
-        };
+        modules.backup.paths = [
+          "/home/containers/config"
+          "/var/lib/auto-update"
+          "/var/lib/fleet-health"
+          "/var/lib/bluetooth"
+          "/var/lib/systemd/rfkill"
+        ];
 
         environment.persistence."/persist".directories = [
           "/home/containers/config"

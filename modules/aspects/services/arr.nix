@@ -21,12 +21,25 @@
     ];
 
     nixos =
-      { config, pkgs, ... }:
+      {
+        config,
+        options,
+        pkgs,
+        ...
+      }:
       let
         cfg = config.modules.services;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
       in
       {
+        modules = lib.optionalAttrs (options ? modules.backup.exports) {
+          backup.exports.prowlarr = {
+            path = cfg.definitions.prowlarr.backup.path + "/scheduled";
+            pattern = "prowlarr_backup_*.zip";
+            maxAgeSeconds = 26 * 60 * 60;
+          };
+        };
+
         containers.prowlarr = servicesLib.mkContainer {
           inherit cfg;
           name = "prowlarr";

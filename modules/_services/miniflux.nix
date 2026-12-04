@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
@@ -10,6 +11,7 @@ let
   service = cfg.definitions.miniflux;
   stateDir = "${cfg.configDir}/miniflux";
   backupDir = "/srv/backups";
+  pattern = "miniflux-backup-*.sql.gz";
   createBackup = pkgs.writeShellApplication {
     name = "miniflux-create-backup";
     runtimeInputs = [
@@ -31,6 +33,15 @@ let
   };
 in
 {
+  modules = lib.optionalAttrs (options ? modules.backup.exports) {
+    backup.exports.miniflux = {
+      unit = "miniflux-backup.service";
+      machine = "miniflux";
+      path = service.backup.path;
+      inherit pattern;
+    };
+  };
+
   containers.miniflux = servicesLib.mkContainer {
     inherit cfg;
     name = "miniflux";
@@ -77,7 +88,7 @@ in
       name = "miniflux";
       description = "miniflux PostgreSQL";
       inherit backupDir createBackup;
-      filePattern = "miniflux-backup-*.sql.gz";
+      filePattern = pattern;
       owner = "miniflux";
       serviceConfig.User = "miniflux";
     };
