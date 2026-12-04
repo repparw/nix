@@ -4,7 +4,7 @@
     service-registry = {
       name = "wealthfolio";
       definition = {
-        hostname = "finance";
+        hostname = "portfolio";
         port = 18089;
         auth = "two_factor";
         monitor = true;
@@ -21,14 +21,12 @@
       let
         cfg = config.modules.services;
         service = cfg.definitions.wealthfolio;
-        edgeAddress = cfg.hostAddresses.${cfg.publicEdgeHost};
-        localPort = 18088;
         keyFile = config.sops.secrets.wealthfolioKey.path;
         backupDir = "/var/lib/wealthfolio-backup/current";
       in
       {
         sops.secrets.wealthfolioKey = {
-          sopsFile = ../../../secrets/wealthfolio-alpha.sops.yaml;
+          sopsFile = ../../../secrets/wealthfolio.sops.yaml;
           owner = "root";
           mode = "0400";
           restartUnits = [ "wealthfolio.service" ];
@@ -37,7 +35,7 @@
         services.wealthfolio = {
           enable = true;
           address = "127.0.0.1";
-          port = localPort;
+          port = service.port;
           openFirewall = false;
           secretKeyFile = keyFile;
           authRequired = false;
@@ -45,49 +43,21 @@
           cookieSecure = "true";
         };
 
-        # The upstream server refuses unauthenticated non-loopback listeners.
-        # The separate socket is reachable only from the authenticated edge.
+        systemd.services.wealthfolio.unitConfig.RequiresMountsFor = "/var/lib/private/wealthfolio";
         systemd.services.wealthfolio.environment = {
           TZ = "UTC";
           WF_MCP_ENABLED = "true";
         };
-        systemd.sockets.wealthfolio-edge = {
-          wantedBy = [ "sockets.target" ];
-          socketConfig = {
-            ListenStream = "${cfg.hostAddresses.${cfg.hostName}}:${toString service.port}";
-            FreeBind = true;
-          };
-        };
-        systemd.services.wealthfolio-edge = {
-          requires = [ "wealthfolio.service" ];
-          after = [ "wealthfolio.service" ];
-          serviceConfig = {
-            ExecStart = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd 127.0.0.1:${toString localPort}";
-            DynamicUser = true;
-            NoNewPrivileges = true;
-            ProtectSystem = "strict";
-            ProtectHome = true;
-          };
-        };
-
-        # tailscale0 is otherwise trusted by the host firewall. Use a separate
-        # base chain so an accept in another input chain cannot bypass this.
-        networking.nftables.tables.wealthfolio-edge = {
-          family = "inet";
-          content = ''
-            chain input {
-              type filter hook input priority filter - 5; policy accept;
-              iifname "tailscale0" ip saddr ${edgeAddress} ip daddr ${
-                cfg.hostAddresses.${cfg.hostName}
-              } tcp dport ${toString service.port} accept
-              tcp dport ${toString service.port} counter drop
-            }
-          '';
-        };
+        environment.persistence."/persist".directories = [
+          {
+            directory = "/var/lib/private/wealthfolio";
+            mode = "0700";
+          }
+        ];
 
         # Snapshot every profile SQLite database online (VACUUM INTO + quick_check)
         # alongside the profile registry, secrets vault, and encryption key.
-        # Publish one archive under Alpha's Restic staging lock with zero downtime.
+        # Publish the complete archive atomically.
         modules.backup = {
           paths = [ backupDir ];
           exports.wealthfolio = {
@@ -105,9 +75,7 @@
             coreutils
             python3
             systemd
-            util-linux
           ];
-          unitConfig.RequiresMountsFor = "/run/home-state-backup";
           serviceConfig = {
             Type = "oneshot";
             StateDirectory = "wealthfolio-backup";
@@ -193,8 +161,6 @@
 
             test -s "$stage/wealthfolio.tar"
             mkdir -p ${lib.escapeShellArg backupDir}
-            exec 9>/run/home-state-backup/.stage.lock
-            flock -x 9
             mv -f "$stage/wealthfolio.tar" ${lib.escapeShellArg backupDir}/wealthfolio.tar
           '';
         };
