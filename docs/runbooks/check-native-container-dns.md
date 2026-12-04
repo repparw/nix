@@ -27,9 +27,10 @@ systemctl status systemd-resolved.service
 Then check the affected container:
 
 ```sh
-sudo nixos-container run <service> -- cat /etc/resolv.conf
-sudo nixos-container run <service> -- getent hosts cache.nixos.org
-sudo nixos-container run <service> -- resolvectl query cache.nixos.org
+container=prowlarr # replace with the affected native container
+sudo nixos-container run "$container" -- cat /etc/resolv.conf
+sudo nixos-container run "$container" -- getent hosts cache.nixos.org
+sudo nixos-container run "$container" -- resolvectl query cache.nixos.org
 ```
 
 If the host resolves but the container does not, compare the container's

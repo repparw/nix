@@ -9,9 +9,8 @@ GitHub Actions owns detection and cleanup publication. Watcher contracts live
 in `modules/aspects/upstream/watchers.json`; `upstream-watch.yml` runs detection,
 `lock-update.yml` owns lock publication and the atomic planner, and Pi owns
 fleet deployment plus runtime readiness probes for host-owned watchers.
-Before adding, changing, or retiring a watcher, read
-[the migration contract](../../../.github/upstream/README.md) for publication
-policy, per-watcher gates, and timer or publisher cutover requirements.
+Before adding, changing, or retiring a watcher, read its [registry entry](../../../modules/aspects/upstream/watchers.json)
+and the relevant detector, planner, publisher, or validation code.
 
 Keep temporary workaround modules self-contained under
 `modules/aspects/upstream/`. Contribute directly to an existing, included Den
@@ -45,13 +44,13 @@ For plain PR waits, declare `repo` and `pr` directly in `watchers.json` (no Pyth
 and optionally set `"coupling": "bundle"` for ungated PR waits so `lock-update.yml` drops the file
 atomically once `PINNED-READY`. Add a Python detector in `.github/scripts/upstream-readiness.py` only
 for non-PR or custom source/release checks. Keep the reason for the workaround in its source file.
-Update the migration contract only when publication policy, safety boundaries,
-or completion procedures change, not for routine watcher additions or
-removals. Do not open a per-watcher tracker issue: ready notices go to the run
+Use `coupling: apply` when a workaround must be removed with a lock update.
+The planner must include the cleanup with the candidate or block publication.
+Do not open a per-watcher tracker issue: ready notices go to the run
 summary and, once per status change, to the fleet Discord channel through the
 approved bot identity.
 
-Add detection to `.github/scripts/upstream-readiness.py`. Detectors read the
+Detectors in `.github/scripts/upstream-readiness.py` read the
 checked-out `main` pins, never publish, and fail closed when evidence is
 unavailable. Distinguish waiting, merged-not-pinned, pinned-ready, and
 completed. A version or release date alone never proves a fix: require commit
@@ -61,20 +60,23 @@ selected source or behavior.
 Each removable watcher owns `modules/aspects/upstream/<watcher>.nix`.
 The generic cleanup operation stages one `git rm` and checks the exact
 candidate tree. Do not add per-watcher deletion tests or stored patch files.
-Keep upstream-readiness checks and existing cleanup-candidate validation,
-but do not add per-watcher deletion tests. Do not edit permanent defaults,
+Keep upstream-readiness checks and existing cleanup-candidate validation.
+Do not edit permanent defaults,
 roles, or owner aspects. If the file or candidate changed since publication,
 require review rather than overwriting it. Cleanup-candidate CI evaluates
 affected host configuration and gates on real package builds in
 `upstream-validate.py`, not configuration stubs. Reuse an existing cleanup
 PR without overwriting reviewer changes.
 Dispatch CI on the exact SHA; bot-token pushes do not start workflows. Judge
-completion on current `main`, never a mutable checkout. Follow the migration
-contract's merge policy, including exact-SHA validation, branch ownership,
-strict base freshness, and fail-closed approval checks.
+completion on current `main`, never a mutable checkout. Merge only after the
+required checks pass on the exact SHA, the branch is current with `main`,
+and approval checks pass. Require review if branch ownership is uncertain.
 
 Retire a host-owned watcher only when its documented runtime completion
-condition is proven. Run the watcher test scripts named in the migration
-contract; for runtime inspection or deployment, use
+condition is proven. Verify the replacement's live CI run and completion
+checks before disabling a timer or closing a superseded draft. When changing
+detection, publication, or planning, run the affected fixtures under
+`.github/scripts/` (`upstream-readiness.test.py`, `upstream-publish.test.py`,
+and `upstream-plan.test.py`). For runtime inspection or deployment, use
 [fleet-operations](../fleet-operations/SKILL.md).
 Register every worked PR in T3 Code.

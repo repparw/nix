@@ -80,7 +80,7 @@ journalctl -u alloy --since "1 hour ago" --no-pager | grep -i "error tailing WAL
 ```
 
 Stop the amplification before touching the log, because every retry costs
-allowance:
+allowance. Get explicit authorization before stopping Alloy or removing its WAL.
 
 ```sh
 systemctl stop alloy
@@ -96,7 +96,7 @@ re-sending them, and the freed disk space is the reason to do it.
 ## Verify configuration changes
 
 ```sh
-nix build .#checks.x86_64-linux.monitoring-fleet --no-link
+nix build --no-link --no-update-lock-file '.#checks.x86_64-linux.monitoring-fleet'
 ```
 
 Use the [monitoring VM](../../modules/_tests/monitoring-vm.nix) for delivery,

@@ -13,15 +13,19 @@ Service backup exports are gathered under `modules.services.backupDir`, which
 defaults to `/home/containers/backup`. Most service backup paths are read-only
 bind mounts from `/home/containers/config`.
 
+Get explicit authorization before stopping, restoring, or restarting the service.
+
 1. Find the backup source and stop the affected service:
 
    ```sh
+   printf 'Affected native container: ' >&2
+   IFS= read -r service
    ls -lah /home/containers/backup
-   systemctl stop container@<service>.service
+   test -n "$service" && sudo systemctl stop "container@${service}.service"
    ```
 
    For native host services, use the service unit directly, for example
-   `systemctl stop miniflux.service`.
+   `sudo systemctl stop miniflux.service`.
 
 2. Restore into the live config path under `/home/containers/config/<service>`.
    Preserve owners, modes, and existing path layout. For database dumps such as
@@ -31,8 +35,8 @@ bind mounts from `/home/containers/config`.
 3. Start the service and inspect logs:
 
    ```sh
-   systemctl start container@<service>.service
-   journalctl -u container@<service>.service -b
+   test -n "$service" && sudo systemctl start "container@${service}.service"
+   test -n "$service" && journalctl -u "container@${service}.service" -b
    ```
 
 ## Related
