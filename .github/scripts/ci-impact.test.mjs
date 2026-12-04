@@ -15,8 +15,8 @@ function verify(paths, { hosts, vm, groups }) {
 const both = ['lightweight', 'configuration'];
 test('documentation-only PRs select only formatting and documentation checks', () => {
   for (const paths of [['docs/runbooks/host-persistence.md', 'README.md'],
-    ['docs/research/audio.md'], ['.github/upstream/README.md'],
-    ['AGENTS.md'], ['.agents/skills/verify-nixos-config/SKILL.md']]) {
+    ['docs/runbooks/monitoring.md'],
+    ['AGENTS.md'], ['.agents/skills/verify-fleet-change/SKILL.md']]) {
     const result = classifyChanges(paths);
     assert.equal(result.runHosts, false);
     assert.equal(result.runPersistenceVm, false);
