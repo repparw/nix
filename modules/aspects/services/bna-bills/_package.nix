@@ -30,6 +30,7 @@ in
         cp ${./test_bna_bills.py} test_bna_bills.py
         python3 test_bna_bills.py ./bna_bills.py
         cp ${./paperless_reminders.py} paperless_reminders.py
+        cp ${./paperless_mail_intake.py} paperless_mail_intake.py
         cp ${./test_paperless_reminders.py} test_paperless_reminders.py
         python3 test_paperless_reminders.py ./bna_bills.py
         touch $out

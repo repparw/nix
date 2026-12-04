@@ -17,10 +17,15 @@
           pkgs.util-linux
         ];
         text = ''
-          /run/current-system/sw/bin/nixos-container run paperless -- paperless-manage shell -v 0 -c \
-            'import sys; from pathlib import Path; sys.argv = ["paperless_statements", "${toString cfg.paperlessAfterDocumentId}"]; exec(Path("${./bna-bills/paperless_statements.py}").read_text())' |
+          intake() {
+            /run/current-system/sw/bin/nixos-container run paperless -- paperless-manage shell -v 0 -c \
+              "import sys; sys.path.insert(0, '${./bna-bills}'); sys.argv = ['bank-mail', '$1', '${toString cfg.paperlessMail.afterUid}', '${toString cfg.paperlessMail.uidValidity}']; from paperless_mail_intake import main; main()"
+          }
+          intake collect |
             runuser -u bnabills -- python3 ${./bna-bills/paperless_reminders.py} ${bnaBills.source} \
-              --write --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3
+              ${lib.optionalString cfg.paperlessMail.deliver "--write"} --archive-ready \
+              --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3 |
+            intake archive
         '';
       };
       port = 3997;
@@ -28,14 +33,26 @@
     {
       options.modules.bna-bills = {
         enable = lib.mkEnableOption "Banco Nación statement webhook that pushes CalDAV VTODO tasks";
-        paperlessAfterDocumentId = lib.mkOption {
-          type = lib.types.nullOr lib.types.ints.positive;
+        paperlessMail = lib.mkOption {
+          type = lib.types.nullOr (
+            lib.types.submodule {
+              options = {
+                afterUid = lib.mkOption {
+                  type = lib.types.ints.unsigned;
+                  description = "Last Gmail All Mail UID before cutover.";
+                };
+                uidValidity = lib.mkOption {
+                  type = lib.types.ints.positive;
+                  description = "UIDVALIDITY of Gmail All Mail at cutover.";
+                };
+              };
+              deliver = lib.mkEnableOption "CalDAV delivery and bank-mail archiving";
+            }
+          );
           default = null;
           description = ''
-            Enable Paperless reminders for new categorized mail documents above this
-            document ID. Set at cutover after routing the three verified card
-            layouts away from the old writer. Provincia Mastercard remains on
-            the email-body parser.
+            Enable epsilon to handle new bank mail from this Gmail watermark.
+            Coordinate Gmail forwarding and archiving changes at activation.
           '';
         };
         environmentFile = lib.mkOption {
@@ -64,7 +81,7 @@
         };
         users.groups.bnabills = { };
 
-        systemd.services.paperless-bill-reminders = lib.mkIf (cfg.paperlessAfterDocumentId != null) {
+        systemd.services.paperless-bill-reminders = lib.mkIf (cfg.paperlessMail != null) {
           description = "Create bill reminders after successful Paperless import";
           after = [
             "container@paperless.service"
@@ -82,7 +99,7 @@
             ExecStart = "+${lib.getExe reminders}";
           };
         };
-        systemd.timers.paperless-bill-reminders = lib.mkIf (cfg.paperlessAfterDocumentId != null) {
+        systemd.timers.paperless-bill-reminders = lib.mkIf (cfg.paperlessMail != null) {
           wantedBy = [ "timers.target" ];
           timerConfig = {
             OnCalendar = "*:03/10";
