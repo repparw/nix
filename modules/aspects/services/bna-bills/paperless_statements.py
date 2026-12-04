@@ -21,10 +21,12 @@ def ready_statements(after_id, root_ids=None):
     result = []
     for root in roots:
         tags = {tag.name for tag in root.tags.all()}
-        brands = tags & {"Visa", "Mastercard"}
-        if len(brands) != 1:
+        brands = list(root.custom_fields.filter(
+            field__name="Card brand", deleted_at__isnull=True,
+        ).values_list("value_text", flat=True))
+        if len(brands) != 1 or brands[0] not in {"Visa", "Mastercard"}:
             continue
-        brand = brands.pop().lower()
+        brand = brands[0].lower()
         bank = "bna" if root.correspondent.name == "Banco Nación" else "bapro"
         slug = f"{bank}-{brand}"
         if slug == "bapro-mastercard":
