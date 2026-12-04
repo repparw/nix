@@ -19,12 +19,14 @@
     };
   };
 
-  den.aspects.managed-server = {
+  den.aspects.server = {
     includes = [
       den.aspects.monitoring._.persist
       den.aspects.passwordless-sudo
       den.aspects.persistence
     ];
+
+    nixos.zramSwap.enable = true;
 
     # Always select the CLI on headless hosts. Until nixpkgs#555814 is pinned,
     # the temporary upstream overlay provides t3code-server instead.
