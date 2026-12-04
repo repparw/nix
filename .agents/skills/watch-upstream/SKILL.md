@@ -5,12 +5,16 @@ description: Track an upstream fix in this flake's inputs, prepare validated cle
 
 # Watch upstream
 
-GitHub Actions owns detection and cleanup publication. Watcher contracts live
+## Who does what
+
+GitHub Actions detects upstream fixes and publishes cleanups. Watcher contracts live
 in `modules/aspects/upstream/watchers.json`; `upstream-watch.yml` runs detection,
 `lock-update.yml` owns lock publication and the atomic planner, and Pi owns
 fleet deployment plus runtime readiness probes for host-owned watchers.
 Before adding, changing, or retiring a watcher, read its [registry entry](../../../modules/aspects/upstream/watchers.json)
 and the relevant detector, planner, publisher, or validation code.
+
+## Where workaround code goes
 
 Keep temporary workaround modules self-contained under
 `modules/aspects/upstream/`. Contribute directly to an existing, included Den
@@ -18,6 +22,8 @@ aspect through `provides`; do not add the workaround's name to a default,
 role, or permanent aspect's `includes` list. Keep permanent behavior outside
 `upstream/` so retiring a workaround requires no permanent configuration edit.
 The flake already discovers new module files.
+
+## Verify before opening a PR
 
 Before opening a PR that adds a workaround or watcher, verify both
 sides of its lifecycle in a disposable worktree:
@@ -39,6 +45,8 @@ These are case-by-case checks performed while preparing the PR, not a
 requirement to add a custom CI job or permanent test for each watcher. State
 what was verified and what remains untested in the PR description.
 
+## Register the watcher
+
 Register the watcher's input and lifecycle mode in `modules/aspects/upstream/watchers.json`.
 For plain PR waits, declare `repo` and `pr` directly in `watchers.json` (no Python detector needed),
 and optionally set `"coupling": "bundle"` for ungated PR waits so `lock-update.yml` drops the file
@@ -56,6 +64,8 @@ unavailable. Distinguish waiting, merged-not-pinned, pinned-ready, and
 completed. A version or release date alone never proves a fix: require commit
 ancestry (`merge_base_commit.sha` equals the fix commit) or verify the exact
 selected source or behavior.
+
+## Clean up and retire
 
 Each removable watcher owns `modules/aspects/upstream/<watcher>.nix`.
 The generic cleanup operation stages one `git rm` and checks the exact
@@ -79,4 +89,4 @@ detection, publication, or planning, run the affected fixtures under
 `.github/scripts/` (`upstream-readiness.test.py`, `upstream-publish.test.py`,
 and `upstream-plan.test.py`). For runtime inspection or deployment, use
 [fleet-operations](../fleet-operations/SKILL.md).
-Register every worked PR in T3 Code.
+Register every PR you work on in T3 Code.
