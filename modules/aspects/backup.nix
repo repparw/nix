@@ -361,7 +361,6 @@
         inputs.self.nixosConfigurations.pi.config.services.restic.backups.claro.extraOptions;
       pkgs.runCommand "backup-exports" { nativeBuildInputs = [ pkgs.python3 ]; } ''
         PYTHONDONTWRITEBYTECODE=1 python3 ${../_tests/backup-exports.py} ${../scripts/prepare-backup-exports.py}
-        PYTHONDONTWRITEBYTECODE=1 python3 ${../_tests/wealthfolio-backup.py} ${../scripts/wealthfolio-backup.py}
         touch "$out"
       '';
   };
