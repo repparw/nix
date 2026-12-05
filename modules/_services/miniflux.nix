@@ -46,14 +46,12 @@ in
       };
     };
     serviceConfig = {
-      postgresql.enable = true;
       miniflux = {
         enable = true;
         config = {
           BASE_URL = "https://${service.hostname}.${cfg.domain}";
           LISTEN_ADDR = "0.0.0.0:${toString service.port}";
           CREATE_ADMIN = 0;
-          RUN_MIGRATIONS = 1;
           CLEANUP_FREQUENCY_HOURS = 24;
           POLLING_PARSING_ERROR_LIMIT = 0;
         };

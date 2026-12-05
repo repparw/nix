@@ -11,7 +11,7 @@
 
   den.aspects.epsilon = {
     includes = [
-      den.aspects.managed-server
+      den.aspects.server
       den.aspects.monitoring._.dashboard
       den.aspects.host-backup
       den.aspects.monitoring._.backup
@@ -204,8 +204,6 @@
             fsType = "vfat";
           };
         };
-
-        zramSwap.enable = true;
 
         systemd.network.networks."10-eth" = {
           matchConfig.Name = "eth0";

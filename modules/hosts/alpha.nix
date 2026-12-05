@@ -188,8 +188,6 @@
               "sd_mod"
               "aesni_intel"
             ];
-            # Systemd initrd is unconditional in pinned nixpkgs (boot.initrd.systemd.enable was removed).
-            systemd.tpm2.enable = true;
             luks.devices."cryptroot" = {
               device = "/dev/disk/by-uuid/25e33edd-ba4c-484b-be6c-3949e17f7d60";
               allowDiscards = true;
@@ -436,15 +434,6 @@
         };
 
         services.resolved.settings.Resolve.DNSOverTLS = true;
-
-        networking.wireless.iwd = {
-          enable = true;
-          settings = {
-            General.AddressRandomization = "network";
-            Settings.AutoConnect = true;
-          };
-        };
-        systemd.services.iwd.wantedBy = lib.mkForce [ ];
 
       };
   };

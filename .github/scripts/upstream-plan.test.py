@@ -204,7 +204,7 @@ class PlanTests(unittest.TestCase):
         expected = declarative_prs | {
             "wpaperd-fix",
             "moonshine-0-18",
-            "t3code-0-1-13",
+            "t3code-0-1-14",
             "t3code-browser-libs",
             "tridactyl-reader",
             "fsr4-rdna2",
