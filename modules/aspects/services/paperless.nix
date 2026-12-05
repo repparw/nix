@@ -31,8 +31,6 @@
           backup.exports.paperless = {
             unit = "paperless-exporter.service";
             machine = "paperless";
-            path = service.backup.path;
-            pattern = "manifest.json";
           };
         };
 

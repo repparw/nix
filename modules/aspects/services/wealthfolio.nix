@@ -67,8 +67,6 @@
             paths = [ backupDir ];
             exports.wealthfolio = {
               unit = "wealthfolio-backup.service";
-              path = backupDir;
-              pattern = "wealthfolio.tar";
             };
           };
         };

@@ -124,8 +124,6 @@
           exports = {
             alpha-home = {
               unit = "home-state-backup-offsite.service";
-              path = "/run/home-state-backup/offsite";
-              pattern = ".export-status.json";
               statusFile = "/run/home-state-backup/offsite/.export-status.json";
             };
           };

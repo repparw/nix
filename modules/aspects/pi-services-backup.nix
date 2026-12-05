@@ -41,8 +41,6 @@
           (lib.optionalAttrs (options ? modules.backup.exports) {
             modules.backup.exports.pi-services = {
               unit = "pi-services-backup.service";
-              path = "${state}/current";
-              pattern = ".pi-services-export.json";
             };
           })
           (lib.optionalAttrs (options ? modules.backup.paths) {

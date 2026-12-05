@@ -11,7 +11,6 @@ let
   service = cfg.definitions.miniflux;
   stateDir = "${cfg.configDir}/miniflux";
   backupDir = "/srv/backups";
-  pattern = "miniflux-backup-*.sql.gz";
   createBackup = pkgs.writeShellApplication {
     name = "miniflux-create-backup";
     runtimeInputs = [
@@ -37,8 +36,6 @@ in
     backup.exports.miniflux = {
       unit = "miniflux-backup.service";
       machine = "miniflux";
-      path = service.backup.path;
-      inherit pattern;
     };
   };
 
@@ -88,7 +85,7 @@ in
       name = "miniflux";
       description = "miniflux PostgreSQL";
       inherit backupDir createBackup;
-      filePattern = pattern;
+      filePattern = "miniflux-backup-*.sql.gz";
       owner = "miniflux";
       serviceConfig.User = "miniflux";
     };

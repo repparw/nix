@@ -32,7 +32,6 @@
         service = cfg.definitions.jellyfin;
         jellyfinBackupKeyFile = config.sops.secrets.jellyfinBackupKey.path;
 
-        pattern = "jellyfin-backup-*.zip";
         createBackup = pkgs.writeShellApplication {
           name = "jellyfin-create-backup";
           runtimeInputs = [
@@ -66,8 +65,6 @@
             modules = lib.optionalAttrs (options ? modules.backup.exports) {
               backup.exports.jellyfin = {
                 unit = "jellyfin-backup.service";
-                path = service.backup.path;
-                inherit pattern;
               };
             };
 
@@ -148,7 +145,7 @@
             description = "jellyfin backup via native API";
             backupDir = service.backup.path;
             inherit createBackup;
-            filePattern = pattern;
+            filePattern = "jellyfin-backup-*.zip";
           })
         ];
       };

@@ -38,8 +38,6 @@
       ];
       modules.backup.exports.grafana-cloud-state = {
         unit = "grafana-cloud-backup.service";
-        path = directory;
-        pattern = "grafana-cloud-state.tar.gz";
       };
       modules.backup.paths = [ directory ];
     };
