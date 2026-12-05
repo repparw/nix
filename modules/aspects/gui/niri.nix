@@ -27,11 +27,6 @@
         programs.niri.enable = lib.mkDefault true;
         programs.wshowkeys.enable = true;
 
-        programs.gpu-screen-recorder = {
-          enable = true;
-          ui.enable = true;
-        };
-
         # KDE Connect's remote-input (mouse/keyboard from a phone) needs a
         # portal backend that implements RemoteDesktop on wlroots compositors.
         # The GNOME portal backend does not implement RemoteDesktop on Niri,
@@ -145,15 +140,6 @@
               skip-at-startup = { };
               hide-not-bound = { };
             };
-
-            # Niri --session imports the compositor environment into the
-            # user manager itself. Moonshine launches plain nested Niri;
-            # avoid starting a second GUI controller there.
-            spawn-sh-at-startup = ''
-              if [ -z "''${MOONSHINE_CLIENT_WIDTH:-}" ]; then
-                exec gsr-ui
-              fi
-            '';
 
             binds = {
               "Mod+Return" = titledSpawn "Terminal" [ "xdg-terminal-exec" ];
@@ -317,23 +303,13 @@
                 _props.hotkey-overlay-title = "Screenshot Area";
                 screenshot._props.show-pointer = false;
               };
-              # GSR UI's completion-to-clipboard workflow still needs testing.
-              "Ctrl+Print" = titledSpawn "Toggle Recording" [
-                "gsr-ui-cli"
-                "toggle-record"
-              ];
-              "Ctrl+Alt+Print" = titledSpawn "Recording Controls" [
-                "gsr-ui-cli"
-                "toggle-show"
-              ];
-              "Ctrl+Shift+Print" = titledSpawn "Record Window" [
-                "gsr-ui-cli"
-                "toggle-record-window"
-              ];
-              "Ctrl+Mod+Shift+Print" = titledSpawn "Record Area" [
-                "gsr-ui-cli"
-                "toggle-record-region"
-              ];
+              "Ctrl+Print" = {
+                _props = {
+                  repeat = false;
+                  hotkey-overlay-title = "Annotate";
+                };
+                spawn = [ "hex-annotate-toggle" ];
+              };
 
               XF86AudioPlay = {
                 _props = {
