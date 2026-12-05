@@ -21,7 +21,8 @@ passwords in Nix. Browser state persists outside the store and is included
 in the service's backup scope.
 
 When a session expires or a captcha appears, use SSH port forwarding to the
-claimer's loopback-only temporary VNC server. In separate terminals:
+claimer's loopback-only temporary VNC server. Get authorization before
+starting the service. Run these commands in separate terminals.
 
 ```sh
 ssh -N -L 5900:127.0.0.1:5900 pi
