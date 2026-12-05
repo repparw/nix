@@ -57,7 +57,7 @@
     in
     {
       imports = [
-        ../../service-definitions.nix
+        ../../_services/service-definitions.nix
         ../../_services/address-allocator.nix
       ];
 

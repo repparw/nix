@@ -701,7 +701,7 @@
                 builtins.tryEval (
                   (lib.evalModules {
                     modules = [
-                      ./service-definitions.nix
+                      ./_services/service-definitions.nix
                       { modules.services.definitions.invalid = definition; }
                     ];
                   }).config.modules.services.definitions.invalid
@@ -733,7 +733,7 @@
               duplicateHostnames = builtins.tryEval (
                 (lib.evalModules {
                   modules = [
-                    ./service-definitions.nix
+                    ./_services/service-definitions.nix
                     {
                       modules.services.definitions = {
                         first = {
