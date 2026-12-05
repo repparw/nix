@@ -160,28 +160,28 @@ class Readiness(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     watch.moonshine_pinned_version("nix-pin")
 
-    def test_t3code_0_1_13_requires_source_ancestry_and_distinguishes_pr_state(self):
+    def test_t3code_0_1_14_requires_source_ancestry_and_distinguishes_pr_state(self):
         unwrapped_old = 'version = "0.1.8"; tag = "v${finalAttrs.version}";'
-        unwrapped_new = 'version = "0.1.13"; tag = "v${finalAttrs.version}";'
+        unwrapped_new = 'version = "0.1.14"; tag = "v${finalAttrs.version}";'
         with patch.object(watch, "source", return_value=unwrapped_new) as fetched, \
                 patch.object(watch, "contains", return_value=True) as contains, \
                 patch.object(watch, "api") as api:
-            self.assertEqual(watch.detect("t3code-0-1-13", LOCK), "PINNED-READY")
+            self.assertEqual(watch.detect("t3code-0-1-14", LOCK), "PINNED-READY")
             fetched.assert_called_once_with("NixOS/nixpkgs", watch.T3CODE_UNWRAPPED, "nix-pin")
-            contains.assert_called_once_with("pingdotgg/t3code", watch.T3CODE_0_1_13_COMMIT, "v0.1.13")
+            contains.assert_called_once_with("pingdotgg/t3code", watch.T3CODE_0_1_14_COMMIT, "v0.1.14")
             api.assert_not_called()
         for merged, expected in ((False, "waiting-upstream"), (True, "merged-not-pinned")):
             with self.subTest(merged=merged), \
                     patch.object(watch, "source", return_value=unwrapped_old), \
                     patch.object(watch, "contains", return_value=False) as contains, \
                     patch.object(watch, "api", return_value={"merged": merged}) as api:
-                self.assertEqual(watch.detect("t3code-0-1-13", LOCK), expected)
-                contains.assert_called_once_with("pingdotgg/t3code", watch.T3CODE_0_1_13_COMMIT, "v0.1.8")
+                self.assertEqual(watch.detect("t3code-0-1-14", LOCK), expected)
+                contains.assert_called_once_with("pingdotgg/t3code", watch.T3CODE_0_1_14_COMMIT, "v0.1.8")
                 api.assert_called_once_with("repos/NixOS/nixpkgs/pulls/589125")
 
-    def test_t3code_0_1_13_fails_closed_on_missing_source_metadata(self):
+    def test_t3code_0_1_14_fails_closed_on_missing_source_metadata(self):
         with patch.object(watch, "source", return_value='pname = "t3code-unwrapped";'):
-            self.assertEqual(watch.inspect("t3code-0-1-13", LOCK), "unavailable (ValueError)")
+            self.assertEqual(watch.inspect("t3code-0-1-14", LOCK), "unavailable (ValueError)")
 
     def test_completed_reads_checked_out_tree(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(watch, "ROOT", Path(directory)), patch.object(watch, "detect") as detect:

@@ -64,8 +64,8 @@ def package_contains(package, repository, merge, revision):
 
 T3CODE_PACKAGE = "pkgs/by-name/t3/t3code/package.nix"
 T3CODE_UNWRAPPED = "pkgs/by-name/t3/t3code/unwrapped.nix"
-# Stable v0.1.13 release commit in pingdotgg/t3code.
-T3CODE_0_1_13_COMMIT = "bc0f04da94f64b5e487c598761a43b4cf06b2ac9"
+# Stable v0.1.14 release commit in pingdotgg/t3code.
+T3CODE_0_1_14_COMMIT = "c0eed7328db2609e5a535be704e90638aef1c111"
 
 
 def t3code_browser_wrapped(revision):
@@ -211,10 +211,10 @@ def detect(name, lock):
     if name == "moonshine-0-18":
         return ("PINNED-READY" if moonshine_pinned_version(pin(lock, "nixpkgs")) >= (0, 18, 0)
                 else "merged-not-pinned")
-    if name == "t3code-0-1-13":
+    if name == "t3code-0-1-14":
         revision = pin(lock, "nixpkgs")
         ref = source_ref(source("NixOS/nixpkgs", T3CODE_UNWRAPPED, revision))
-        if contains("pingdotgg/t3code", T3CODE_0_1_13_COMMIT, ref):
+        if contains("pingdotgg/t3code", T3CODE_0_1_14_COMMIT, ref):
             return "PINNED-READY"
         pr = api("repos/NixOS/nixpkgs/pulls/589125")
         return "merged-not-pinned" if pr.get("merged") else "waiting-upstream"

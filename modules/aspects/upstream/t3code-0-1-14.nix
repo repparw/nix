@@ -1,6 +1,6 @@
 { den, ... }:
 {
-  # Temporary backport of NixOS/nixpkgs#589125 until the fleet pin includes 0.1.13.
+  # Temporary T3 Code update until the fleet pin includes 0.1.14.
   den.aspects.ai.provides.t3code.provides.to-hosts.nixos =
     { lib, ... }:
     {
@@ -10,14 +10,20 @@
           let
             t3codeUnwrapped = prev.t3code.unwrapped.overrideAttrs (
               finalAttrs: old: {
-                version = "0.1.13";
+                version = "0.1.14";
 
                 src = prev.fetchFromGitHub {
                   owner = "pingdotgg";
                   repo = "t3code";
                   tag = "v${finalAttrs.version}";
-                  hash = "sha256-Frk9YQmkR5MrIo0+eMmYqFkit/Y2tf3JkOXy1c6srbs=";
+                  hash = "sha256-sR8dtnMN4GgSDIxpHf184n5LmclPPLGXsw+twSI/IlE=";
                 };
+
+                postPatch = ''
+                  mkdir -p .generated/third-party-licenses/spdx/v3.28.0
+                  cp ${prev.spdx-license-list-data.json}/json/details/*.json \
+                    .generated/third-party-licenses/spdx/v3.28.0
+                '';
 
                 nativeBuildInputs =
                   (old.nativeBuildInputs or [ ])
@@ -42,7 +48,7 @@
                     ;
 
                   fetcherVersion = 5;
-                  hash = "sha256-5ncmrXOIU3sxrB6XaauC/6PPL4YyHaUO62ST1y1O2B8=";
+                  hash = "sha256-OOWOuXgI5fEcdAF+SjJnJW5waKB9vMxHHYk1JtesL1o=";
                 };
 
                 preBuild = (old.preBuild or "") + ''
@@ -83,7 +89,7 @@
           if prev ? t3code && !(prev ? t3code-cli) then
             {
               t3code =
-                if prev.lib.versionOlder prev.t3code.version "0.1.13" then
+                if prev.lib.versionOlder prev.t3code.version "0.1.14" then
                   (prev.t3code.override {
                     t3code-unwrapped = t3codeUnwrapped;
                     t3code-resource-monitor = prev.t3code.resourceMonitor.overrideAttrs (old: {

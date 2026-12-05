@@ -15,7 +15,7 @@
     "repo": "NixOS/nixpkgs",
     "pr": 555921
   },
-  "t3code-0-1-13": {
+  "t3code-0-1-14": {
     "mode": "post-lock",
     "input": "nixpkgs"
   },
