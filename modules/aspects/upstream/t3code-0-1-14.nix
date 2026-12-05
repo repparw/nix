@@ -19,6 +19,12 @@
                   hash = "sha256-sR8dtnMN4GgSDIxpHf184n5LmclPPLGXsw+twSI/IlE=";
                 };
 
+                postPatch = ''
+                  mkdir -p .generated/third-party-licenses/spdx/v3.28.0
+                  cp ${prev.spdx-license-list-data.json}/json/details/*.json \
+                    .generated/third-party-licenses/spdx/v3.28.0
+                '';
+
                 nativeBuildInputs =
                   (old.nativeBuildInputs or [ ])
                   ++ prev.lib.optionals prev.stdenv.hostPlatform.isLinux [
