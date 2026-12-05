@@ -10,11 +10,51 @@
     let
       cfg = config.modules.bna-bills;
       bnaBills = import ./bna-bills/_package.nix { inherit pkgs; };
+      reminders = pkgs.writeShellApplication {
+        name = "paperless-bill-reminders";
+        runtimeInputs = [
+          pkgs.python3
+          pkgs.util-linux
+        ];
+        text = ''
+          intake() {
+            /run/current-system/sw/bin/nixos-container run paperless -- paperless-manage shell -v 0 -c \
+              "import sys; sys.path.insert(0, '${./bna-bills}'); sys.argv = ['bank-mail', '$1', '${toString cfg.paperlessMail.afterUid}', '${toString cfg.paperlessMail.uidValidity}']; from paperless_mail_intake import main; main()"
+          }
+          intake collect |
+            runuser -u bnabills -- python3 ${./bna-bills/paperless_reminders.py} ${bnaBills.source} \
+              ${lib.optionalString cfg.paperlessMail.deliver "--write"} --archive-ready \
+              --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3 |
+            intake archive
+        '';
+      };
       port = 3997;
     in
     {
       options.modules.bna-bills = {
         enable = lib.mkEnableOption "Banco Nación statement webhook that pushes CalDAV VTODO tasks";
+        paperlessMail = lib.mkOption {
+          type = lib.types.nullOr (
+            lib.types.submodule {
+              options = {
+                afterUid = lib.mkOption {
+                  type = lib.types.ints.unsigned;
+                  description = "Last Gmail All Mail UID before cutover.";
+                };
+                uidValidity = lib.mkOption {
+                  type = lib.types.ints.positive;
+                  description = "UIDVALIDITY of Gmail All Mail at cutover.";
+                };
+                deliver = lib.mkEnableOption "CalDAV delivery and bank-mail archiving";
+              };
+            }
+          );
+          default = null;
+          description = ''
+            Enable epsilon to handle new bank mail from this Gmail watermark.
+            Coordinate Gmail forwarding and archiving changes at activation.
+          '';
+        };
         environmentFile = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
@@ -40,6 +80,32 @@
           description = "Banco Nación statement webhook";
         };
         users.groups.bnabills = { };
+
+        systemd.services.paperless-bill-reminders = lib.mkIf (cfg.paperlessMail != null) {
+          description = "Create bill reminders after successful Paperless import";
+          after = [
+            "container@paperless.service"
+            "network-online.target"
+          ];
+          serviceConfig = {
+            Type = "oneshot";
+            User = "bnabills";
+            Group = "bnabills";
+            EnvironmentFile = cfg.environmentFile;
+            StateDirectory = "paperless-bill-reminders";
+            StateDirectoryMode = "0700";
+            UMask = "0077";
+            # The container command needs host root. The writer runs as bnabills.
+            ExecStart = "+${lib.getExe reminders}";
+          };
+        };
+        systemd.timers.paperless-bill-reminders = lib.mkIf (cfg.paperlessMail != null) {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnCalendar = "*:03/10";
+            Persistent = true;
+          };
+        };
 
         systemd.services.bna-bills = {
           description = "Banco Nación statement webhook for cf-bills";
