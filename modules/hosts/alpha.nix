@@ -124,19 +124,7 @@
           exports = {
             alpha-home = {
               unit = "home-state-backup-offsite.service";
-              path = "/run/home-state-backup/offsite";
-              pattern = ".export-status.json";
               statusFile = "/run/home-state-backup/offsite/.export-status.json";
-            };
-            jellyfin = {
-              unit = "jellyfin-backup.service";
-              path = config.modules.services.definitions.jellyfin.backup.path;
-              pattern = "jellyfin-backup-*.zip";
-            };
-            prowlarr = {
-              path = config.modules.services.definitions.prowlarr.backup.path + "/scheduled";
-              pattern = "prowlarr_backup_*.zip";
-              maxAgeSeconds = 26 * 60 * 60;
             };
           };
         };
