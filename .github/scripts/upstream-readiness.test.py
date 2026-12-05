@@ -202,6 +202,53 @@ class Readiness(unittest.TestCase):
                     self.assertEqual(watch.inspect(name, LOCK), "completed")
 
 
+    def test_tarball_nixpkgs_lock_extracts_revision_and_channel(self):
+        commit = "b" * 40
+        tarball_lock = {
+            "root": "root",
+            "nodes": {
+                "root": {"inputs": {"nixpkgs": "np"}},
+                "np": {
+                    "locked": {
+                        "type": "tarball",
+                        "url": "https://releases.nixos.org/nixos/unstable/nixos-26.11pre987654.deadbeef1234/nixexprs.tar.zst",
+                    },
+                    "original": {
+                        "type": "tarball",
+                        "url": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst",
+                    },
+                },
+            },
+        }
+        self.assertEqual(watch.pin(tarball_lock, "nixpkgs"), "deadbeef1234")
+        def api(endpoint):
+            if endpoint.endswith("releases/latest"):
+                return {"tag_name": "GE-Proton11-12", "draft": False, "prerelease": False}
+            if endpoint == "repos/NixOS/nixpkgs/commits/nixos-unstable":
+                return {"sha": "a" * 40}
+            raise AssertionError(endpoint)
+        with self.fsr_spec(commit), \
+                patch.object(watch, "api", side_effect=api), \
+                patch.object(watch, "contains", return_value=True), \
+                patch.object(watch, "ge_package_contains", side_effect=[True, True]) as probe:
+            self.assertEqual(watch.detect("fsr4-rdna2", tarball_lock), "PINNED-READY")
+            self.assertEqual(probe.call_args_list[0].args, ("a" * 40, commit))
+            self.assertEqual(probe.call_args_list[1].args, ("deadbeef1234", commit))
+
+        with_rev = json.loads(json.dumps(tarball_lock))
+        with_rev["nodes"]["np"]["locked"]["rev"] = "c" * 40
+        self.assertEqual(watch.pin(with_rev, "nixpkgs"), "c" * 40)
+
+        bad_tarball = json.loads(json.dumps(tarball_lock))
+        bad_tarball["nodes"]["np"]["locked"]["url"] = "https://example.com/archive.tar.zst"
+        self.assertEqual(watch.inspect("wpaperd-fix", bad_tarball), "unavailable (ValueError)")
+
+        bad_channel = json.loads(json.dumps(tarball_lock))
+        bad_channel["nodes"]["np"]["original"]["url"] = "https://example.com/nixos-unstable/nixexprs.tar.zst"
+        with self.fsr_spec(commit), patch.object(watch, "api", side_effect=api), \
+                patch.object(watch, "contains", return_value=True):
+            self.assertEqual(watch.inspect("fsr4-rdna2", bad_channel), "unavailable (ValueError)")
+
     def test_declarative_pr_wait_from_watchers_json(self):
         fake_registry = {
             "example-pr": {

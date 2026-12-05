@@ -281,6 +281,42 @@ class PlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "declarative repo and pr"):
             self.evaluate()
 
+    def test_tarball_nixpkgs_locks_detect_pin_movement(self):
+        def tarball_lock(hex_hash):
+            return {
+                "root": "root",
+                "nodes": {
+                    "root": {"inputs": {"nixpkgs": "n", "home-manager": "h"}},
+                    "n": {
+                        "locked": {
+                            "type": "tarball",
+                            "url": f"https://releases.nixos.org/nixos/unstable/nixos-26.11pre100.{hex_hash}/nixexprs.tar.zst",
+                        }
+                    },
+                    "h": {"locked": {"rev": "home-manager-pin"}},
+                },
+            }
+
+        self.registry[APPLY_WATCHER] = APPLY_SPEC
+        unchanged = planner.plan(
+            tarball_lock("abcdef012345"),
+            tarball_lock("abcdef012345"),
+            self.registry,
+            readiness_fn=lambda _: (_ for _ in ()).throw(AssertionError("should not check readiness")),
+            probe_fn=lambda _: (_ for _ in ()).throw(AssertionError("should not probe")),
+        )
+        self.assertEqual(unchanged["action"], "normal")
+
+        moved = planner.plan(
+            tarball_lock("abcdef012345"),
+            tarball_lock("123456fedcba"),
+            self.registry,
+            readiness_fn=lambda name: "PINNED-READY" if name == APPLY_WATCHER else "waiting-upstream",
+            probe_fn=lambda _: (True, ""),
+        )
+        self.assertEqual(moved["action"], "atomic")
+        self.assertEqual(moved["atomic"], [APPLY_WATCHER])
+
 
 if __name__ == "__main__":
     unittest.main()

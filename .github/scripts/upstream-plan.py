@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 from upstream_cleanup import remove_module
@@ -15,9 +16,26 @@ from upstream_cleanup import remove_module
 ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = ROOT / "modules/aspects/upstream/watchers.json"
 
+TARBALL_REVISION_RE = re.compile(
+    r"/(?:nixos|nixpkgs)-[^/]+\.([0-9a-f]{7,40})/nixexprs\.tar\.[^/?#]+(?:$|[?#])"
+)
+
+
 def pin(lock, name):
-    node = lock["nodes"]["root"]["inputs"][name]
-    return lock["nodes"][node]["locked"]["rev"]
+    root = lock.get("root", "root")
+    node = lock["nodes"][root]["inputs"][name]
+    locked = lock["nodes"][node]["locked"]
+    if "rev" in locked:
+        rev = locked["rev"]
+        if not isinstance(rev, str) or not rev:
+            raise ValueError(f"empty revision for {name}")
+        return rev
+    if locked.get("type") == "tarball":
+        match = TARBALL_REVISION_RE.search(locked.get("url", ""))
+        if match:
+            return match.group(1)
+        raise ValueError(f"cannot extract revision from tarball URL for {name}")
+    raise KeyError("rev")
 
 
 

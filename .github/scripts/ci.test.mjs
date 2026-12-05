@@ -134,7 +134,7 @@ test('offline preparation requires a nonempty cache directory argument', () => {
   }
 });
 
-test('offline preparation falls back to locked GitHub archives and reuses cached inputs', () => {
+test('offline preparation falls back to locked GitHub and tarball archives and reuses cached inputs', () => {
   const directory = mkdtempSync(join(tmpdir(), 'ci-input-test-'));
   try {
     const cache = join(directory, 'cache');
@@ -153,6 +153,7 @@ esac
 `, { mode: 0o755 });
     writeFileSync(join(directory, 'flake.lock'), JSON.stringify({ nodes: {
       source: { locked: { type: 'github', owner: 'example', repo: 'source', rev: 'commit', narHash: 'locked-hash' } },
+      nixpkgs: { locked: { type: 'tarball', url: 'https://releases.nixos.org/nixos/unstable/nixos-26.11pre123.abcdef/nixexprs.tar.zst', narHash: 'tarball-hash' } },
       other: { locked: { type: 'gitlab', owner: 'example', repo: 'other', rev: 'commit', narHash: 'other-hash' } },
     } }));
     const run = () => {
@@ -166,6 +167,7 @@ esac
     assert.deepEqual(cold, [
       'flake archive --no-update-lock-file --json',
       'store prefetch-file --unpack --name source --expected-hash locked-hash https://codeload.github.com/example/source/tar.gz/commit',
+      'store prefetch-file --unpack --name source --expected-hash tarball-hash https://releases.nixos.org/nixos/unstable/nixos-26.11pre123.abcdef/nixexprs.tar.zst',
       'flake archive --no-update-lock-file --json',
       `copy --to file://${cache}?compression=zstd /nix/store/child`,
       'build --no-update-lock-file --no-link --inputs-from . nixpkgs#base16-schemes',
@@ -181,7 +183,7 @@ esac
     writeFileSync(join(directory, 'reject-cache'), '');
     assert.deepEqual(run().slice(warm.length), [
       `copy --all --from file://${cache}`,
-      ...cold.slice(0, 3),
+      ...cold.slice(0, -2),
       cold.at(-1),
     ]);
   } finally {
