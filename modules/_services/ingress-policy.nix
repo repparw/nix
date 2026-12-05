@@ -16,17 +16,19 @@ let
     "paperless"
     "miniflux"
   ];
+  apiPrefixes = [
+    "/api"
+    "/v1"
+  ];
+  paperSharePrefix = "/share/";
   paperShareRules = lib.optional (hasServiceHost "paperless") {
     domain = [ (serviceHost "paperless") ];
-    resources = [ "^/share/.*$" ];
+    resources = [ "^${paperSharePrefix}.*$" ];
     policy = "bypass";
   };
   apiBypassRules = lib.optional (apiServiceNames != [ ]) {
     domain = map serviceHost apiServiceNames;
-    resources = [
-      "^/api([/?].*)?$"
-      "^/v1([/?].*)?$"
-    ];
+    resources = map (path: "^${path}([/?].*)?$") apiPrefixes;
     policy = "bypass";
   };
   healthcheckBypassRules =
@@ -53,6 +55,31 @@ let
       "one_factor"
       "two_factor"
     ]) "authelia";
+  publicTunnelRoute = hostname: {
+    inherit hostname;
+    auth = "bypass";
+    healthcheck = null;
+    bypass_paths = [ ];
+  };
+  tunnelRoute =
+    name: service:
+    let
+      healthcheck = service.healthcheck or null;
+    in
+    {
+      hostname = serviceHost name;
+      inherit (service) auth;
+      inherit healthcheck;
+      bypass_paths =
+        lib.optional (name == "paperless") "${paperSharePrefix}*"
+        ++ lib.optionals (builtins.elem name apiServiceNames) (
+          lib.concatMap (path: [
+            path
+            "${path}/*"
+          ]) apiPrefixes
+        )
+        ++ lib.optional (healthcheck != null && authMiddleware service != [ ]) healthcheck;
+    };
   mkRouter =
     name: service:
     {
@@ -89,6 +116,14 @@ if unsupportedExternal != [ ] then
   throw "external ingress policy requires an explicit strategy: ${lib.concatStringsSep ", " unsupportedExternal}"
 else
   {
+    tunnel = {
+      services = lib.mapAttrs tunnelRoute (removeAttrs routableDefinitions [ "jellyfin" ]) // {
+        glance = publicTunnelRoute domain;
+        grafana = publicTunnelRoute "grafana.${domain}";
+        metrics = publicTunnelRoute "metrics.${domain}";
+      };
+    };
+
     traefik = {
       routers = lib.mapAttrs mkRouter routableDefinitions // {
         glance = {
