@@ -9,11 +9,17 @@ if [[ -f $cache/nix-cache-info ]] && ! nix copy --all --from "file://$cache"; th
 fi
 
 if ! archive=$(nix flake archive --no-update-lock-file --json); then
-  # GitHub's API tarball endpoint can rate-limit Actions runners.
+  # GitHub's API tarball endpoint can rate-limit Actions runners, and tarball
+  # inputs like the NixOS channel archive can be prefetched directly by hash.
   jq -r '
     .nodes[].locked
-    | select(.type == "github" and (.host // "github.com") == "github.com" and .rev and .narHash)
-    | [(.name // "source"), .narHash, "https://codeload.github.com/\(.owner)/\(.repo)/tar.gz/\(.rev)"]
+    | if .type == "github" and (.host // "github.com") == "github.com" and .rev and .narHash then
+        [(.name // "source"), .narHash, "https://codeload.github.com/\(.owner)/\(.repo)/tar.gz/\(.rev)"]
+      elif .type == "tarball" and .url and .narHash then
+        [(.name // "source"), .narHash, .url]
+      else
+        empty
+      end
     | @tsv
   ' flake.lock | while IFS=$'\t' read -r name nar_hash url; do
     nix store prefetch-file --unpack --name "$name" --expected-hash "$nar_hash" "$url"
