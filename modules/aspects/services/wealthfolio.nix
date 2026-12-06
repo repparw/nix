@@ -107,9 +107,10 @@
 
   perSystem = { pkgs, ... }: {
     checks.wealthfolio-backup =
-      pkgs.runCommand "wealthfolio-backup" { nativeBuildInputs = [ pkgs.python3 ]; } ''
-        PYTHONDONTWRITEBYTECODE=1 python3 ${./wealthfolio/test_backup.py} ${./wealthfolio/backup.py}
-        touch "$out"
-      '';
+      pkgs.runCommand "wealthfolio-backup" { nativeBuildInputs = [ pkgs.python3 ]; }
+        ''
+          PYTHONDONTWRITEBYTECODE=1 python3 ${./wealthfolio/test_backup.py} ${./wealthfolio/backup.py}
+          touch "$out"
+        '';
   };
 }
