@@ -84,32 +84,24 @@
             description = "Restic forget arguments, applied only after a complete export and successful upload.";
           };
           exports = lib.mkOption {
-            description = "Native exports prepared or checked for freshness before the scheduled or manual offsite backup.";
+            description = "Native export units run before the scheduled or manual offsite backup.";
             default = { };
             type = lib.types.attrsOf (
               lib.types.submodule {
                 options = {
                   unit = lib.mkOption {
-                    type = lib.types.nullOr lib.types.str;
-                    default = null;
-                    description = "Export unit to run, or null to check artifacts produced by the app scheduler.";
+                    type = lib.types.str;
+                    description = "Systemd export unit to run before backup.";
                   };
                   machine = lib.mkOption {
                     type = lib.types.nullOr lib.types.str;
                     default = null;
                     description = "Nspawn machine containing the export unit, or null for a host unit.";
                   };
-                  path = lib.mkOption { type = lib.types.str; };
-                  pattern = lib.mkOption { type = lib.types.str; };
                   statusFile = lib.mkOption {
                     type = lib.types.nullOr lib.types.str;
                     default = null;
                     description = "Optional producer quality report; degraded exports must not count as complete.";
-                  };
-                  maxAgeSeconds = lib.mkOption {
-                    type = lib.types.ints.positive;
-                    default = 3600;
-                    description = "Maximum artifact age. When unit is set, at least one artifact must also be new or refreshed.";
                   };
                 };
               }

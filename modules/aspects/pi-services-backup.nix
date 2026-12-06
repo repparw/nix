@@ -5,6 +5,7 @@
       {
         config,
         lib,
+        options,
         pkgs,
         ...
       }:
@@ -24,16 +25,28 @@
         };
       in
       {
-        systemd.services.pi-services-backup = {
-          description = "Prepare consistent Pi service exports for offsite backup";
-          serviceConfig = {
-            Type = "oneshot";
-            StateDirectory = "pi-services-backup";
-            StateDirectoryMode = "0700";
-            UMask = "0077";
-            ExecStart = lib.getExe prepare;
-          };
-        };
+        config = lib.mkMerge [
+          {
+            systemd.services.pi-services-backup = {
+              description = "Prepare consistent Pi service exports for offsite backup";
+              serviceConfig = {
+                Type = "oneshot";
+                StateDirectory = "pi-services-backup";
+                StateDirectoryMode = "0700";
+                UMask = "0077";
+                ExecStart = lib.getExe prepare;
+              };
+            };
+          }
+          (lib.optionalAttrs (options ? modules.backup.exports) {
+            modules.backup.exports.pi-services = {
+              unit = "pi-services-backup.service";
+            };
+          })
+          (lib.optionalAttrs (options ? modules.backup.paths) {
+            modules.backup.paths = [ state ];
+          })
+        ];
       };
   };
   perSystem = { pkgs, ... }: {
