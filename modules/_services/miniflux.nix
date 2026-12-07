@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
@@ -31,6 +32,13 @@ let
   };
 in
 {
+  modules = lib.optionalAttrs (options ? modules.backup.exports) {
+    backup.exports.miniflux = {
+      unit = "miniflux-backup.service";
+      machine = "miniflux";
+    };
+  };
+
   containers.miniflux = servicesLib.mkContainer {
     inherit cfg;
     name = "miniflux";

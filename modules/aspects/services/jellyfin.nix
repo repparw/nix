@@ -20,7 +20,12 @@
     };
 
     nixos =
-      { config, pkgs, ... }:
+      {
+        config,
+        options,
+        pkgs,
+        ...
+      }:
       let
         cfg = config.modules.services;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
@@ -57,6 +62,12 @@
       {
         config = lib.mkMerge [
           {
+            modules = lib.optionalAttrs (options ? modules.backup.exports) {
+              backup.exports.jellyfin = {
+                unit = "jellyfin-backup.service";
+              };
+            };
+
             sops.secrets.jellyfinBackupKey = {
               sopsFile = ../../../secrets/jellyfin.sops.yaml;
               owner = "root";
