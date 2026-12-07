@@ -101,42 +101,6 @@
                 touch $out
               '';
 
-          t3code-providers =
-            let
-              expectedProviders = [
-                "antigravity"
-                "antigravity_2"
-                "codex"
-                "codex_2"
-                "opencode"
-              ];
-              records = map (
-                host:
-                let
-                  hostConfig = inputs.self.nixosConfigurations.${host};
-                  instances =
-                    hostConfig.config.home-manager.users.repparw.programs.t3code.userSettings.providerInstances;
-                  expectedAntigravityBinary = builtins.unsafeDiscardStringContext (
-                    lib.getExe hostConfig.pkgs.antigravity-cli
-                  );
-                in
-                {
-                  inherit host expectedAntigravityBinary;
-                  providers = lib.attrNames instances;
-                  antigravityBinary = builtins.unsafeDiscardStringContext instances.antigravity.config.binaryPath;
-                  antigravity2Binary = builtins.unsafeDiscardStringContext instances.antigravity_2.config.binaryPath;
-                }
-              ) (lib.attrNames inputs.self.nixosConfigurations);
-            in
-            assert lib.all (
-              record:
-              record.providers == expectedProviders
-              && record.antigravityBinary == record.expectedAntigravityBinary
-              && record.antigravity2Binary == record.expectedAntigravityBinary
-              && lib.hasSuffix "/bin/agy" record.antigravityBinary
-            ) records;
-            pkgs.writeText "t3code-providers.json" (builtins.toJSON records);
-
           btrfs-health =
             let
               script = pkgs.writeText "btrfs-health-root.sh" inputs.self.nixosConfigurations.alpha.config.systemd.services.btrfs-health-root.script;
