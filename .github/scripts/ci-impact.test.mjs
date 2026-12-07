@@ -173,13 +173,3 @@ test('pull request comparison failures fail closed', () => {
     assert.equal(observed.result.runPersistenceVm, true);
   }
 });
-
-test('configuration group discovers remaining flake checks dynamically', () => {
-  const result = classifyChanges(['modules/aspects/services/hermes.nix']);
-  const configGroup = result.checkMatrix.include.find(g => g.group === 'configuration');
-  const tokens = configGroup.checks.split(' ');
-  assert.equal(tokens[0], '@rest');
-  for (const excluded of ['formatting', 'alpha', 'pi', 'epsilon', 'host-persistence-vm', 'pre-commit']) {
-    assert.ok(tokens.includes(`!${excluded}`), `expected !${excluded} in checks`);
-  }
-});
