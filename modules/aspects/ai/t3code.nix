@@ -25,50 +25,40 @@
         ...
       }:
       let
-        antigravityRuntime = pkgs.callPackage ../../_packages/antigravity-cli-runtime.nix { };
         json5 = pkgs.python3Packages.toPythonApplication pkgs.python3Packages.json5;
 
+        antigravity = {
+          driver = "antigravity";
+          enabled = true;
+          config = {
+            enabled = true;
+            binaryPath = lib.getExe pkgs.antigravity-cli;
+          };
+        };
+
+        # Both Codex instances share one CODEX_HOME for settings and
+        # models; the second account keeps its auth in the shadow home.
+        codex = {
+          driver = "codex";
+          enabled = true;
+          config = {
+            enabled = true;
+            binaryPath = "codex";
+            homePath = "${config.xdg.configHome}/codex";
+          };
+        };
+
         providerInstances = {
-          antigravity = {
-            driver = "antigravity";
-            enabled = true;
-            config = {
-              enabled = true;
-              binaryPath = "${antigravityRuntime.runtime}/bin/agy";
-            };
-          };
+          inherit antigravity codex;
 
-          antigravity_2 = {
-            driver = "antigravity";
+          antigravity_2 = antigravity // {
             displayName = "Antigravity 2";
-            enabled = true;
-            config = {
-              enabled = true;
-              binaryPath = "${antigravityRuntime.runtime}/bin/agy";
-            };
           };
 
-          # Both Codex instances share one CODEX_HOME for settings and
-          # models; the second account keeps its auth in the shadow home.
-          codex = {
-            driver = "codex";
-            enabled = true;
-            config = {
-              enabled = true;
-              binaryPath = "codex";
-              homePath = "${config.xdg.configHome}/codex";
-            };
-          };
-
-          codex_2 = {
-            driver = "codex";
+          codex_2 = lib.recursiveUpdate codex {
             displayName = "2";
-            enabled = true;
             config = {
-              enabled = true;
               setupMode = "existing";
-              binaryPath = "codex";
-              homePath = "${config.xdg.configHome}/codex";
               shadowHomePath = "${config.xdg.configHome}/codex-ubritos1";
             };
           };
