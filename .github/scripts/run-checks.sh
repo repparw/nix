@@ -3,7 +3,26 @@ set -euo pipefail
 
 : "${CI_CHECKS:?CI_CHECKS must name at least one check}"
 : "${GITHUB_STEP_SUMMARY:?GITHUB_STEP_SUMMARY must name the job summary file}"
-if [[ ! "$CI_CHECKS" =~ [a-z0-9] ]]; then
+if [[ "$CI_CHECKS" == '@rest' || "$CI_CHECKS" == @rest\ * ]]; then
+  excluded=" ${CI_CHECKS#@rest} "
+  eval_args=(--no-update-lock-file --raw)
+  if [[ ${CI_OFFLINE_EVAL:-0} == 1 ]]; then
+    eval_args=(--offline "${eval_args[@]}")
+  fi
+  all_checks=$(nix eval "${eval_args[@]}" '.#checks.x86_64-linux' --apply 'c: builtins.concatStringsSep "\n" (builtins.attrNames c)')
+  discovered=()
+  while IFS= read -r name; do
+    [[ -z "$name" ]] && continue
+    if [[ "$excluded" != *" !$name "* ]]; then
+      discovered+=("$name")
+    fi
+  done <<< "$all_checks"
+  if [[ ${#discovered[@]} -eq 0 ]]; then
+    echo 'No checks discovered for @rest' >&2
+    exit 1
+  fi
+  CI_CHECKS="${discovered[*]}"
+elif [[ ! "$CI_CHECKS" =~ [a-z0-9] ]]; then
   echo 'CI_CHECKS must name at least one check' >&2
   exit 1
 fi

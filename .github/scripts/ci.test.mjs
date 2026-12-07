@@ -48,12 +48,20 @@ test('the aggregate respects only classifier-authorized skips', () => {
   ]) assert.equal(runGate(env), false, JSON.stringify(env));
 });
 
-function runChecks(names) {
+function runChecks(names, { discovered = 'good\nlight\nbroken' } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'ci-check-test-'));
   try {
     mkdirSync(join(directory, 'bin'));
     const bash = spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
-    writeFileSync(join(directory, 'bin/nix'), `#!${bash}\necho "$*" >> calls\necho "build output $2"\n[[ "$2" != *broken ]]\n`, { mode: 0o755 });
+    writeFileSync(join(directory, 'bin/nix'), `#!${bash}
+echo "$*" >> calls
+if [[ "$1" == eval ]]; then
+  printf '%s\\n' "${discovered}"
+  exit 0
+fi
+echo "build output $2"
+[[ "$2" != *broken ]]
+`, { mode: 0o755 });
     const result = spawnSync('bash', [join(root, '.github/scripts/run-checks.sh')], {
       cwd: directory,
       encoding: 'utf8',
@@ -85,6 +93,17 @@ test('all successful checks pass and invalid or empty selections cannot pass sil
     assert.notEqual(result.status, 0);
     assert.equal(result.calls, '');
   }
+});
+
+test('@rest discovers flake checks, filters exclusions, and fails closed when empty', () => {
+  const result = runChecks('@rest !light !broken', { discovered: 'good\nlight\nbroken' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.calls, /^eval --no-update-lock-file --raw .#checks.x86_64-linux/m);
+  assert.match(result.calls, /^build .#checks.x86_64-linux.good /m);
+  assert.doesNotMatch(result.calls, /light|broken/);
+  const empty = runChecks('@rest !good', { discovered: 'good' });
+  assert.notEqual(empty.status, 0);
+  assert.match(empty.stderr, /No checks discovered/);
 });
 
 test('offline preparation requires a nonempty cache directory argument', () => {
