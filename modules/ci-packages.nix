@@ -67,6 +67,7 @@ in
   flake.ciPackages = lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] targetsFor;
 
   perSystem = { pkgs, ... }: {
+    packages.cachix = pkgs.cachix;
     packages.nix-fast-build = pkgs.nix-fast-build;
     checks.ci-package-targets = import ./_tests/ci-packages.nix { inherit pkgs; };
   };

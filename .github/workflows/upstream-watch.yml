@@ -33,7 +33,7 @@ jobs:
           ref: main
           # Read-only checkout. PR publishing configures Git with the App token.
           persist-credentials: false
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - uses: ./.github/actions/nix-setup
       - name: Inspect upstream readiness
         id: readiness
         env:
