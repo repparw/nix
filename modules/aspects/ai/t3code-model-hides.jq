@@ -43,9 +43,6 @@ def opencode_rules:
                                  "z-ai/glm-5.3-flash",
                                  "minimaxai/minimax-m3.1-flash"
                                ] },
-    groq:                    { mode: "allowlist", keep: [] },
-    huggingface:             { mode: "allowlist", keep: [] },
-    "opencode-go":           { mode: "allowlist", keep: [] },
     opencode:                { mode: "free", keep: [] },
     orcarouter:              { mode: "free", suffix: "-free", extra_free: [ "orcarouter/free" ], keep: [] },
     openrouter:              { mode: "free", suffix: ":free", extra_free: [ "openrouter/free" ], keep: [ "meta/muse-ember" ] }
