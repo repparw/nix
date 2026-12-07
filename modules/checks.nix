@@ -12,6 +12,7 @@
         let
           hosts = lib.attrNames inputs.self.nixosConfigurations;
           fleetCli = inputs.self.nixosConfigurations.alpha.config.modules.fleet-cli.package;
+          hermesPackages = import ./aspects/services/hermes/_packages.nix { inherit pkgs; };
           evalHost =
             host:
             let
@@ -82,11 +83,9 @@
           );
         in
         {
-          hermes-crash-triage = (import ./aspects/services/hermes-crash/_package.nix { inherit pkgs; }).check;
-          hermes-package-triage =
-            (import ./aspects/services/hermes-package/_package.nix { inherit pkgs; }).check;
-          grafana-alert-triage =
-            (import ./aspects/services/hermes-alert/_package.nix { inherit pkgs; }).check;
+          hermes-crash-triage = hermesPackages.crash.check;
+          hermes-package-triage = hermesPackages.package.check;
+          grafana-alert-triage = hermesPackages.alert.check;
           bna-bills = (import ./aspects/services/bna-bills/_package.nix { inherit pkgs; }).check;
           lan-presence = pkgs.runCommand "check-lan-presence" { nativeBuildInputs = [ pkgs.python3 ]; } ''
             python3 -B -m unittest discover -s ${./_services/lan-presence} -v
