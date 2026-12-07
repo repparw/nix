@@ -101,8 +101,6 @@
                 touch $out
               '';
 
-          antigravity-cli-runtime = import ./_tests/antigravity-cli-runtime.nix { inherit pkgs; };
-
           t3code-providers =
             let
               expectedProviders = [
@@ -115,11 +113,15 @@
               records = map (
                 host:
                 let
+                  hostConfig = inputs.self.nixosConfigurations.${host};
                   instances =
-                    inputs.self.nixosConfigurations.${host}.config.home-manager.users.repparw.programs.t3code.userSettings.providerInstances;
+                    hostConfig.config.home-manager.users.repparw.programs.t3code.userSettings.providerInstances;
+                  expectedAntigravityBinary = builtins.unsafeDiscardStringContext (
+                    lib.getExe hostConfig.pkgs.antigravity-cli
+                  );
                 in
                 {
-                  inherit host;
+                  inherit host expectedAntigravityBinary;
                   providers = lib.attrNames instances;
                   antigravityBinary = builtins.unsafeDiscardStringContext instances.antigravity.config.binaryPath;
                   antigravity2Binary = builtins.unsafeDiscardStringContext instances.antigravity_2.config.binaryPath;
@@ -129,8 +131,9 @@
             assert lib.all (
               record:
               record.providers == expectedProviders
-              && record.antigravityBinary == record.antigravity2Binary
-              && lib.hasSuffix "-antigravity-cli-runtime-1.5.9/bin/agy" record.antigravityBinary
+              && record.antigravityBinary == record.expectedAntigravityBinary
+              && record.antigravity2Binary == record.expectedAntigravityBinary
+              && lib.hasSuffix "/bin/agy" record.antigravityBinary
             ) records;
             pkgs.writeText "t3code-providers.json" (builtins.toJSON records);
 

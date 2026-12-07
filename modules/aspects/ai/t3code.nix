@@ -25,7 +25,7 @@
         ...
       }:
       let
-        antigravityRuntime = pkgs.callPackage ../../_packages/antigravity-cli-runtime.nix { };
+        antigravityBinary = lib.getExe pkgs.antigravity-cli;
 
         providerInstances = {
           antigravity = {
@@ -33,7 +33,7 @@
             enabled = true;
             config = {
               enabled = true;
-              binaryPath = "${antigravityRuntime.runtime}/bin/agy";
+              binaryPath = antigravityBinary;
             };
           };
 
@@ -43,7 +43,7 @@
             enabled = true;
             config = {
               enabled = true;
-              binaryPath = "${antigravityRuntime.runtime}/bin/agy";
+              binaryPath = antigravityBinary;
             };
           };
 
