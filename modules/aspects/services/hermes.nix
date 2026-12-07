@@ -19,9 +19,10 @@
       let
         cfg = config.modules.services;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
-        crashTriage = import ./hermes-crash/_package.nix { inherit pkgs; };
-        packageTriage = import ./hermes-package/_package.nix { inherit pkgs; };
-        alertTriage = import ./hermes-alert/_package.nix { inherit pkgs; };
+        hermesPackages = import ./hermes/_packages.nix { inherit pkgs; };
+        crashTriage = hermesPackages.crash;
+        packageTriage = hermesPackages.package;
+        alertTriage = hermesPackages.alert;
         hermesNodejs = pkgs.nodejs_24;
       in
       {
