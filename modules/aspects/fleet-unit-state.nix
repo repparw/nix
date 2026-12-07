@@ -42,9 +42,15 @@
         readOnly = true;
         description = "Local failed units and retained scheduled job failures";
       };
+      options.modules.fleet-unit-state.record = lib.mkOption {
+        type = lib.types.package;
+        readOnly = true;
+        description = "Completion hook that retains a unit's last failed result";
+      };
       config = lib.mkMerge [
         {
           modules.fleet-unit-state.snapshot = snapshot;
+          modules.fleet-unit-state.record = record;
           environment.systemPackages = [ snapshot ];
           systemd.tmpfiles.rules = [ "d ${stateDir} 0700 root root -" ];
           systemd.services = lib.genAttrs trackedJobs (_: {

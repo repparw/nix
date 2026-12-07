@@ -28,6 +28,7 @@
             http.tls.certResolver = "cloudflare";
           };
           certificatesResolvers.cloudflare.acme = {
+            keyType = "EC256";
             email = "ubritos@gmail.com";
             storage = "/var/lib/traefik/acme.json";
             dnsChallenge = {

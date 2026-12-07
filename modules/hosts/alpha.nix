@@ -6,41 +6,17 @@
 {
   den.aspects.alpha = {
     includes = [
-      den.aspects.alpha._.backup
+      den.aspects.networking._.home
+      den.aspects.backup
       den.aspects.btrfs-maintenance
       den.aspects.logid
-      den.aspects.networking._.wan-ingress-shaping
       den.aspects.media-stack
+      den.aspects.workstation
       den.aspects.nixos-services._.firmware
       den.aspects.nixos-services._.coredump-watch
       den.aspects.nixos-services._.free-model-watch
       den.aspects.cachix-push
     ];
-
-    provides.backup = {
-      includes = [ den.aspects.backup ];
-      nixos = { config, ... }: {
-        modules.backup.exports = {
-          alpha-home = {
-            unit = "home-state-backup-offsite.service";
-            path = "/var/lib/home-state-backup/offsite";
-            pattern = ".export-complete";
-          };
-          jellyfin = {
-            unit = "jellyfin-backup.service";
-            path = config.modules.services.definitions.jellyfin.backup.path;
-            pattern = "jellyfin-backup-*.zip";
-          };
-        }
-        // lib.genAttrs [ "sonarr" "radarr" "prowlarr" "bazarr" ] (name: {
-          path =
-            config.modules.services.definitions.${name}.backup.path
-            + lib.optionalString (name != "bazarr") "/scheduled";
-          pattern = "${name}_backup_*.zip";
-          maxAgeSeconds = 26 * 60 * 60;
-        });
-      };
-    };
 
     nixos =
       {
@@ -52,12 +28,17 @@
       }:
       let
         home = config.users.users.repparw.home;
-        stateRoot = "/var/lib/home-state-backup";
+        btrfsRootDevice = "/dev/disk/by-uuid/1337eff3-56ef-4918-8726-b5d0f3c3c041";
+        stateRoot = "/run/home-state-backup";
+        persistentStateDir = "/var/lib/home-state-backup";
         prepareHomeState = import ../_scripts/prepare-home-state.nix { inherit pkgs lib; } {
-          inherit home stateRoot;
+          inherit home stateRoot persistentStateDir;
           paths = config.modules.backup.homeState;
           excludes = config.modules.backup.homeStateExcludes;
           criticalPaths = config.modules.backup.homeStateCritical;
+        };
+        stageLockedRestic = import ../_scripts/stage-locked-restic.nix { inherit pkgs lib; } {
+          lockFile = "${stateRoot}/.stage.lock";
         };
       in
       {
@@ -104,7 +85,12 @@
             ".config/codex/plugins/"
             ".config/codex/goals_1.sqlite"
             ".config/opencode/plugins/"
-            ".config/net.imput.helium/"
+            # Only personal Helium state worth recovering. Excludes cookies,
+            # DIPS, caches and other live Chromium databases.
+            ".config/net.imput.helium/Default/Bookmarks"
+            ".config/net.imput.helium/Default/Preferences"
+            ".config/net.imput.helium/Default/Sessions/"
+            ".config/net.imput.helium/Local State"
             ".config/fish/fish_variables"
             ".config/mpv/watch_later"
             ".config/Raspberry Pi/Raspberry Pi Imager.conf"
@@ -126,35 +112,21 @@
             "Projects/nix/infra/router/inventory.auto.tfvars"
             ".local/share/opencode/"
           ];
-          homeStateExcludes =
-            map (dir: "/.config/net.imput.helium/${dir}") [
-              "Default/History*"
-              "Default/Service Worker/CacheStorage"
-              "Default/Service Worker/ScriptCache"
-              "Default/GPUCache"
-              "Default/DawnWebGPUCache"
-              "Default/DawnGraphiteCache"
-              "GPUPersistentCache"
-              "GrShaderCache"
-              "ShaderCache"
-              "GraphiteDawnCache"
-              "component_crx_cache"
-              "extensions_crx_cache"
-              "CertificateRevocation"
-              "Dictionaries"
-              "segmentation_platform"
-              "DeferredBrowserMetrics"
-              "Variations"
-            ]
-            ++ map (dir: "/.local/share/opencode/${dir}") [
-              "log/"
-              "tool-output/"
-            ];
+          homeStateExcludes = [
+            "/.local/share/opencode/log/"
+            "/.local/share/opencode/tool-output/"
+          ];
           homeStateCritical = [
             "Projects/nix/infra/terraform.tfstate"
             "Projects/nix/infra/router/terraform.tfstate"
           ];
-          homeStateStagingScript = prepareHomeState;
+          homeStateExportScript = prepareHomeState;
+          exports = {
+            alpha-home = {
+              unit = "home-state-backup-offsite.service";
+              statusFile = "/run/home-state-backup/offsite/.export-status.json";
+            };
+          };
         };
 
         modules.coredump-watch = {
@@ -202,7 +174,14 @@
               "usb_storage"
               "uas"
               "sd_mod"
+              "aesni_intel"
             ];
+            luks.devices."cryptroot" = {
+              device = "/dev/disk/by-uuid/25e33edd-ba4c-484b-be6c-3949e17f7d60";
+              allowDiscards = true;
+              bypassWorkqueues = true;
+              crypttabExtraOpts = [ "tpm2-device=auto" ];
+            };
           };
           kernelModules = [ "kvm-amd" ];
           loader = {
@@ -210,6 +189,7 @@
               enable = true;
               configurationLimit = 10;
               consoleMode = "max";
+              bootCounting.enable = true;
             };
             timeout = 1;
             efi.canTouchEfiVariables = true;
@@ -218,12 +198,85 @@
           zswap.enable = true;
         };
 
-        virtualisation.vmVariant.boot.zswap.enable = lib.mkForce false;
+        security.tpm2 = {
+          enable = true;
+          tctiEnvironment.enable = true;
+        };
+
+        virtualisation.vmVariant = {
+          boot.zswap.enable = lib.mkForce false;
+          boot.initrd.luks.devices = lib.mkForce { };
+        };
 
         fileSystems = {
+          # Keep SQLite VACUUM INTO exports in RAM, with bounded usage and
+          # no swap writes. Ordinary home files go straight into Restic.
+          # Sized for two simultaneous generations (published + staging) before
+          # atomic swap; opencode.db alone is ~1.8 GiB.
+          "${stateRoot}" = {
+            device = "tmpfs";
+            fsType = "tmpfs";
+            options = [
+              "size=8G"
+              "mode=0700"
+              "noswap"
+              "nodev"
+              "nosuid"
+              "noexec"
+            ];
+          };
+
           "/" = {
-            device = "/dev/disk/by-uuid/51c5e80b-e22e-4d62-a3e2-ebb531deb05b";
+            device = btrfsRootDevice;
             fsType = "btrfs";
+          };
+
+          "/home" = {
+            device = btrfsRootDevice;
+            fsType = "btrfs";
+            options = [
+              "subvol=@home"
+              "noatime"
+              "compress=zstd"
+              "discard=async"
+            ];
+          };
+
+          "/nix" = {
+            device = btrfsRootDevice;
+            fsType = "btrfs";
+            options = [
+              "subvol=@nix"
+              "noatime"
+              "compress=zstd"
+              "discard=async"
+            ];
+          };
+
+          "/persist" = {
+            device = btrfsRootDevice;
+            fsType = "btrfs";
+            neededForBoot = true;
+            options = [
+              "subvol=@persist"
+              "noatime"
+              "compress=zstd"
+              "discard=async"
+            ];
+          };
+
+          # Separate subvolume so an active swapfile never blocks snapshots of `@`.
+          # Do not pass `nodatacow` as a Btrfs mount option here: Btrfs mount options
+          # are filesystem-wide, whereas `chattr +C /.swap` and `btrfs filesystem mkswapfile`
+          # (invoked automatically by NixOS `swapDevices`) apply NOCOW + no-compression
+          # strictly to `@swap` and its swapfile.
+          "/.swap" = {
+            device = btrfsRootDevice;
+            fsType = "btrfs";
+            options = [
+              "subvol=@swap"
+              "noatime"
+            ];
           };
 
           "/boot" = {
@@ -273,7 +326,7 @@
 
         swapDevices = [
           {
-            device = "/swapfile";
+            device = "/.swap/swapfile";
             size = 4096;
           }
         ];
@@ -281,6 +334,8 @@
         boot.kernel.sysctl."vm.swappiness" = 10;
 
         services = {
+          displayManager.autoLogin.user = "repparw";
+          moonshine.user = "repparw";
           udev.extraRules = ''
             # Disable USB autosuspend for Intel AX210 Bluetooth to fix sleep/wake
             ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="8087", ATTR{idProduct}=="0032", ATTR{power/control}="on"
@@ -288,13 +343,33 @@
 
         };
 
-        systemd.services.home-state-backup-offsite.serviceConfig = {
-          Type = "oneshot";
-          StateDirectory = "home-state-backup";
-          StateDirectoryMode = "0700";
-          TimeoutStartSec = "15min";
-          ExecStart = "${prepareHomeState}";
+        # Back up selected ordinary home files in place. The exporter writes
+        # this NUL-delimited list and the SQLite-only snapshot directory.
+        # Claro inherits offsite's extraBackupArgs.
+        services.restic.backups.offsite.extraBackupArgs = lib.mkAfter [
+          "--files-from-raw=${stateRoot}/offsite/.home-files"
+          "--exclude-file=${stateRoot}/offsite/.home-excludes"
+        ];
+        # Only the small SQLite export can be replaced during an upload.
+        services.restic.backups.offsite.package = stageLockedRestic;
+        services.restic.backups.claro.package = stageLockedRestic;
+
+        # The mount must exist before the exporter or either Restic unit
+        # can read its SQLite snapshots and generated file list.
+        systemd.services.home-state-backup-offsite = {
+          unitConfig.RequiresMountsFor = stateRoot;
+          serviceConfig = {
+            Type = "oneshot";
+            StateDirectory = "home-state-backup";
+            StateDirectoryMode = "0700";
+            # Claro can hold the shared snapshot lock for the full upload.
+            # Do not kill an otherwise safe publish while that reader runs.
+            TimeoutStartSec = "infinity";
+            ExecStart = "${prepareHomeState}";
+          };
         };
+        systemd.services.restic-backups-offsite.unitConfig.RequiresMountsFor = stateRoot;
+        systemd.services.restic-backups-claro.unitConfig.RequiresMountsFor = stateRoot;
 
         # The WD80EAZZ ignores the ATA standby timer (hdparm -S and smartctl
         # --set standby are clamped by a vendor minimum that never engages);
@@ -328,44 +403,11 @@
           };
           networks = {
             "10-eth" = {
-              matchConfig.Name = "eth0";
-              address = [ "192.168.0.18/24" ];
-              routes = [ { Gateway = "192.168.0.1"; } ];
               dns = [
                 "1.1.1.1"
                 "1.0.0.1"
               ];
               linkConfig.RequiredForOnline = "routable";
-              extraConfig = ''
-                [HierarchyTokenBucket]
-                Parent=root
-                Handle=1
-                DefaultClass=20
-
-                [HierarchyTokenBucketClass]
-                Parent=1:0
-                ClassId=1:10
-                Rate=6500K
-                CeilRate=6500K
-                QuantumBytes=1514
-
-                [HierarchyTokenBucketClass]
-                Parent=1:0
-                ClassId=1:20
-                Rate=1G
-                CeilRate=1G
-                QuantumBytes=1514
-
-                [CAKE]
-                Parent=1:10
-                Handle=10
-                Bandwidth=6500K
-                PriorityQueueingPreset=diffserv4
-
-                [FairQueueingControlledDelay]
-                Parent=1:20
-                Handle=20
-              '';
             };
             "20-wifi" = {
               matchConfig.Name = "wlan0";
@@ -380,40 +422,6 @@
         };
 
         services.resolved.settings.Resolve.DNSOverTLS = true;
-
-        networking.firewall.interfaces.eth0 = {
-          allowedTCPPorts = [
-            54535
-          ];
-          allowedUDPPorts = [
-            54535
-          ];
-        };
-
-        networking.firewall.extraInputRules = ''
-          iifname "eth0" ip saddr { ${config.modules.services.hostAddresses.pi}, ${config.modules.services.hostAddresses.epsilon} } tcp dport { 3000, 8081 } accept comment "edge ingress -> native alpha listeners"
-          iifname "eth0" ip saddr ${config.modules.services.hostAddresses.epsilon} tcp dport 3773 accept comment "Hermes -> T3 MCP"
-        '';
-
-        networking.firewall.extraForwardRules = ''
-          iifname "eth0" ip saddr { ${config.modules.services.hostAddresses.pi}, ${config.modules.services.hostAddresses.epsilon} } oifname "ve-*" accept comment "edge ingress -> published container backends"
-        '';
-
-        networking.nftables.tables.qos = {
-          family = "inet";
-          content = ''
-            chain classify_output {
-              type route hook output priority mangle; policy accept;
-              oifname "eth0" rt ip nexthop 192.168.0.1 meta priority set 1:10
-            }
-
-            chain classify_forward {
-              type filter hook forward priority mangle; policy accept;
-              oifname "eth0" rt ip nexthop 192.168.0.1 meta priority set 1:10
-              iifname "ve-qbittorrent" oifname "eth0" rt ip nexthop 192.168.0.1 ip dscp set cs1 comment "Classify qBittorrent as CAKE bulk traffic"
-            }
-          '';
-        };
 
       };
   };

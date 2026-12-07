@@ -14,7 +14,6 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  actions: write
   issues: write
 
 concurrency:
@@ -35,17 +34,6 @@ jobs:
           # Read-only checkout. PR publishing configures Git with the App token.
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      # Scheduled and main-branch runs are trusted publishers; daemon uploads
-      # never fail the watch when the cache is unreachable.
-      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
-        with:
-          name: repparw
-          useDaemon: true
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - name: Install pinned upstream PR lookup tool
-        run: |
-          nh_path=$(nix build --no-link --print-out-paths --no-update-lock-file .#nixosConfigurations.alpha.pkgs.nh)
-          echo "$nh_path/bin" >> "$GITHUB_PATH"
       - name: Inspect upstream readiness
         id: readiness
         env:
@@ -58,7 +46,7 @@ jobs:
         if: steps.readiness.outcome == 'success'
         shell: bash
         run: |
-          if jq -e --slurpfile registry .github/upstream/watchers.json '
+          if jq -e --slurpfile registry modules/aspects/upstream/watchers.json '
             to_entries | any(.[];
               .value == "PINNED-READY"
               and $registry[0][.key].mode == "post-lock"
@@ -68,11 +56,10 @@ jobs:
       - name: Create GitHub App installation token for PRs
         id: app-token
         if: steps.publication.outputs.needs_app == 'true'
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GH_AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.GH_AUTOMATION_APP_PRIVATE_KEY }}
-          permission-actions: write
           permission-contents: write
           permission-pull-requests: write
       - name: Publish independent cleanup candidates and readiness notifications

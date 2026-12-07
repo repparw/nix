@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -24,21 +24,27 @@ function fixture() {
     list-units) [ ! -f "$MOCK_ROOT/list-error" ]; cat "$MOCK_ROOT/live";;
     *) exit 2;; esac`);
   mock('curl', `printf '%s\\n' "$*" >> "$MOCK_ROOT/curl-requests"
-    if [[ " $* " == *"https://home.repparw.com/"* ]]; then
+    if [[ " $* " == *"http://192.0.2.7:8000/"* ]]; then
+      if [[ " $* " == *" -H Host: paper.repparw.com "* ]]; then
+        printf '%s' "$(cat "$MOCK_ROOT/backend-status" 2>/dev/null || echo 302)"
+      else
+        printf '400'
+      fi
+    elif [[ " $* " == *"https://home.repparw.com/"* ]]; then
       printf '%s' "$(cat "$MOCK_ROOT/home-status" 2>/dev/null || echo 200)"
     else
       printf '%s' "$(cat "$MOCK_ROOT/http-status" 2>/dev/null || echo 200)"
     fi`);
   mock('fleet-unit-snapshot', '[ ! -f "$MOCK_ROOT/pi-error" ]; cat "$MOCK_ROOT/pi"');
+  mock('nixos-container', 'echo 192.0.2.7');
   mock('ssh', `printf '%s\\n' "$*" >> "$MOCK_ROOT/ssh-requests"
     for arg in "$@"; do case "$arg" in root@*) target="$arg";; esac; done
-    case "$target" in root@192.168.0.18) host=alpha;; *) host=epsilon;; esac
+    case "$target" in root@100.80.210.20) host=alpha;; *) host=epsilon;; esac
     if [[ " $* " == *" bash -s -- "* ]]; then
-      cat >/dev/null
       [ ! -f "$MOCK_ROOT/backend-error" ]
-      printf '%s' "$(cat "$MOCK_ROOT/backend-status" 2>/dev/null || echo 302)"
       printf '%s\\n' "$*" >> "$MOCK_ROOT/backend-probes"
-      exit 0
+      while [[ "$1" != bash ]]; do shift; done
+      exec "$@"
     fi
     [ ! -f "$MOCK_ROOT/$host-error" ]; cat "$MOCK_ROOT/$host"`);
   mock('discord-notify', `printf '%s|%s\n' "$1" "$2" >> "$MOCK_ROOT/messages"
@@ -50,7 +56,7 @@ function fixture() {
   }
   function sweep(args = []) { return run(probeBody, args); }
   function messages() { return existsSync(join(root, 'messages')) ? readFileSync(join(root, 'messages'), 'utf8') : ''; }
-  return { root, state, evidence, run, sweep, messages, set: (name, text) => writeFileSync(join(root, name), text), cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, state, evidence, mock, run, sweep, messages, set: (name, text) => writeFileSync(join(root, name), text), cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 test('read-only probe reports local and remote retained failures without notifying', () => {
@@ -73,15 +79,14 @@ test('snapshot failure is visible and local mode avoids remote snapshots', () =>
 });
 
 
-test('failed-unit snapshots use SSH addresses, while private backends use service addresses', () => {
+test('failed-unit snapshots and private backends use service addresses', () => {
   const f = fixture(); try {
     const r = f.sweep();
     assert.equal(r.status, 0, r.stderr);
     const ssh = readFileSync(join(f.root, 'ssh-requests'), 'utf8');
-    assert.match(ssh, /root@192\.168\.0\.18 fleet-unit-snapshot/);
-    assert.match(ssh, /root@146\.181\.42\.97 fleet-unit-snapshot/);
-    assert.doesNotMatch(ssh, /root@10\.5\.5\.3 fleet-unit-snapshot/);
-    assert.match(ssh, /root@10\.5\.5\.3 bash -s -- paperless 8000/);
+    assert.match(ssh, /root@100\.80\.210\.20 fleet-unit-snapshot/);
+    assert.match(ssh, /root@100\.98\.41\.63 fleet-unit-snapshot/);
+    assert.match(ssh, /root@100\.98\.41\.63 bash -s -- paperless 8000/);
   } finally { f.cleanup(); }
 });
 
@@ -131,7 +136,7 @@ test('home HTTPS probe uses public DNS, rejects HTTP errors, and skips --local',
 test('private container checks run on the owning host and reject backend errors', () => {
   const f = fixture(); try {
     const r = f.sweep(['--strict']); assert.equal(r.status, 0, r.stderr);
-    assert.match(readFileSync(join(f.root, 'backend-probes'), 'utf8'), /root@10\.5\.5\.3 bash -s -- paperless 8000/);
+    assert.match(readFileSync(join(f.root, 'backend-probes'), 'utf8'), /root@100\.98\.41\.63 bash -s -- paperless 8000/);
     f.set('backend-status', '503');
     const failed = f.sweep(['--strict']); assert.notEqual(failed.status, 0);
     assert.match(failed.stderr, /paperless: private backend returned 503/);
@@ -164,4 +169,58 @@ test('snapshot command failure is distinguishable from an empty healthy snapshot
   const f = fixture(); try {
     f.set('list-error', ''); const r = f.run(join(source, 'snapshot.sh')); assert.notEqual(r.status, 0);
   } finally { f.cleanup(); }
+});
+
+test('only a started deploy runner can persist a dated failure and clear it on recovery', (t) => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const unit = 'fleet-deploy-run.service';
+  const launcher = join(f.root, 'launcher');
+  const failure = join(f.evidence, unit);
+  const outcome = join(f.state, 'last-attempt-status');
+  writeFileSync(outcome, '0\n');
+  utimesSync(outcome, 1234, 1234);
+  writeFileSync(launcher, readFileSync(process.env.FLEET_DEPLOY_LAUNCHER, 'utf8')
+    .replace(/\/nix\/store\/[^\s]+\/bin\/(systemctl|systemd-run)\b/g, '$1')
+    .replaceAll('/run/systemd/transient/', `${f.root}/`));
+  f.mock('systemctl', `case "$1" in
+    is-active) [ "$SCENARIO" = duplicate ] && [ -f "$MOCK_ROOT/submission" ];;
+    list-units) exit 0;;
+    *) exit 2;;
+  esac`);
+  f.mock('systemd-run', `printf '%s\\n' "$@" > "$MOCK_ROOT/submission"
+    [ "$SCENARIO" = accepted ]`);
+  const launch = (scenario) => f.run(launcher, [], { SCENARIO: scenario });
+  const snapshot = () => f.run(join(source, 'snapshot.sh')).stdout;
+
+  assert.equal(launch('rejected').status, 1);
+  rmSync(join(f.root, 'submission'));
+  assert.equal(launch('duplicate').status, 0);
+  assert.equal(snapshot(), '');
+
+  assert.equal(launch('accepted').status, 0);
+  const hook = readFileSync(join(f.root, 'submission'), 'utf8').split('\n')
+    .find(arg => arg.startsWith('--property=ExecStopPost='));
+  assert.ok(hook, 'accepted runner must have a completion hook');
+  const [recorder, recordedUnit] = hook.slice('--property=ExecStopPost='.length).split(' ');
+  assert.match(recorder, /\/fleet-unit-record$/);
+  const complete = (result) => f.run(join(source, 'record.sh'), [recordedUnit], { SERVICE_RESULT: result });
+
+  assert.equal(complete('success').status, 0);
+  assert.equal(snapshot(), '');
+  assert.equal(launch('accepted').status, 0);
+  const start = Math.floor(Date.now() / 1000);
+  assert.equal(complete('exit-code').status, 0);
+  assert.equal(snapshot(), `${unit}\n`);
+  const [timestamp, result] = readFileSync(failure, 'utf8').trim().split(' ');
+  assert.equal(result, 'exit-code');
+  assert.ok(Date.parse(timestamp) / 1000 >= start && Date.parse(timestamp) <= Date.now());
+  assert.equal(readFileSync(outcome, 'utf8'), '0\n');
+  assert.equal(statSync(outcome).mtimeMs, 1234000);
+
+  assert.equal(launch('accepted').status, 0);
+  assert.equal(snapshot(), `${unit}\n`);
+  assert.equal(complete('success').status, 0);
+  assert.equal(snapshot(), '');
+  assert.equal(readFileSync(outcome, 'utf8'), '0\n');
 });

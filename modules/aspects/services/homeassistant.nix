@@ -29,9 +29,44 @@
           cfg = config.modules.services;
           servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
           hassPort = 8123;
+          presenceSource = ../../_services/lan-presence;
+          presenceDir = "/var/lib/lan-presence";
+          hassGid = toString config.containers.homeassistant.config.users.groups.hass.gid;
         in
         {
           networking.firewall.interfaces.eth0.allowedTCPPorts = [ hassPort ];
+          systemd.tmpfiles.rules = [ "d ${presenceDir} 0750 root ${hassGid} -" ];
+          systemd.timers.lan-presence = {
+            wantedBy = [ "timers.target" ];
+            timerConfig = {
+              OnBootSec = "30s";
+              OnUnitActiveSec = "30s";
+              AccuracySec = "1s";
+            };
+          };
+          systemd.services.lan-presence = {
+            after = [
+              "network-online.target"
+              "systemd-tmpfiles-setup.service"
+            ];
+            wants = [ "network-online.target" ];
+            path = [
+              pkgs.iproute2
+              pkgs.arp-scan
+            ];
+            serviceConfig = {
+              Type = "oneshot";
+              ExecStart = "${pkgs.python3}/bin/python3 ${presenceSource}/scan.py";
+              TimeoutStartSec = "60s";
+              Group = hassGid;
+              UMask = "0027";
+              CapabilityBoundingSet = [ "CAP_NET_RAW" ];
+              NoNewPrivileges = true;
+              ProtectSystem = "strict";
+              ProtectHome = true;
+              ReadWritePaths = [ presenceDir ];
+            };
+          };
           containers.homeassistant = servicesLib.mkContainer {
             inherit cfg;
             name = "homeassistant";
@@ -46,9 +81,24 @@
               hostPath = "/home/repparw/services/hass";
               isReadOnly = false;
             };
+            bindMounts.${presenceDir} = {
+              hostPath = presenceDir;
+              isReadOnly = true;
+            };
             extraConfig =
               { pkgs, ... }:
               let
+                lanPresence = pkgs.buildHomeAssistantComponent {
+                  owner = "repparw";
+                  domain = "lan_presence";
+                  version = "1.0.0";
+                  src = presenceSource;
+                };
+                visitorPython = pkgs.python3.withPackages (ps: [
+                  ps.aiohttp
+                  ps.pyjwt
+                  ps.requests
+                ]);
                 # Keep the client package custom because it is not present in
                 # the pinned nixpkgs. Upstream v5.40.0 includes the stale
                 # smart_network history fix used by the AX23 v2 presence test.
@@ -60,6 +110,9 @@
                 # The nspawn unit PATH omits system packages, so the
                 # ssh binary must be added to the service path explicitly.
                 systemd.services.home-assistant.path = [ pkgs.openssh ];
+                environment.etc."lan-presence/visitor".source = pkgs.writeShellScript "lan-presence-visitor" ''
+                  exec ${visitorPython}/bin/python3 ${presenceSource}/tplink_visitors.py "$@"
+                '';
 
                 services.home-assistant = {
                   enable = true;
@@ -80,21 +133,11 @@
                   customComponents =
                     with pkgs.home-assistant-custom-components;
                     [
-                      # Home Assistant 2026.11 stores person data in a
-                      # PersonData dataclass, but the auth_oidc tests still
-                      # index it as a tuple and fail to build on aarch64 and
-                      # x86_64. This is the upstream fix from NixOS/nixpkgs
-                      # 961415f8cca2; drop the override once the locked
-                      # nixpkgs contains that commit.
-                      (auth_oidc.overrideAttrs (old: {
-                        postPatch = (old.postPatch or "") + ''
-                          substituteInPlace tests/test_hass_auth_provider.py \
-                            --replace-fail "hass.data[PERSON_DOMAIN][1]" "hass.data[PERSON_DOMAIN].storage_collection"
-                        '';
-                      }))
+                      auth_oidc
                       adaptive_lighting
                     ]
                     ++ [
+                      lanPresence
                       # Device_tracker presence from the router; replaces the
                       # HACS-managed install tested live. The config entry
                       # (credentials, 60 s polling, 300 s offline timeout)

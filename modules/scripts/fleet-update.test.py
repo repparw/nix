@@ -28,6 +28,8 @@ if name == "nix":
         sys.exit(1)
     print(json.dumps({"revision": revision, "locked": {"rev": revision}}))
 elif name == "curl":
+    if "-K" in args and "-" in args:
+        (root / "curl-stdin").write_text(sys.stdin.read())
     if config.get("api_error"):
         sys.exit(22)
     print(json.dumps(config["ci"]))
@@ -39,9 +41,7 @@ elif name == "deploy":
         print("error: activation failed", file=sys.stderr)
         sys.exit(1)
     targets = args[args.index("--targets") + 1:args.index("--skip-checks")]
-    hosts = [target.split("#")[-1] for target in targets if "#" in target]
-    if not hosts:
-        hosts = ["alpha", "epsilon", "pi"]
+    hosts = [target.split("#", 1)[1] for target in targets]
     for host in hosts:
         (root / host).write_text("new")
 elif name == "ssh":
@@ -82,6 +82,8 @@ class Deployment(unittest.TestCase):
         ))
         script = script.replace("@PACKAGE_EVENT_SCRIPT@",
                                 str(Path(__file__).with_name("package-update-event.py")))
+        script = script.replace("@NIX_ACCESS_TOKENS_PATH@",
+                                str(self.root / "missing-access-tokens"))
         self.script.write_text("set -euo pipefail\n" + script)
 
     def deploy(self, ci=None, arguments=None, env=None, **config):
@@ -107,11 +109,16 @@ class Deployment(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         native = self.calls_to("deploy")
         self.assertEqual(len(native), 1)
-        self.assertEqual(native[0][1:3],
-                         ["--targets", f"github:repparw/nix/{REVISION}"])
-        self.assertIn("--skip-checks", native[0])
+        self.assertEqual(native[0], [
+            "deploy",
+            "--targets",
+            f"github:repparw/nix/{REVISION}#alpha",
+            f"github:repparw/nix/{REVISION}#epsilon",
+            f"github:repparw/nix/{REVISION}#pi",
+            "--skip-checks",
+            "--no-progress",
+        ])
         self.assertEqual(self.calls_to("nix")[0][1:4], ["flake", "metadata", "--json"])
-        self.assertIn("--no-progress", native[0])
         self.assertFalse(any("systemctl is-active" in " ".join(c) for c in self.calls))
         self.assertEqual((self.state / "last-attempted-revision").read_text().strip(), REVISION)
         self.assertEqual((self.state / "last-attempt-status").read_text().strip(), "0")
@@ -119,6 +126,21 @@ class Deployment(unittest.TestCase):
                          {f"{REVISION}-{host}.json" for host in ("alpha", "epsilon", "pi")})
         self.assertEqual(len([c for c in self.calls_to("systemctl") if
                               "fleet-headless-reboot.service" in c]), 1)
+
+    def test_main_resolution_failure_leaves_previous_deployment_outcome(self):
+        self.state.mkdir()
+        status = self.state / "last-attempt-status"
+        status.write_text("0\n")
+        os.utime(status, (1234, 1234))
+
+        result = self.deploy(metadata_error=True)
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("could not resolve main to a commit SHA", result.stderr)
+        self.assertEqual(status.read_text(), "0\n")
+        self.assertEqual(status.stat().st_mtime, 1234)
+        self.assertEqual(self.calls_to("deploy"), [])
+        self.assertEqual(self.calls_to("discord-notify"), [])
 
     def test_failed_revision_is_not_retried_automatically(self):
         first = self.deploy(native_build_failure=True)
@@ -179,6 +201,44 @@ class Deployment(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.calls_to("deploy"), [])
             self.assertFalse((self.state / "last-attempted-revision").exists())
+
+    def test_lock_update_pull_request_ci_is_accepted(self):
+        pr_run = run(
+            event="pull_request",
+            head_branch="automation/flake-lock",
+            head_repository={"full_name": "repparw/nix"},
+        )
+        result = self.deploy(ci={"workflow_runs": [pr_run]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.calls_to("deploy")), 1)
+
+    def test_untrusted_pull_request_ci_is_rejected(self):
+        cases = (
+            dict(event="pull_request", head_branch="automation/flake-lock",
+                 head_repository={"full_name": "fork/nix"}),
+            dict(event="pull_request", head_branch="feat/other",
+                 head_repository={"full_name": "repparw/nix"}),
+            dict(event="pull_request", head_branch="automation/flake-lock"),
+        )
+        for fields in cases:
+            with self.subTest(fields=fields):
+                result = self.deploy(ci={"workflow_runs": [run(**fields)]})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("CI unavailable or not successful", result.stderr)
+                self.assertEqual(self.calls_to("deploy"), [])
+
+    def test_github_token_is_passed_to_curl_via_stdin_config(self):
+        tokens = self.root / "accessTokens"
+        tokens.write_text("# comment github.com=ignored\nextra-access-tokens = github.com=ghp_test123\n")
+        result = self.deploy(env={"FLEET_GITHUB_TOKEN_FILE": str(tokens)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        curl_call = self.calls_to("curl")[0]
+        self.assertIn("-K", curl_call)
+        self.assertNotIn("ghp_test123", " ".join(curl_call))
+        self.assertEqual(
+            (self.root / "curl-stdin").read_text(),
+            'header = "Authorization: Bearer ghp_test123"\n',
+        )
 
 
 if __name__ == "__main__":

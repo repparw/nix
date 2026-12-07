@@ -21,19 +21,12 @@ in
       sopsFile = ../../secrets/proxy.sops.yaml;
       owner = config.users.users.repparw.name;
     };
-    qbittorrentAuth = {
-      sopsFile = ../../secrets/proxy.sops.yaml;
-      owner = "traefik";
-      group = "traefik";
-      mode = "0400";
-    };
   };
 
   services.traefik = {
     enable = true;
     environmentFiles = [
       config.sops.secrets.cloudflare.path
-      config.sops.secrets.qbittorrentAuth.path
     ];
     staticConfigOptions = {
       entryPoints = {
@@ -51,6 +44,7 @@ in
         debug = false;
       };
       certificatesResolvers.cloudflare.acme = {
+        keyType = "EC256";
         email = "ubritos@gmail.com";
         dnsChallenge = {
           provider = "cloudflare";

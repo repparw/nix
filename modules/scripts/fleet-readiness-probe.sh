@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-usage="usage: fleet-readiness-probe [--state DIR] [--watcher sonarr-jellyfin|moonshine-pr227-runtime]"
+usage="usage: fleet-readiness-probe [--state DIR] [--watcher moonshine-pr227-runtime]"
 
 state="${FLEET_UPDATE_STATE:-/var/lib/auto-update}"
 alpha="@FLEET_ALPHA_ADDRESS@"
@@ -31,7 +31,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$selected" in
-  all | sonarr-jellyfin | moonshine-pr227-runtime) ;;
+  all | moonshine-pr227-runtime) ;;
   *) echo "$usage" >&2; exit 2 ;;
 esac
 
@@ -43,39 +43,6 @@ if ! flock -n 8; then
   echo "another readiness probe owns the lock; skipping"
   exit 0
 fi
-
-version_at_least() {
-  [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]
-}
-
-
-sonarr_status() {
-  local version unauthorized log_read need=4.0.20.3014
-  version=$(jq -r '.version // ""' <<<"$1")
-  unauthorized=$(jq -r '.unauthorized // ""' <<<"$1")
-  log_read=$(jq -r '.log_read // "false"' <<<"$1")
-  if [ -z "$version" ]; then
-    printf 'waiting\tsonarr process not found\n'
-    return 0
-  fi
-  if ! version_at_least "$version" "$need"; then
-    printf 'waiting\tsonarr %s running, need >= %s\n' "$version" "$need"
-    return 0
-  fi
-  if [ "$log_read" != "true" ]; then
-    printf 'waiting\tsonarr %s running; recent-log evidence unavailable\n' "$version"
-    return 0
-  fi
-  if [ "$unauthorized" = "true" ]; then
-    printf 'waiting\tsonarr %s running; 401 in recent sonarr log\n' "$version"
-    return 0
-  fi
-  if [ "$unauthorized" != "false" ]; then
-    printf 'waiting\tsonarr %s running; log 401 check unavailable\n' "$version"
-    return 0
-  fi
-  printf 'ready\tsonarr %s running; no 401 in recent sonarr log\n' "$version"
-}
 
 moonshine_status() {
   local runtime persistent root active exe generated generated_binary active_service
@@ -99,35 +66,14 @@ moonshine_status() {
 }
 
 collect() {
-  local watcher="$1" raw line key value evidence
-  case "$watcher" in
-    sonarr-jellyfin)
-      raw=$(timeout 30 ssh -i "$deploy_key" -o BatchMode=yes -o IdentitiesOnly=yes \
-        -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
-        "root@$alpha" bash -s <<'REMOTE' || return 1
-version=$(ps -eo args | grep '[S]onarr -nobrowser' | grep -oE 'sonarr-[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | head -n1 | cut -d- -f2-)
-log_read=false
-unauthorized=false
-if [ -r /home/containers/config/sonarr/logs/sonarr.txt ]; then
-  if recent=$(tail -n 300 /home/containers/config/sonarr/logs/sonarr.txt 2>/dev/null); then
-    log_read=true
-    if grep -q "401:Unauthorized" <<<"$recent"; then unauthorized=true; fi
-  fi
-fi
-printf 'version=%s\n' "$version"
-printf 'log_read=%s\n' "$log_read"
-printf 'unauthorized=%s\n' "$unauthorized"
-REMOTE
-) || return 1
-      ;;
-    moonshine-pr227-runtime)
-      raw=$(timeout 30 ssh -i "$deploy_key" -o BatchMode=yes -o IdentitiesOnly=yes \
-        -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
-        "root@$alpha" bash -s <<'REMOTE' || return 1
+  local raw line key value evidence
+  raw=$(timeout 30 ssh -i "$deploy_key" -o BatchMode=yes -o IdentitiesOnly=yes \
+    -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
+    "root@$alpha" bash -s <<'REMOTE'
 [ -e /run/systemd/system/moonshine.service.d/91-pr227-test.conf ] && runtime=true || runtime=false
 [ -e /etc/systemd/system.control/moonshine.service.d/91-pr227-test.conf ] && persistent=true || persistent=false
 [ -e /nix/var/nix/gcroots/moonshine-pr227-persistent ] && root=true || root=false
-if systemd-inhibit --list --json=short 2>/dev/null | grep -q '"who":"Moonshine"' || pgrep -x gamescope-wl >/dev/null 2>&1; then
+if systemd-inhibit --list --json=short 2>/dev/null | grep -q '"who":"Moonshine"'; then
   active=true
 else
   active=false
@@ -158,12 +104,6 @@ printf 'generated_binary=%s\n' "$generated_binary"
 printf 'service_active=%s\n' "$service_active"
 REMOTE
 ) || return 1
-      ;;
-    *)
-      echo "unknown watcher: $watcher" >&2
-      return 1
-      ;;
-  esac
   evidence="{}"
   while IFS= read -r line; do
     case "$line" in
@@ -175,13 +115,6 @@ REMOTE
     evidence=$(jq -c --arg k "$key" --arg v "$value" '. + {($k): $v}' <<<"$evidence") || return 1
   done <<<"$raw"
   printf '%s\n' "$evidence"
-}
-
-status_for() {
-  case "$1" in
-    sonarr-jellyfin) sonarr_status "$2" ;;
-    moonshine-pr227-runtime) moonshine_status "$2" ;;
-  esac
 }
 
 record_transition() {
@@ -228,19 +161,12 @@ record_transition() {
 
 run_watcher() {
   local watcher="$1" evidence status detail
-  if ! evidence=$(collect "$watcher"); then
+  if ! evidence=$(collect); then
     echo "unavailable: cannot collect $watcher evidence from $alpha" >&2
     return 0
   fi
-  IFS=$'\t' read -r status detail <<<"$(status_for "$watcher" "$evidence")"
+  IFS=$'\t' read -r status detail <<<"$(moonshine_status "$evidence")"
   record_transition "$watcher" "$status" "$detail" "$evidence"
 }
 
-case "$selected" in
-  all)
-    run_watcher sonarr-jellyfin
-    run_watcher moonshine-pr227-runtime
-    ;;
-  sonarr-jellyfin) run_watcher sonarr-jellyfin ;;
-  moonshine-pr227-runtime) run_watcher moonshine-pr227-runtime ;;
-esac
+run_watcher moonshine-pr227-runtime

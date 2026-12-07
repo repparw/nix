@@ -124,10 +124,6 @@ class Readiness(unittest.TestCase):
         with patch.object(watch, "api", return_value={"merged": True, "merge_commit_sha": "fix"}), patch.object(watch, "contains", return_value=False):
             self.assertEqual(watch.detect("tasks-org", LOCK), "merged-not-pinned")
 
-    def test_unavailable_does_not_become_completed_or_ready(self):
-        with patch.object(watch, "detect", side_effect=subprocess.CalledProcessError(1, "gh")):
-            self.assertEqual(watch.inspect("nautilus-module", LOCK), "unavailable (CalledProcessError)")
-
     def test_packages_require_source_ancestry_not_release_date(self):
         with patch.object(watch, "source", return_value='version = "5.9.0"; tag = "release-${finalAttrs.version}";'), patch.object(watch, "contains", return_value=False) as contains:
             self.assertFalse(watch.package_contains("qbittorrent", "qbittorrent/qBittorrent", "fix", "pin"))
@@ -136,63 +132,28 @@ class Readiness(unittest.TestCase):
     def test_version_tag_expression_is_resolved_exactly(self):
         self.assertEqual(watch.source_ref('version = "1.3.0"; tag = finalAttrs.version;'), "1.3.0")
 
-    def test_moonshine_watcher_uses_pinned_package_version_not_wsi(self):
-        for version, expected in (("0.17.2", "merged-not-pinned"),
-                                  ("0.18.0", "PINNED-READY"),
-                                  ("0.18.1", "PINNED-READY"),
-                                  ("0.19.0", "PINNED-READY")):
-            package = ('pname = "ferriscope-wsi"; version = "0.1.0";\n'
-                       f'pname = "moonshine"; version = "{version}";')
-            with self.subTest(version=version), \
-                    patch.object(watch, "source", return_value=package) as fetched:
-                self.assertEqual(watch.detect("moonshine-0-18", LOCK), expected)
-                fetched.assert_called_once_with(
-                    "NixOS/nixpkgs", "pkgs/by-name/mo/moonshine/package.nix", "nix-pin")
+    def test_t3code_0_1_14_requires_source_ancestry_and_distinguishes_pr_state(self):
+        unwrapped_old = 'version = "0.1.8"; tag = "v${finalAttrs.version}";'
+        unwrapped_new = 'version = "0.1.14"; tag = "v${finalAttrs.version}";'
+        with patch.object(watch, "source", return_value=unwrapped_new) as fetched, \
+                patch.object(watch, "contains", return_value=True) as contains, \
+                patch.object(watch, "api") as api:
+            self.assertEqual(watch.detect("t3code-0-1-14", LOCK), "PINNED-READY")
+            fetched.assert_called_once_with("NixOS/nixpkgs", watch.T3CODE_UNWRAPPED, "nix-pin")
+            contains.assert_called_once_with("pingdotgg/t3code", watch.T3CODE_0_1_14_COMMIT, "v0.1.14")
+            api.assert_not_called()
+        for merged, expected in ((False, "waiting-upstream"), (True, "merged-not-pinned")):
+            with self.subTest(merged=merged), \
+                    patch.object(watch, "source", return_value=unwrapped_old), \
+                    patch.object(watch, "contains", return_value=False) as contains, \
+                    patch.object(watch, "api", return_value={"merged": merged}) as api:
+                self.assertEqual(watch.detect("t3code-0-1-14", LOCK), expected)
+                contains.assert_called_once_with("pingdotgg/t3code", watch.T3CODE_0_1_14_COMMIT, "v0.1.8")
+                api.assert_called_once_with("repos/NixOS/nixpkgs/pulls/589125")
 
-    def test_moonshine_watcher_rejects_ambiguous_package_metadata(self):
-        for package in ('version = "0.18.0";',
-                        'pname = "ferriscope-wsi"; version = "0.18.0";',
-                        'pname = "moonshine"; version = "0.18.0-beta";',
-                        'pname = "moonshine"; version = "0.18.0";\n'
-                        'pname = "moonshine"; version = "0.18.0";'):
-            with self.subTest(package=package), \
-                    patch.object(watch, "source", return_value=package):
-                with self.assertRaises(ValueError):
-                    watch.moonshine_pinned_version("nix-pin")
-
-    def test_gamescope_requires_both_lookup_sites_and_flag_branch(self):
-        site = 'if (queueInfo.flags) { VkDeviceQueueInfo2 q2; dispatch->GetDeviceQueue2(device, &q2, &queue); } else dispatch->GetDeviceQueue(device, family, j, &queue);'
-        self.assertFalse(watch.flagged_queues_fixed('void GetDeviceQueue2();'))
-        self.assertFalse(watch.flagged_queues_fixed(site))
-        self.assertTrue(watch.flagged_queues_fixed(site + site))
-
-    def test_gamescope_checks_raw_pin_without_repository_overlays(self):
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory)
-            (output / 'vkroots.h').write_text('void GetDeviceQueue2();')
-            with patch.object(watch.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, directory)) as run:
-                self.assertFalse(watch.gamescope_fixed())
-            expression = run.call_args.args[0][-1]
-            self.assertIn('f.inputs.nixpkgs.legacyPackages.x86_64-linux.gamescope', expression)
-            self.assertNotIn('nixosConfigurations', expression)
-
-    def test_gamescope_uses_unoverlaid_root_nixpkgs_input(self):
-        # Regression for the false PINNED-READY when using Alpha's overlay.
-        captured = {}
-        with tempfile.TemporaryDirectory() as directory:
-            out = Path(directory)
-            (out / "vkroots.h").write_text(
-                "deviceDispatch->GetDeviceQueue(device, queueInfo.queueFamilyIndex, j, &queue);"
-            )
-            def fake_run(command, **kwargs):
-                captured["expression"] = command[command.index("--expr") + 1]
-                captured["env"] = kwargs["env"]
-                return subprocess.CompletedProcess(command, 0, f"{out}\n", "")
-            with patch.object(watch.subprocess, "run", side_effect=fake_run):
-                self.assertFalse(watch.gamescope_fixed())
-        self.assertIn("f.inputs.nixpkgs.legacyPackages.x86_64-linux.gamescope", captured["expression"])
-        self.assertNotIn("nixosConfigurations", captured["expression"])
-        self.assertEqual(captured["env"]["UPSTREAM_WATCH_ROOT"], str(watch.ROOT))
+    def test_t3code_0_1_14_fails_closed_on_missing_source_metadata(self):
+        with patch.object(watch, "source", return_value='pname = "t3code-unwrapped";'):
+            self.assertEqual(watch.inspect("t3code-0-1-14", LOCK), "unavailable (ValueError)")
 
     def test_completed_reads_checked_out_tree(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(watch, "ROOT", Path(directory)), patch.object(watch, "detect") as detect:
@@ -201,7 +162,7 @@ class Readiness(unittest.TestCase):
 
     def test_post_lock_workarounds_have_one_removable_file(self):
         root = Path(__file__).resolve().parents[2]
-        registry = json.loads((root / ".github/upstream/watchers.json").read_text())
+        registry = json.loads((root / "modules/aspects/upstream/watchers.json").read_text())
         for name, spec in registry.items():
             if spec["mode"] != "post-lock":
                 continue
@@ -213,6 +174,50 @@ class Readiness(unittest.TestCase):
                     self.assertEqual(watch.inspect(name, LOCK), "completed")
 
 
+    def test_tarball_nixpkgs_lock_resolves_channel_and_rev(self):
+        commit = "b" * 40
+        pinned_rev = "c" * 40
+        tarball_lock = {
+            "root": "root",
+            "nodes": {
+                "root": {"inputs": {"nixpkgs": "np"}},
+                "np": {
+                    "locked": {
+                        "type": "tarball",
+                        "rev": pinned_rev,
+                        "url": "https://releases.nixos.org/nixos/unstable/nixos-26.11pre987654.cccccccccccc/nixexprs.tar.zst",
+                    },
+                    "original": {
+                        "type": "tarball",
+                        "url": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst",
+                    },
+                },
+            },
+        }
+        self.assertEqual(watch.pin(tarball_lock, "nixpkgs"), pinned_rev)
+        self.assertEqual(watch.channel_branch(tarball_lock["nodes"]["np"]), "nixos-unstable")
+
+        def api(endpoint):
+            if endpoint.endswith("releases/latest"):
+                return {"tag_name": "GE-Proton11-12", "draft": False, "prerelease": False}
+            if endpoint == "repos/NixOS/nixpkgs/commits/nixos-unstable":
+                return {"sha": "a" * 40}
+            raise AssertionError(endpoint)
+
+        with self.fsr_spec(commit), \
+                patch.object(watch, "api", side_effect=api), \
+                patch.object(watch, "contains", return_value=True), \
+                patch.object(watch, "ge_package_contains", side_effect=[True, True]) as probe:
+            self.assertEqual(watch.detect("fsr4-rdna2", tarball_lock), "PINNED-READY")
+            self.assertEqual(probe.call_args_list[0].args, ("a" * 40, commit))
+            self.assertEqual(probe.call_args_list[1].args, (pinned_rev, commit))
+
+        bad_channel = json.loads(json.dumps(tarball_lock))
+        bad_channel["nodes"]["np"]["original"]["url"] = "https://example.com/nixos-unstable/nixexprs.tar.zst"
+        with self.fsr_spec(commit), patch.object(watch, "api", side_effect=api), \
+                patch.object(watch, "contains", return_value=True):
+            self.assertEqual(watch.inspect("fsr4-rdna2", bad_channel), "unavailable (ValueError)")
+
+
 if __name__ == "__main__":
     unittest.main()
-

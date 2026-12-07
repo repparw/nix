@@ -13,7 +13,12 @@
       sites = servicesLib.monitorSites config.modules.services config;
       probeSites = lib.filter (
         site:
-        if site.title == "paperless" then
+        if
+          builtins.elem site.title [
+            "paperless"
+            "wealthfolio"
+          ]
+        then
           config.networking.hostName == "epsilon"
         else
           config.networking.hostName == "pi"

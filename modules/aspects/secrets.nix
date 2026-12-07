@@ -21,7 +21,6 @@
           inputs.sops-nix.packages.${pkgs.stdenv.hostPlatform.system}.sops-import-keys-hook
         ];
 
-        sops.defaultSopsFormat = "yaml";
         sops.age.sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
       };
 

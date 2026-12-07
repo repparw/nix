@@ -97,17 +97,46 @@ if [ "$all_hosts" = 1 ] && [ "$force" = 0 ]; then
   fi
 fi
 
+ci_runs() {
+  local url="https://api.github.com/repos/repparw/nix/actions/workflows/ci.yml/runs?head_sha=$revision"
+  local token_file="${FLEET_GITHUB_TOKEN_FILE:-@NIX_ACCESS_TOKENS_PATH@}"
+  local token=""
+  if [ -n "$token_file" ] && [ -r "$token_file" ]; then
+    token=$(awk '
+      {
+        sub(/#.*/, "")
+        for (i = 1; i <= NF; i++) {
+          if ($i ~ /(^|=)github\.com=/) {
+            sub(/^.*github\.com=/, "", $i)
+            print $i
+            exit
+          }
+        }
+      }
+    ' "$token_file" 2>/dev/null || true)
+  fi
+  if [[ "$token" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+    printf 'header = "Authorization: Bearer %s"\n' "$token" |
+      curl -fsS --max-time 30 -K - "$url"
+  else
+    curl -fsS --max-time 30 "$url"
+  fi
+}
+
 progress "checking CI for main ${revision:0:8}"
-# A lock-update commit can be validated on automation/flake-lock before it
-# becomes main. Trust only the latest eligible run for this exact SHA.
-if ! curl -fsS --max-time 30 \
-  "https://api.github.com/repos/repparw/nix/actions/workflows/ci.yml/runs?head_sha=$revision" |
+# A lock-update commit can be validated on automation/flake-lock before
+# lock-update fast-forwards main to that exact SHA. Trust only the latest
+# eligible run for this exact SHA.
+if ! ci_runs |
   jq -e --arg sha "$revision" '
     [.workflow_runs[]
      | select(.head_sha == $sha and
        ((.event == "push" and .head_branch == "main") or
         (.event == "workflow_dispatch" and
-         (.head_branch == "main" or .head_branch == "automation/flake-lock"))))]
+         (.head_branch == "main" or .head_branch == "automation/flake-lock")) or
+        (.event == "pull_request" and
+         .head_branch == "automation/flake-lock" and
+         (.head_repository.full_name // "") == "repparw/nix")))]
     | (max_by(.run_number) // {})
     | .status == "completed" and .conclusion == "success"
   ' >/dev/null; then
@@ -115,14 +144,11 @@ if ! curl -fsS --max-time 30 \
   exit 1
 fi
 
+# deploy-rs evaluates each host target separately before building the fleet.
 targets=()
-if [ "$all_hosts" = 1 ]; then
-  targets=("github:repparw/nix/$revision")
-else
-  for host in "${hosts[@]}"; do
-    targets+=("github:repparw/nix/$revision#$host")
-  done
-fi
+for host in "${hosts[@]}"; do
+  targets+=("github:repparw/nix/$revision#$host")
+done
 
 # Preserve the existing package-diff event producer. This data is best-effort
 # reporting and never controls deployment or rollback. Reporting and the

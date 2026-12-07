@@ -4,18 +4,15 @@ import { pathToFileURL } from 'node:url';
 
 const documentation = 'formatting agent-docs';
 const lightweight = 'formatting sops-files change-detection agent-docs worktree-bootstrap-guard check-flake-file deploy-schema ci-workflow tofu home-state-backup';
-const configuration = 'cachix-push ci-package-targets service-definitions service-host-inventory host-persistence pi-image-configuration backup-exports monitoring-fleet btrfs-health fleet-failed-units pi-services-export coredump-collector hermes-crash-triage free-model-watch hermes-package-triage grafana-alert-triage browse-mcp';
+const configuration = 'cachix-push ci-package-targets service-definitions service-host-inventory host-nat host-persistence pi-image-configuration backup-exports wealthfolio-backup monitoring-fleet btrfs-health fleet-failed-units pi-services-export coredump-collector hermes-crash-triage free-model-watch hermes-package-triage grafana-alert-triage bna-bills browse-mcp lan-presence free-games-claimer generated-shellcheck fleet-cli';
 
 const full = reason => ({
   runHosts: true,
   runPersistenceVm: true,
   runUpstreamTests: true,
-  // Isolate the two expensive Nix checks without one runner per small check.
   checkMatrix: { include: [
     { group: 'lightweight', checks: lightweight },
     { group: 'configuration', checks: configuration },
-    { group: 'shellcheck', checks: 'generated-shellcheck' },
-    { group: 'fleet-cli', checks: 'fleet-cli' },
   ] },
   reason,
 });
@@ -23,7 +20,7 @@ const full = reason => ({
 const documentationOnly = path =>
   path.startsWith('docs/') ||
   (path.startsWith('.agents/') && path.endsWith('.md')) ||
-  ['AGENTS.md', 'README.md', 'CONTRIBUTING.md', '.github/upstream/README.md'].includes(path);
+  ['AGENTS.md', 'README.md', 'CONTRIBUTING.md'].includes(path);
 
 // Match the inputs actually used by the persistence/recovery VM, plus host
 // boot/storage changes and tooling that could affect how it is evaluated.

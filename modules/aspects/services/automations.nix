@@ -58,7 +58,6 @@
               maxResponseBytes = 16 * 1024 * 1024;
               packages = [
                 "authelia"
-                "bazarr"
                 "brotli"
                 "bun"
                 "c-ares"
@@ -80,10 +79,7 @@
                 "postgresql"
                 "prowlarr"
                 "python3"
-                "qbittorrent"
-                "radarr"
                 "redis"
-                "sonarr"
                 "systemd"
                 "traefik"
                 "wireguard-tools"

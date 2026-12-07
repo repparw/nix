@@ -22,22 +22,6 @@ def gh_json(*args):
     return json.loads(run("gh", *args))
 
 
-
-def dispatch_missing(repo, branch, sha, number, watcher):
-    # Recover a crash between publishing a PR and dispatching its checks.
-    # Existing runs, including failures, belong to reviewers and are retained.
-    for workflow in ("pr-title.yml", "ci.yml"):
-        runs = gh_json("run", "list", "--repo", repo, "--workflow", workflow,
-                       "--commit", sha, "--json", "headSha", "--limit", "100")
-        if runs:
-            continue
-        arguments = ["gh", "workflow", "run", workflow, "--repo", repo,
-                     "--ref", branch, "-f", f"expected_sha={sha}"]
-        arguments += (["-f", f"pull_request_number={number}"] if workflow == "pr-title.yml"
-                      else ["-f", f"upstream_watcher={watcher}"])
-        run(*arguments)
-
-
 def arm_automerge(repo, number):
     # GitHub merges the candidate exactly when the required checks pass and
     # the branch is current with main (strict up-to-date protection). A
@@ -149,7 +133,6 @@ def publish(name, spec, repo):
                           "--head", branch, "--title", f"fix(upstream): retire {name} workaround",
                           "--body-file", str(body))
                 number = int(url.rsplit("/", 1)[1])
-            dispatch_missing(repo, branch, sha, number, name)
             arm_automerge(repo, number)
             return {"pr": number, "sha": sha, "status": "automerge-armed"}
         finally:
@@ -197,8 +180,8 @@ def notify_state():
 
 
 def record_notify_state(previous, state):
-    # Single-commit state ref, mirroring the atomic-cleanup provenance ref.
-    # The lease prevents overwriting a concurrent delivery-state update.
+    # Single-commit state ref. The lease prevents overwriting a concurrent
+    # delivery-state update.
     with tempfile.TemporaryDirectory(prefix="upstream-notify-state-") as directory:
         state_file = Path(directory) / "state.json"
         state_file.write_text(json.dumps(state, sort_keys=True, indent=2) + "\n")
@@ -266,7 +249,7 @@ def sweep(registry, readiness, repo):
     for name, spec in registry.items():
         status = readiness.get(name, "unavailable (missing detector)")
         try:
-            if spec["mode"] not in ("atomic", "post-lock", "notify-only"):
+            if spec["mode"] not in ("post-lock", "notify-only"):
                 raise ValueError("unsupported watcher mode")
             if status == "PINNED-READY" and spec["mode"] == "post-lock":
                 results[name] = publish(name, spec, repo)
@@ -290,7 +273,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--readiness", type=Path, required=True)
     args = parser.parse_args()
-    registry = json.loads((ROOT / ".github/upstream/watchers.json").read_text())
+    registry = json.loads((ROOT / "modules/aspects/upstream/watchers.json").read_text())
     readiness = json.loads(args.readiness.read_text())
     repo = os.environ["GH_REPO"]
     results, failed = sweep(registry, readiness, repo)
@@ -305,4 +288,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

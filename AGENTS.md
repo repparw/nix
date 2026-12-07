@@ -22,22 +22,17 @@ could otherwise violate, and recovery procedures that must work when the
 normal system is unavailable. Update those pages only when the _decision,
 safety boundary, or operator procedure_ changes. Keep commands next to
 the procedure they are needed for, and link to source instead of copying it.
-Historical research notes are snapshots, not live configuration references.
+Keep historical research notes in the Obsidian vault. They are snapshots, not
+live configuration references.
+
+Keep task-specific pages narrow. Link to details in other files rather than
+combining unrelated procedures. Read those details only when the task needs them.
 
 Find relevant documentation by task and filename; there is no mandatory
 documentation index to synchronize. A missing doc page does not imply that
 the feature is absent.
 
-## Agent skills
-
-For proposed config changes, use
-[verify-fleet-change](.agents/skills/verify-fleet-change/SKILL.md).
-For running-fleet inspection or an authorized activation, use
-[fleet-operations](.agents/skills/fleet-operations/SKILL.md).
-For upstream waits, use
-[watch-upstream](.agents/skills/watch-upstream/SKILL.md).
-For web-page change detection, use
-[manage-page-watchers](.agents/skills/manage-page-watchers/SKILL.md).
+## Work tracking
 
 GitHub Issues are the work tracker. Use native sub-issues and dependencies;
 check existing labels and issue comments before modifying a ticket. A PR is

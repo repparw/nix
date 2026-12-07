@@ -27,11 +27,6 @@
         programs.niri.enable = lib.mkDefault true;
         programs.wshowkeys.enable = true;
 
-        programs.gpu-screen-recorder = {
-          enable = true;
-          ui.enable = true;
-        };
-
         # KDE Connect's remote-input (mouse/keyboard from a phone) needs a
         # portal backend that implements RemoteDesktop on wlroots compositors.
         # The GNOME portal backend does not implement RemoteDesktop on Niri,
@@ -146,15 +141,6 @@
               hide-not-bound = { };
             };
 
-            # Niri --session imports the compositor environment into the
-            # user manager itself. Moonshine launches plain nested Niri;
-            # avoid starting a second GUI controller there.
-            spawn-sh-at-startup = ''
-              if [ -z "''${MOONSHINE_CLIENT_WIDTH:-}" ]; then
-                exec gsr-ui
-              fi
-            '';
-
             binds = {
               "Mod+Return" = titledSpawn "Terminal" [ "xdg-terminal-exec" ];
               "Mod+W" = titledAction "Close Window" "close-window";
@@ -242,8 +228,10 @@
               ];
               "Mod+Z" = titledSpawn "MPV Clipboard" [ "mpvclip" ];
 
-              "Ctrl+Alt+Shift+A".spawn-sh =
-                "${osConfig.security.wrapperDir}/gamescope --steam -H 1080 --adaptive-sync --fps-limit 162 -- steam -tenfoot -pipewire-dmabuf";
+              "Ctrl+Alt+Shift+A" = spawn [
+                (lib.getExe osConfig.programs.steam.package)
+                "steam://open/bigpicture"
+              ];
               "Ctrl+Alt+Shift+E" = spawn [ "Discord" ];
               "Ctrl+Alt+Shift+F" = spawn [
                 "wpctl"
@@ -315,23 +303,13 @@
                 _props.hotkey-overlay-title = "Screenshot Area";
                 screenshot._props.show-pointer = false;
               };
-              # GSR UI's completion-to-clipboard workflow still needs testing.
-              "Ctrl+Print" = titledSpawn "Toggle Recording" [
-                "gsr-ui-cli"
-                "toggle-record"
-              ];
-              "Ctrl+Alt+Print" = titledSpawn "Recording Controls" [
-                "gsr-ui-cli"
-                "toggle-show"
-              ];
-              "Ctrl+Shift+Print" = titledSpawn "Record Window" [
-                "gsr-ui-cli"
-                "toggle-record-window"
-              ];
-              "Ctrl+Mod+Shift+Print" = titledSpawn "Record Area" [
-                "gsr-ui-cli"
-                "toggle-record-region"
-              ];
+              "Ctrl+Print" = {
+                _props = {
+                  repeat = false;
+                  hotkey-overlay-title = "Annotate";
+                };
+                spawn = [ "hex-annotate-toggle" ];
+              };
 
               XF86AudioPlay = {
                 _props = {
@@ -437,9 +415,13 @@
               }
               {
                 window-rule._children = [
-                  { match._props.app-id = "^(gamescope)$"; }
+                  {
+                    match._props = {
+                      app-id = "^steam$";
+                      title = "^Steam Big Picture Mode$";
+                    };
+                  }
                   { open-fullscreen = true; }
-                  { variable-refresh-rate = true; }
                   { open-on-output = "DP-1"; }
                 ];
               }
@@ -448,6 +430,7 @@
                   { match._props.app-id = "^(steam_app_.*)$"; }
                   { open-fullscreen = true; }
                   { variable-refresh-rate = true; }
+                  { open-on-output = "DP-1"; }
                 ];
               }
               {

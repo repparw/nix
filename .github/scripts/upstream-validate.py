@@ -2,12 +2,9 @@
 """Build cleanup packages and inspect generated behavior on the candidate SHA."""
 import argparse
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 def command(*args):
@@ -63,39 +60,21 @@ def validate(name, architecture):
         package = build("alpha.config.home-manager.users.repparw.programs.t3code.package")
         require(str(package) == evaluate("alpha.pkgs.t3code-desktop.outPath"),
                 "Alpha must select the upstream desktop package")
-    elif name == "moonshine-0-18":
-        # Validate the real packaged version after deleting the temporary
-        # module, then prove the service selects that upstream package.
-        version = evaluate("alpha.pkgs.moonshine.version")
-        require(bool(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)),
-                "unexpected upstream Moonshine version")
-        require(tuple(map(int, version.split("."))) >= (0, 18, 0),
-                "pinned Moonshine is older than 0.18.0")
-        require(evaluate("alpha.config.services.moonshine.package.outPath") ==
-                evaluate("alpha.pkgs.moonshine.outPath"),
-                "Moonshine service still has a package override")
-        build("alpha.config.services.moonshine.package")
-    elif name == "gamescope-vkroots":
-        # Same raw-package source predicate as readiness, after removing the
-        # local override. Then build the real WSI package, without stubs.
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("readiness", ROOT / ".github/scripts/upstream-readiness.py")
-        detector = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(detector)
-        require(detector.gamescope_fixed(), "flagged queue fix absent from patched upstream source")
-        expression = 'let f = builtins.getFlake (builtins.getEnv "UPSTREAM_WATCH_ROOT"); in f.inputs.nixpkgs.legacyPackages.x86_64-linux.gamescope.override { enableWsi = true; }'
-        subprocess.run(["nix", "build", "--impure", "--no-link", "--no-write-lock-file", "--expr", expression],
-                       env={**os.environ, "UPSTREAM_WATCH_ROOT": str(ROOT)}, check=True)
-    elif name == "paperless-torch":
-        # Verify the real Paperless package in its container without the override.
-        build("epsilon.config.containers.paperless.config.services.paperless.package")
+    elif name == "t3code-0-1-14":
+        split = json.loads(command("nix", "eval", "--json", "--no-update-lock-file",
+                                   ".#nixosConfigurations.alpha.pkgs", "--apply", "p: p ? t3code-cli"))
+        for host in ("alpha", "pi", "epsilon"):
+            version = evaluate(f"{host}.config.home-manager.users.repparw.programs.t3code.package.version")
+            require(bool(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)),
+                    f"unexpected {host} T3 Code version")
+            require(tuple(map(int, version.split("."))) >= (0, 1, 14),
+                    f"{host} T3 Code is older than 0.1.14")
+        build("alpha.pkgs.t3code-desktop" if split else "alpha.pkgs.t3code")
     elif name == "opencode-browse":
         command("nix", "build", "--no-link", "--no-update-lock-file",
                 ".#checks.x86_64-linux.browse-mcp")
-    elif name in ("tasks-org", "wpaperd-fix", "qbittorrent"):
-        attribute = {"tasks-org": "alpha.pkgs.tasks-org", "wpaperd-fix": "alpha.pkgs.wpaperd",
-                     "qbittorrent": "alpha.config.containers.qbittorrent.config.services.qbittorrent.package"}[name]
-        build(attribute)
+    elif name in ("tasks-org", "wpaperd-fix"):
+        build({"tasks-org": "alpha.pkgs.tasks-org", "wpaperd-fix": "alpha.pkgs.wpaperd"}[name])
     else:
         raise ValueError(f"no package validation for {name}")
 

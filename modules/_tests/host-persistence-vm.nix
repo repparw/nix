@@ -70,18 +70,9 @@ let
     ];
     modules.backup.exports.test-service = {
       unit = "test-service-export.service";
-      path = "/var/lib/test-service/export";
-      pattern = "*.db";
     };
     modules.backup.exports.zz-independent = {
       unit = "independent-export.service";
-      path = "/var/lib/test-service/independent";
-      pattern = "*.txt";
-    };
-    modules.backup.exports.native-scheduled = {
-      path = "/var/lib/test-service/scheduled";
-      pattern = "*.zip";
-      maxAgeSeconds = 26 * 60 * 60;
     };
     systemd.services.independent-export = {
       serviceConfig.Type = "oneshot";
@@ -100,16 +91,7 @@ let
       ];
       script = ''
         test ! -e /run/export-fail
-        if test -e /run/export-noop; then exit 0; fi
         mkdir -p /var/lib/test-service/export/manual
-        if test -e /run/export-stale; then
-          touch -d '2 days ago' /var/lib/test-service/export/manual/data.db
-          exit 0
-        fi
-        if test -e /run/export-empty; then
-          : > /var/lib/test-service/export/manual/data.db
-          exit 0
-        fi
         sqlite3 /var/lib/test-service/data.db ".backup '/var/lib/test-service/export/manual/data.db'"
       '';
     };
@@ -228,7 +210,6 @@ pkgs.testers.runNixOSTest {
     with subtest("Backup restoration preserves identity, accounts, database and file metadata"):
         machine.succeed("echo test-only-restic-password > /run/restic-password; chmod 0600 /run/restic-password")
         restic = "RESTIC_PASSWORD_FILE=/run/restic-password restic -r /persist/test-repository "
-        machine.succeed("mkdir -p /var/lib/test-service/scheduled; echo native-scheduled > /var/lib/test-service/scheduled/app.zip")
         machine.succeed("systemctl start restic-backups-offsite.timer")
         machine.wait_until_succeeds(restic + "snapshots --no-lock --json | ${pkgs.jq}/bin/jq -e 'length == 1'")
         machine.succeed("systemctl stop restic-backups-offsite.timer")
@@ -238,7 +219,6 @@ pkgs.testers.runNixOSTest {
             service_status = machine.succeed("systemctl status --no-pager restic-backups-offsite.service || true")
             raise AssertionError("restic backup service ended with result " + service_result + ":\n" + service_status)
         machine.succeed("systemctl start --wait restic-backups-offsite.service")
-        machine.succeed(restic + "dump latest /var/lib/backup-exports/offsite.json | ${pkgs.jq}/bin/jq -e '.exports[\"native-scheduled\"].status == \"complete\"'")
         machine.succeed(restic + "snapshots --json | ${pkgs.jq}/bin/jq -e 'length == 2'")
         snapshot = machine.succeed(restic + "snapshots --latest 1 --json | ${pkgs.jq}/bin/jq -r '.[0].id'").strip()
         machine.succeed(restic + "tag --add vm-recovery-source " + snapshot)
@@ -258,15 +238,14 @@ pkgs.testers.runNixOSTest {
         machine.succeed("umask 077; ssh-to-age -private-key -i /restored/etc/ssh/ssh_host_ed25519_key > /run/restored-age-key")
         machine.succeed("SOPS_AGE_KEY_FILE=/run/restored-age-key sops --decrypt ${fixture}/secret.yaml > /dev/null")
 
-    with subtest("Failed, unchanged, stale and empty exports upload an explicitly incomplete snapshot"):
-        for count, mode in enumerate(["fail", "noop", "stale", "empty"], start=3):
-            machine.succeed("touch /run/export-" + mode)
-            machine.fail("systemctl start --wait restic-backups-offsite.service")
-            machine.succeed(restic + "snapshots --json | ${pkgs.jq}/bin/jq -e 'length == " + str(count) + "'")
-            machine.succeed(restic + "dump latest /var/lib/backup-exports/offsite.json | ${pkgs.jq}/bin/jq -e '.status == \"incomplete\" and .exports[\"test-service\"].status == \"failed\"'")
-            machine.succeed(restic + "dump latest /var/lib/backup-exports/offsite.json | ${pkgs.jq}/bin/jq -e '.exports[\"zz-independent\"].status == \"complete\"'")
-            machine.succeed(restic + "dump latest /var/lib/test-service/independent/state.txt")
-            machine.succeed("rm /run/export-" + mode)
+    with subtest("Failed export uploads an explicitly incomplete snapshot without pruning"):
+        machine.succeed("touch /run/export-fail")
+        machine.fail("systemctl start --wait restic-backups-offsite.service")
+        machine.succeed(restic + "snapshots --json | ${pkgs.jq}/bin/jq -e 'length == 3'")
+        machine.succeed(restic + "dump latest /var/lib/backup-exports/offsite.json | ${pkgs.jq}/bin/jq -e '.status == \"incomplete\" and .exports[\"test-service\"].status == \"failed\"'")
+        machine.succeed(restic + "dump latest /var/lib/backup-exports/offsite.json | ${pkgs.jq}/bin/jq -e '.exports[\"zz-independent\"].status == \"complete\"'")
+        machine.succeed(restic + "dump latest /var/lib/test-service/independent/state.txt")
+        machine.succeed("rm /run/export-fail")
         machine.succeed("systemctl start --wait restic-backups-offsite.service")
         machine.succeed(restic + "snapshots --json | ${pkgs.jq}/bin/jq -e 'length == 3'")
         machine.succeed(restic + "dump latest /var/lib/backup-exports/offsite.json | ${pkgs.jq}/bin/jq -e '.status == \"complete\"'")

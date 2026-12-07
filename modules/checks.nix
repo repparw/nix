@@ -87,6 +87,11 @@
             (import ./aspects/services/hermes-package/_package.nix { inherit pkgs; }).check;
           grafana-alert-triage =
             (import ./aspects/services/hermes-alert/_package.nix { inherit pkgs; }).check;
+          bna-bills = (import ./aspects/services/bna-bills/_package.nix { inherit pkgs; }).check;
+          lan-presence = pkgs.runCommand "check-lan-presence" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+            python3 -B -m unittest discover -s ${./_services/lan-presence} -v
+            touch "$out"
+          '';
           coredump-collector =
             pkgs.runCommand "check-coredump-collector" { nativeBuildInputs = [ pkgs.python3 ]; }
               ''
@@ -97,8 +102,6 @@
               '';
 
           antigravity-cli-runtime = import ./_tests/antigravity-cli-runtime.nix { inherit pkgs; };
-
-          t3code-provider-state = import ./_tests/t3code-provider-state.nix { inherit pkgs; };
 
           t3code-providers =
             let
@@ -152,8 +155,6 @@
                 touch $out
               '';
 
-          monitoring-vm = import ./_tests/monitoring-vm.nix { inherit inputs pkgs; };
-
           monitoring-fleet = import ./_tests/monitoring-fleet.nix { inherit inputs lib pkgs; };
 
           host-persistence = import ./_tests/host-persistence.nix { inherit inputs lib pkgs; };
@@ -175,23 +176,25 @@
             );
 
           # Every host must see the same topology, including machines that
-          # publish no services and SSH addresses distinct from service IPs.
+          # publish no services and LAN addresses only where configured.
           service-host-inventory =
             let
               hosts = lib.concatMapAttrs (_system: machines: machines) den.hosts;
               hostNames = lib.attrNames inputs.self.nixosConfigurations;
               expectedAddresses = lib.mapAttrs (_: host: host.serviceAddress) hosts;
-              expectedSshAddresses = lib.mapAttrs (_: host: host.sshAddress or host.serviceAddress) hosts;
+              expectedLanAddresses = lib.mapAttrs (_: host: host.lanAddress) (
+                lib.filterAttrs (_: host: host ? lanAddress) hosts
+              );
               inventories = map (name: inputs.self.nixosConfigurations.${name}.config.modules.services) hostNames;
             in
             assert lib.attrNames hosts == hostNames;
             assert lib.all (
               inventory:
-              inventory.hostAddresses == expectedAddresses && inventory.hostSshAddresses == expectedSshAddresses
+              inventory.hostAddresses == expectedAddresses && inventory.hostLanAddresses == expectedLanAddresses
             ) inventories;
             pkgs.writeText "service-host-inventory.json" (
               builtins.toJSON {
-                inherit expectedAddresses expectedSshAddresses;
+                inherit expectedAddresses expectedLanAddresses;
               }
             );
 
@@ -225,6 +228,9 @@
               probe = pkgs.writeText "fleet-health-probe-test.sh" (
                 builtins.unsafeDiscardStringContext inputs.self.nixosConfigurations.pi.config.modules.fleet-health.probe.text
               );
+              launcher = pkgs.writeText "fleet-deploy-launcher-test.sh" (
+                builtins.unsafeDiscardStringContext inputs.self.nixosConfigurations.pi.config.systemd.services.fleet-deploy.script
+              );
             in
             assert retainedJobsHaveHooks;
             assert collectorsAreInstalled;
@@ -240,6 +246,7 @@
                   util-linux
                 ];
                 FLEET_HEALTH_PROBE = probe;
+                FLEET_DEPLOY_LAUNCHER = launcher;
                 FLEET_UNIT_SOURCE = ./aspects/fleet-unit-state;
                 TEST_BASH = "${pkgs.bash}/bin/bash";
               }
@@ -319,16 +326,30 @@
           home-state-backup =
             let
               prepareHomeState = import ./_scripts/prepare-home-state.nix { inherit pkgs lib; };
+              fakeRestic = pkgs.writeShellScriptBin "restic" ''
+                for arg in "$@"; do
+                  if [ "$arg" = backup ]; then
+                    touch "$RESTIC_FAKE_STARTED"
+                    while [ ! -e "$RESTIC_FAKE_RELEASE" ]; do
+                      ${pkgs.coreutils}/bin/sleep 0.1
+                    done
+                    break
+                  fi
+                done
+              '';
+              lockedRestic = import ./_scripts/stage-locked-restic.nix { inherit pkgs lib; } {
+                lockFile = "/tmp/home-state-fixture-root/.stage.lock";
+                restic = fakeRestic;
+              };
               staging = prepareHomeState {
                 home = "/tmp/home-state-fixture-home";
                 stateRoot = "/tmp/home-state-fixture-root";
+                persistentStateDir = "/tmp/home-state-fixture-persistent";
                 paths = [
                   ".config/vesktop/settings.json"
-                  ".config/opencode/plugins/"
-                  ".local/share/fish/fish_history"
+                  ".config/net.imput.helium/Default/Bookmarks"
                   ".local/share/opencode/"
                   "Projects/nix/infra/terraform.tfstate"
-                  "Projects/nix/infra/router/inventory.auto.tfvars"
                 ];
                 excludes = [
                   "/.local/share/opencode/log/"
@@ -336,121 +357,115 @@
                 ];
                 criticalPaths = [ "Projects/nix/infra/terraform.tfstate" ];
               };
-              # Cut the string context: these evaluated values are plain
-              # paths and the check derivation must not depend on the host
-              # closure (same trick as evalHost above).
+              # Inspect the evaluated production selection without depending
+              # on the entire Alpha host closure.
               alpha = inputs.self.nixosConfigurations.alpha.config;
               alphaHomeState = map builtins.unsafeDiscardStringContext alpha.modules.backup.homeState;
               rsyncJobs = builtins.attrNames alpha.services.rsync.jobs;
               resticPaths = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.offsite.paths;
+              offsiteArgs = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.offsite.extraBackupArgs;
+              claroArgs = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.claro.extraBackupArgs;
             in
             pkgs.runCommand "check-home-state-backup"
               {
                 nativeBuildInputs = [
                   pkgs.coreutils
                   pkgs.jq
-                  pkgs.rsync
+                  pkgs.util-linux
                   pkgs.python3
                   pkgs.sqlite
                 ];
               }
               ''
-                home=/tmp/home-state-fixture-home
-                state_root=/tmp/home-state-fixture-root
-                state_dir=$home/Projects/nix/infra
-                state=$state_dir/terraform.tfstate
-                router_dir=$state_dir/router
+                                home=/tmp/home-state-fixture-home
+                                state_root=/tmp/home-state-fixture-root
+                                rm -rf /tmp/home-state-fixture-*
+                                mkdir -p "$home/.config/vesktop" \
+                                  "$home/.config/net.imput.helium/Default" \
+                                  "$home/.local/share/opencode/log" \
+                                  "$home/Projects/nix/infra" "$state_root"
+                                printf '{}' > "$home/.config/vesktop/settings.json"
+                                printf '{"roots":{}}\n' > "$home/.config/net.imput.helium/Default/Bookmarks"
+                                printf '{"version":4,"serial":1,"resources":[]}\n' > "$home/Projects/nix/infra/terraform.tfstate"
+                                printf 'log' > "$home/.local/share/opencode/log/current.log"
+                                printf 'secret' > "$home/.local/share/opencode/auth.json"
+                                sqlite3 "$home/.local/share/opencode/opencode.db" \
+                                  "CREATE TABLE session(value TEXT); INSERT INTO session VALUES('saved');"
+                                sqlite3 "$home/.config/net.imput.helium/Default/DIPS" 'CREATE TABLE test(x)'
 
-                rm -rf /tmp/home-state-fixture-*
-                mkdir -p $home/.config/vesktop $home/.local/share/fish \
-                  $home/.config/sops/age $state_dir/.terraform $router_dir $state_root
-                printf '{}' > $home/.config/vesktop/settings.json
-                printf 'history\n' > $home/.local/share/fish/fish_history
-                printf 'x' > $home/.config/sops/age/keys.txt
-                printf 'x' > $state_dir/.terraform/provider-cache
-                printf 'x' > $state_dir/terraform.tfvars
-                printf 'x' > $state_dir/terraform.tfplan
-                printf 'port_forwards = {}\n' > $router_dir/inventory.auto.tfvars
-                chmod 600 $router_dir/inventory.auto.tfvars
-                printf 'x' > $router_dir/imports.tf
+                                home_state='${builtins.toJSON alphaHomeState}'
+                                printf '%s' "$home_state" | jq -e '
+                                  index(".config/net.imput.helium/") == null and
+                                  index(".config/net.imput.helium/Default/Bookmarks") != null and
+                                  index(".config/net.imput.helium/Default/Preferences") != null and
+                                  index(".config/net.imput.helium/Default/Sessions/") != null and
+                                  index(".config/net.imput.helium/Local State") != null and
+                                  index("Projects/nix/infra/terraform.tfstate") != null
+                                ' >/dev/null
+                                jobs='${builtins.toJSON rsyncJobs}'
+                                printf '%s' "$jobs" | jq -e '(index("bupstate") == null) and (index("buptohdd") == null)' >/dev/null
+                                paths='${builtins.toJSON resticPaths}'
+                                printf '%s' "$paths" | jq -e 'index("/run/home-state-backup/offsite")' >/dev/null
+                                for args in '${builtins.toJSON offsiteArgs}' '${builtins.toJSON claroArgs}'; do
+                                  printf '%s' "$args" | jq -e \
+                                    'index("--files-from-raw=/run/home-state-backup/offsite/.home-files") != null and index("--exclude-file=/run/home-state-backup/offsite/.home-excludes") != null' >/dev/null
+                                done
 
-                home_state='${builtins.toJSON alphaHomeState}'
-                printf '%s' "$home_state" | jq -e 'index("Projects/nix/infra/terraform.tfstate")' >/dev/null
-                printf '%s' "$home_state" | jq -e 'index("Projects/nix/infra/router/inventory.auto.tfvars")' >/dev/null
-                for kept in .config/moonshine/ .config/net.imput.helium/ .config/opencode/plugins/ .local/share/opencode/ .local/share/shadPS4/keys.json Games/bbport/source/data/user/; do
-                  printf '%s' "$home_state" | jq -e --arg kept "$kept" 'index($kept)' >/dev/null
-                done
-                jobs='${builtins.toJSON rsyncJobs}'
-                printf '%s' "$jobs" | jq -e '(index("bupstate") == null) and (index("buptohdd") == null)' >/dev/null
-                restic_paths='${builtins.toJSON resticPaths}'
-                printf '%s' "$restic_paths" | jq -e 'index("/var/lib/home-state-backup/offsite")' >/dev/null
+                                ${staging}
+                                staged="$state_root/offsite"
+                                test -f "$staged/.export-complete"
+                                jq -e '.status == "complete"' "$staged/.export-status.json" >/dev/null
+                                test ! -e "$staged/.config/vesktop/settings.json"
+                                test ! -e "$staged/Projects/nix/infra/terraform.tfstate"
+                                test ! -e "$staged/.config/net.imput.helium/Default/Bookmarks"
+                                test ! -e "$staged/.config/net.imput.helium/Default/DIPS"
+                                test ! -e "$staged/.local/share/opencode/log"
+                                test "$(sqlite3 "$staged/.local/share/opencode/opencode.db" \
+                                  'SELECT value FROM session')" = saved
 
-                ${staging}
-                staged=$state_root/offsite
-                test ! -e $staged/Projects/nix/infra/terraform.tfstate
-                test -f $staged/.config/vesktop/settings.json
-                test ! -e $state_root/.critical-seen/Projects__nix__infra__terraform.tfstate
+                                python3 - "$home" "$staged/.home-files" "$staged/.home-excludes" <<'PY'
+                import os
+                from pathlib import Path
+                import sys
+                home = Path(sys.argv[1])
+                paths = set(Path(os.fsdecode(part)) for part in
+                            Path(sys.argv[2]).read_bytes().split(b"\0") if part)
+                expected = {
+                    home / ".config/vesktop/settings.json",
+                    home / ".config/net.imput.helium/Default/Bookmarks",
+                    home / "Projects/nix/infra/terraform.tfstate",
+                    home / ".local/share/opencode",
+                }
+                assert paths == expected, (paths, expected)
+                excludes = set(Path(sys.argv[3]).read_text().splitlines())
+                for required in (
+                    str(home / ".local/share/opencode/log"),
+                    str(home / ".local/share/opencode/tool-output"),
+                    str(home / ".local/share/opencode/opencode.db"),
+                    str(home / ".local/share/opencode/opencode.db-wal"),
+                ):
+                    assert required in excludes, (required, excludes)
+                PY
 
-                printf '{"version": 4, "serial": 1, "resources": [{"type": "oci_core_instance", "name": "epsilon"}]}' > $state
-                chmod 600 $state
-                ${staging}
-                test -f $staged/Projects/nix/infra/terraform.tfstate
-                test -f $staged/Projects/nix/infra/router/inventory.auto.tfvars
-                cmp $router_dir/inventory.auto.tfvars $staged/Projects/nix/infra/router/inventory.auto.tfvars
-                test "$(stat -c %a $staged/Projects/nix/infra/router/inventory.auto.tfvars)" = 600
-                test "$(stat -c %a $staged/Projects/nix/infra/terraform.tfstate)" = 600
-                test -f $staged/.config/vesktop/settings.json
-                test -f $staged/.local/share/fish/fish_history
-                test -f $staged/.export-complete
-                mkdir -p $home/.config/opencode/plugins
-                mkdir -p $home/.local/share/opencode/log $home/.local/share/opencode/tool-output
-                printf 'export default {}\n' > $home/.config/opencode/plugins/local.ts
-                printf '{"type":"api","key":"fixture"}' > $home/.local/share/opencode/auth.json
-                python3 -c 'import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); db.execute("CREATE TABLE session (value TEXT)"); db.execute("INSERT INTO session VALUES (?)", ("saved",)); db.commit(); db.close()' $home/.local/share/opencode/opencode.db
-                printf 'log' > $home/.local/share/opencode/log/opencode.log
-                printf 'tool' > $home/.local/share/opencode/tool-output/part
-                ${staging}
-                test -f $staged/.config/opencode/plugins/local.ts
-                cmp $home/.config/opencode/plugins/local.ts $staged/.config/opencode/plugins/local.ts
-                test -f $staged/.local/share/opencode/auth.json
-                test -f $staged/.local/share/opencode/opencode.db
-                test "$(sqlite3 $staged/.local/share/opencode/opencode.db 'SELECT value FROM session')" = saved
-                test ! -e $staged/.local/share/opencode/log
-                test ! -e $staged/.local/share/opencode/tool-output
-                test -f $state_root/.critical-seen/Projects__nix__infra__terraform.tfstate
-                test ! -e $staged/Projects/nix/infra/terraform.tfvars
-                test ! -e $staged/Projects/nix/infra/terraform.tfplan
-                test ! -e $staged/Projects/nix/infra/router/imports.tf
-                test ! -e $staged/Projects/nix/infra/.terraform
-                test ! -e $staged/.config/sops/age
+                                export RESTIC_FAKE_STARTED="$state_root/restic-started"
+                                export RESTIC_FAKE_RELEASE="$state_root/restic-release"
+                                ${lib.getExe lockedRestic} -o rclone.connections=2 backup fixture &
+                                restic_pid=$!
+                                for attempt in $(seq 1 100); do
+                                  test -f "$RESTIC_FAKE_STARTED" && break
+                                  sleep 0.1
+                                done
+                                test -f "$RESTIC_FAKE_STARTED"
+                                if flock -x -n "$state_root/.stage.lock" true; then
+                                  echo 'Restic did not retain the SQLite export lock' >&2
+                                  exit 1
+                                fi
+                                touch "$RESTIC_FAKE_RELEASE"
+                                wait "$restic_pid"
+                                flock -x -n "$state_root/.stage.lock" true
 
-                previous_stamp=$(cat $staged/.export-complete)
-                printf 'not json {{' > $state
-                if ${staging}; then
-                  echo 'corrupt state must fail the export' >&2
-                  exit 1
-                fi
-                test "$(cat $staged/.export-complete)" = "$previous_stamp"
-                jq -e . $staged/Projects/nix/infra/terraform.tfstate >/dev/null
-
-                rm $state
-                if ${staging}; then
-                  echo 'disappeared state must fail the export' >&2
-                  exit 1
-                fi
-                test -f $staged/Projects/nix/infra/terraform.tfstate
-                test "$(cat $staged/.export-complete)" = "$previous_stamp"
-
-                printf '{"version": 4, "serial": 2, "resources": []}' > $state
-                touch $state_dir/.terraform.tfstate.lock.info
-                if ${staging}; then
-                  echo 'locked state must fail the export' >&2
-                  exit 1
-                fi
-                rm $state_dir/.terraform.tfstate.lock.info
-
-                PYTHONDONTWRITEBYTECODE=1 python3 ${./_tests/home-state-sqlite.test.py} ${./scripts/home-state-sqlite.py}
-                touch $out
+                                PYTHONDONTWRITEBYTECODE=1 python3 ${./_tests/home-state-sqlite.test.py} ${./scripts/home-state-sqlite.py}
+                                touch $out
               '';
 
           tofu =
@@ -536,75 +551,11 @@
           agent-docs =
             pkgs.runCommand "check-agent-docs"
               {
-                nativeBuildInputs = [
-                  (pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
-                  pkgs.git
-                  config.pre-commit.settings.package
-                ];
+                nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ];
               }
               ''
                 export PYTHONDONTWRITEBYTECODE=1
                 python3 ${./scripts}/check-agent-docs.test.py ${inputs.self}
-
-                # Verify the generated hooks, not just their Nix declarations.
-                hook_config=${config.pre-commit.settings.configFile}
-                python3 - "$hook_config" <<'PY'
-                import json
-                import re
-                import sys
-                from pathlib import Path
-
-                lines = Path(sys.argv[1]).read_text().splitlines()
-                config = json.loads("\n".join(line for line in lines if not line.startswith("#")))
-                hooks = [hook for repo in config["repos"] for hook in repo["hooks"]]
-                by_id = {hook["id"]: hook for hook in hooks}
-
-                assert len(by_id) == len(hooks), "duplicate hook ID"
-                assert "format" in by_id and "shellcheck" in by_id and "agent-docs" in by_id, "missing hook"
-                assert re.search(by_id["format"]["files"], "README.md")
-                assert re.search(by_id["format"]["files"], "modules/checks.nix")
-                assert not re.search(by_id["format"]["files"], "decisions.tsv")
-                assert by_id["agent-docs"]["pass_filenames"] is False
-                assert re.search(by_id["agent-docs"]["files"], ".agents/skills/probe/SKILL.md")
-                assert not re.search(by_id["agent-docs"]["files"], "README.md")
-                PY
-
-                # Smoke-test generated hooks against disposable, staged fixture files.
-                mkdir -p hook-fixture/.agents/skills/probe
-                cd hook-fixture
-                git init -q
-                printf '%s\n' '---' 'name: probe' 'description: Example skill.' '---' > .agents/skills/probe/SKILL.md
-                printf '%s\n' '# Example' > README.md
-                git add .
-                export PREK_HOME="$TMPDIR/prek-home"
-                runner=${pkgs.lib.getExe config.pre-commit.settings.package}
-                "$runner" run agent-docs --config "$hook_config" --files .agents/skills/probe/SKILL.md
-
-                printf '%s\n' '[broken](nonexistent.md)' >> .agents/skills/probe/SKILL.md
-                git add .agents/skills/probe/SKILL.md
-                if "$runner" run agent-docs --config "$hook_config" --files .agents/skills/probe/SKILL.md; then
-                  echo 'agent-docs hook accepted a broken relative link' >&2
-                  exit 1
-                fi
-
-                printf '%s\n' '# Example' "" '* item' > README.md
-                git add README.md
-                if "$runner" run format --config "$hook_config" --files README.md; then
-                  echo 'format hook did not report a formatting change' >&2
-                  exit 1
-                fi
-                grep -q -- '- item' README.md
-                git add README.md
-                "$runner" run format --config "$hook_config" --files README.md
-
-                # ShellCheck still covers executable scripts without a .sh extension.
-                printf '%s\n' '#!/usr/bin/env bash' 'echo $UNQUOTED' > probe-shell
-                chmod +x probe-shell
-                git add probe-shell
-                if "$runner" run shellcheck --config "$hook_config" --files probe-shell; then
-                  echo 'shellcheck missed an extensionless shell script' >&2
-                  exit 1
-                fi
                 touch $out
               '';
 
@@ -656,15 +607,8 @@
                 python3 ${./scripts/fleet-reboot-required.test.py} ${./scripts/fleet-reboot-required.sh}
                 python3 ${./scripts/fleet-headless-reboot.test.py} ${./scripts/fleet-headless-reboot.sh}
                 python3 ${./scripts/pi-generation-retention.test.py} ${./scripts/pi-generation-retention.py}
-                python3 ${./scripts/package-update-event.test.py} ${./scripts/package-update-event.py}
-                python3 ${./scripts/lock-update.test.py} ${inputs.self}/.github/workflows/lock-update.yml ${inputs.self}/.github/workflows/ci.yml ${inputs.self}/.github/workflows/revision-validation.yml
                 touch $out
               '';
-
-          bttoggle = pkgs.runCommand "check-bttoggle" { nativeBuildInputs = [ pkgs.shellcheck ]; } ''
-            shellcheck --shell=bash ${./scripts/bttoggle.sh}
-            touch $out
-          '';
 
           service-definitions =
             let
@@ -684,7 +628,7 @@
                 builtins.tryEval (
                   (lib.evalModules {
                     modules = [
-                      ./service-definitions.nix
+                      ./_services/service-definitions.nix
                       { modules.services.definitions.invalid = definition; }
                     ];
                   }).config.modules.services.definitions.invalid
@@ -716,7 +660,7 @@
               duplicateHostnames = builtins.tryEval (
                 (lib.evalModules {
                   modules = [
-                    ./service-definitions.nix
+                    ./_services/service-definitions.nix
                     {
                       modules.services.definitions = {
                         first = {
@@ -796,32 +740,6 @@
                 ) accessControl.rules
               ) (lib.attrNames definitions);
 
-              glanceServices = import ./_services/lib.nix { inherit lib pkgs; };
-              glanceSites = glanceServices.monitorSites epsilon.modules.services epsilon;
-              protectedLanSite = builtins.head (
-                glanceServices.monitorSites (
-                  epsilon.modules.services
-                  // {
-                    definitions.paperless = epsilon.modules.services.definitions.paperless // {
-                      lanEdge = true;
-                    };
-                  }
-                ) epsilon
-              );
-              glanceCheckUrl =
-                name: (lib.findFirst (site: site.title == name) { } glanceSites)."check-url" or null;
-              glanceHosts = epsilon.containers.glance.config.networking.hosts;
-              glanceRoutingMatches =
-                glanceCheckUrl "homeassistant" == "https://home.${domain}"
-                && lib.hasPrefix "http://" (glanceCheckUrl "paperless")
-                && protectedLanSite."check-url" == glanceCheckUrl "paperless"
-                && glanceCheckUrl "jellyfin" == "https://jellyfin.${domain}/health"
-                && builtins.elem "home.${domain}" (glanceHosts."${epsilon.modules.services.bridgePrefix}.1" or [ ])
-                && builtins.elem "jellyfin.${domain}" (
-                  glanceHosts.${epsilon.modules.services.hostAddresses.pi} or [ ]
-                )
-                && builtins.elem "rss.${domain}" (glanceHosts."${epsilon.modules.services.bridgePrefix}.1" or [ ]);
-
               validationMatches =
                 builtins.all (result: !result.success) invalidDefinitions && !duplicateHostnames.success;
 
@@ -839,11 +757,6 @@
               edgeTunnel = epsilon.services.cloudflared.tunnels.epsilon-edge;
               tunnelRoutingMatches =
                 builtins.hasAttr domain edgeTunnel.ingress
-                && !(builtins.hasAttr "jellyfin.${domain}" edgeTunnel.ingress)
-                && builtins.hasAttr "qbit.${domain}" edgeTunnel.ingress
-                &&
-                  epsilon.services.traefik.dynamicConfigOptions.http.routers.qbittorrent.middlewares
-                  == [ "qbit-auth" ]
                 && lib.all (
                   host:
                   edgeTunnel.ingress.${host}.service == "https://127.0.0.1:8443"
@@ -855,9 +768,7 @@
                 && !epsilon.services.ddclient.enable;
 
               hardeningMatches =
-                builtins.hasAttr "grafana.${domain}" edgeTunnel.ingress
-                && builtins.hasAttr "metrics.${domain}" edgeTunnel.ingress
-                && epsilon.services.traefik.staticConfigOptions.api.dashboard == false
+                epsilon.services.traefik.staticConfigOptions.api.dashboard == false
                 && epsilon.services.traefik.staticConfigOptions.api.debug == false
                 && epsilon.containers.paperless.forwardPorts == [ ];
 
@@ -865,14 +776,12 @@
                 fleetRegistryMatches
                 && validationMatches
                 && ingressPolicyMatches
-                && glanceRoutingMatches
                 && tunnelRoutingMatches
                 && hardeningMatches;
               matcherReport = builtins.toJSON {
                 r = fleetRegistryMatches;
                 v = validationMatches;
                 i = ingressPolicyMatches;
-                g = glanceRoutingMatches;
                 t = tunnelRoutingMatches;
                 h = hardeningMatches;
               };

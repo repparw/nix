@@ -42,15 +42,13 @@
         name: host:
         host.serviceAddress or (throw "service host ${name} is missing serviceAddress topology metadata")
       ) hostMeta;
-      hostSshAddresses = lib.mapAttrs (
-        name: host:
-        host.sshAddress or host.serviceAddress
-          or (throw "service host ${name} is missing sshAddress and serviceAddress topology metadata")
-      ) hostMeta;
+      hostLanAddresses = lib.mapAttrs (_: host: host.lanAddress) (
+        lib.filterAttrs (_: host: host ? lanAddress) hostMeta
+      );
       svc = config.modules.services;
       domain = svc.domain;
       lanIp =
-        hostSshAddresses.${svc.lanEdgeHost} or (throw "lanEdgeHost ${svc.lanEdgeHost} missing ssh address");
+        hostLanAddresses.${svc.lanEdgeHost} or (throw "lanEdgeHost ${svc.lanEdgeHost} missing LAN address");
       vhosts = lib.filterAttrs (_: service: (service.hostname or null) != null) generatedDefinitions;
       fqdn = service: "${service.hostname}.${domain}";
       lanNames = lib.mapAttrsToList (_: fqdn) (
@@ -59,7 +57,7 @@
     in
     {
       imports = [
-        ../../service-definitions.nix
+        ../../_services/service-definitions.nix
         ../../_services/address-allocator.nix
       ];
 
@@ -71,7 +69,7 @@
         };
 
         modules.services = {
-          inherit definitions hostAddresses hostSshAddresses;
+          inherit definitions hostAddresses hostLanAddresses;
         };
 
         networking.hosts = lib.mkIf (config.networking.hostName != svc.publicEdgeHost) {
@@ -121,12 +119,6 @@
 
           services.resolved.settings.Resolve.DNSStubListenerExtra = "0.0.0.0";
 
-          nixpkgs.overlays = [
-            (final: prev: {
-              striptracks = final.callPackage ../../_packages/striptracks.nix { };
-            })
-          ];
-
           systemd.services = servicesLib.containerBackupAfters localBackupCfg;
 
           fileSystems = servicesLib.backupMounts localBackupCfg // {
@@ -162,7 +154,6 @@
             "d ${cfg.mediaPortalDir} 0755 root root - -"
             "d ${cfg.mediaPortalDir}/hdd 0755 root root - -"
             "d ${cfg.mediaPortalDir}/seagate 0755 root root - -"
-            "d ${cfg.mediaPortalDir}/torrents 2770 root media - -"
           ];
         };
       };

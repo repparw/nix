@@ -29,15 +29,10 @@
           runtimeInputs = with pkgs; [
             coreutils
             jq
-            openssh
             util-linux
             (servicesLib.mkDiscordNotify pkgs config.modules.services.discordChannelId)
           ];
-          text =
-            builtins.replaceStrings
-              [ "@FLEET_ALPHA_ADDRESS@" ]
-              [ (lib.escapeShellArg config.modules.fleet-update.targetAddresses.alpha) ]
-              (builtins.readFile ../../scripts/fleet-readiness-deliver.sh);
+          text = builtins.readFile ../../scripts/fleet-readiness-deliver.sh;
         };
       in
       {

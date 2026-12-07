@@ -44,7 +44,7 @@ in
               else if service.container && service.host != cfg.hostName then
                 "container_http ${
                   lib.escapeShellArg cfg.hostAddresses.${service.host}
-                } ${lib.escapeShellArg name} ${toString service.port}"
+                } ${lib.escapeShellArg name} ${toString service.port} ${lib.escapeShellArg fqdn}"
               else
                 "            remote ${service.host} ${name} ${servicesLib.serviceUrl cfg config name}/ \"\""
             )
@@ -113,7 +113,7 @@ in
               check_units ${lib.escapeShellArg config.networking.hostName} ""
               if [ "$local_only" != 1 ]; then
                 ${lib.concatMapStringsSep "\n" (
-                  host: "check_units ${lib.escapeShellArg host} ${lib.escapeShellArg cfg.hostSshAddresses.${host}}"
+                  host: "check_units ${lib.escapeShellArg host} ${lib.escapeShellArg cfg.hostAddresses.${host}}"
                 ) remoteHosts}
               fi
             fi
@@ -135,16 +135,16 @@ in
               http "$name" "$@"
             }
             container_http() {
-              local address="$1" name="$2" port="$3" code
+              local address="$1" name="$2" port="$3" fqdn="$4" code
               [ "$local_only" = 1 ] && return 0
               if ! code=$(timeout 20 ssh \
                 -i /home/repparw/.ssh/id_ed25519 \
                 -o BatchMode=yes -o IdentitiesOnly=yes \
                 -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
-                "root@$address" bash -s -- "$name" "$port" <<'PROBE'
+                "root@$address" bash -s -- "$name" "$port" "$fqdn" <<'PROBE'
             set -eu
             address=$(nixos-container show-ip "$1")
-            curl -s --max-time 6 -o /dev/null -w '%{http_code}' "http://$address:$2/"
+            curl -s --max-time 6 -o /dev/null -w '%{http_code}' -H "Host: $3" "http://$address:$2/"
             PROBE
               ); then
                 fail "$name" "private backend probe failed"
@@ -222,7 +222,7 @@ in
           modules.coredump-watch.script = coredumpsScript;
 
           programs.ssh.knownHosts.hermes-crash-intake = lib.mkIf cfg.enable {
-            hostNames = [ config.modules.services.hostSshAddresses.epsilon ];
+            hostNames = [ config.modules.services.hostAddresses.epsilon ];
             publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINE+UZW7+eImXJ4pM8P0onKRk9hNnEcJeBCpSv+GhPRy";
           };
 
@@ -236,7 +236,7 @@ in
             environment = {
               HOSTNAME = config.networking.hostName;
               MUTE_JSON = builtins.toJSON cfg.mute;
-              HERMES_TARGET = "root@${config.modules.services.hostSshAddresses.epsilon}";
+              HERMES_TARGET = "root@${config.modules.services.hostAddresses.epsilon}";
               HERMES_SSH_IDENTITY = "/home/repparw/.ssh/id_ed25519";
             };
             serviceConfig = {
