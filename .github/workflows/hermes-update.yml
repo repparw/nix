@@ -12,7 +12,6 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  actions: write
 
 concurrency:
   group: hermes-update
@@ -21,7 +20,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -45,79 +44,9 @@ jobs:
         run: |
           set -euo pipefail
           branch=automation/hermes-stable
-          poll_seconds=${HERMES_UPDATE_POLL_SECONDS:-15}
-          poll_attempts=${HERMES_UPDATE_POLL_ATTEMPTS:-420}
           app_token="${GH_AUTOMATION_APP_TOKEN:-}"
           test -n "$app_token" || { echo 'Missing GitHub App token; refusing to publish automated PRs.' >&2; exit 1; }
           GH_TOKEN="$app_token" gh auth setup-git
-
-          # Reuse only a dispatch with the native-Hermes validation manifest.
-          # A passing ordinary CI run on the same SHA does not qualify.
-          latest_run() {
-            local workflow="$1" ref="$2" sha="$3"
-            if [ "$workflow" = ci.yml ]; then
-              gh api --method GET "repos/$GH_REPO/actions/workflows/$workflow/runs" \
-                -f branch="$ref" -f head_sha="$sha" -f event=workflow_dispatch \
-                -f per_page=100 | jq -r --arg manifest "validate sha=$sha watchers=none hermes=true" \
-                  '[.workflow_runs[] | select(.display_title == $manifest)]
-                   | sort_by(.run_number, .run_attempt) | last // empty
-                   | [.id, .status, (.conclusion // "")] | @tsv'
-            else
-              gh api --method GET "repos/$GH_REPO/actions/workflows/$workflow/runs" \
-                -f branch="$ref" -f head_sha="$sha" -f event=workflow_dispatch \
-                --jq '.workflow_runs | sort_by(.run_number, .run_attempt) | last // empty | [.id, .status, (.conclusion // "")] | @tsv'
-            fi
-          }
-
-          # Reuse successful or still-running validation; re-dispatch a failed
-          # attempt and ignore its run ID until GitHub publishes the new one.
-          wait_for_run() {
-            local workflow="$1" ref="$2" sha="$3" ignore_id="$4"
-            local row run_id status conclusion attempt=0
-            while [ "$attempt" -lt "$poll_attempts" ]; do
-              row=$(latest_run "$workflow" "$ref" "$sha")
-              if [ -n "$row" ]; then
-                IFS=$'\t' read -r run_id status conclusion <<< "$row"
-                if [ "$run_id" != "$ignore_id" ]; then
-                  if [ "$status" = completed ]; then
-                    if [ "$conclusion" = success ]; then
-                      printf '%s\n' "$run_id"
-                      return 0
-                    fi
-                    echo "Dispatched $workflow run $run_id for $ref@$sha concluded $conclusion" >&2
-                    return 1
-                  fi
-                fi
-              fi
-              attempt=$((attempt + 1))
-              sleep "$poll_seconds"
-            done
-            echo "timed out waiting for $workflow on $ref@$sha" >&2
-            return 1
-          }
-
-          # Start both workflows before waiting so a 90-minute native build
-          # does not serialize with the title check. Return the failed run
-          # ID to ignore after a fresh dispatch, or nothing when reusing.
-          prepare_run() {
-            local workflow="$1" ref="$2" sha="$3" row prior_id="" status="" conclusion=""
-            row=$(latest_run "$workflow" "$ref" "$sha")
-            if [ -n "$row" ]; then
-              IFS=$'\t' read -r prior_id status conclusion <<< "$row"
-              if [ "$status" != completed ] || [ "$conclusion" = success ]; then
-                return 0
-              fi
-            fi
-            case "$workflow" in
-              ci.yml)
-                gh workflow run ci.yml --ref "$ref" -f expected_sha="$sha" -f hermes_update=true >&2 ;;
-              pr-title.yml)
-                gh workflow run pr-title.yml --ref "$ref" \
-                  -f pull_request_number="$pr" -f expected_sha="$sha" >&2 ;;
-              *) echo "Unexpected validation workflow $workflow" >&2; return 1 ;;
-            esac
-            printf '%s\n' "$prior_id"
-          }
 
           # A human-authored edit is not an updater-owned tip. Orphans from
           # interrupted publication are recovered only if their content
@@ -250,8 +179,8 @@ jobs:
           fi
 
           # A same-tag candidate refreshes onto the current main; an identical
-          # tree needs no push or PR edit, but validation is reconciled. The branch's
-          # objects are not present until fetched.
+          # tree needs no push or PR edit. The branch's objects are not present
+          # until fetched.
           pr_tree=""
           if [ -n "$pr" ]; then
             git fetch --no-tags --quiet origin "refs/heads/$branch"
@@ -295,7 +224,7 @@ jobs:
           if [ -n "$pr_tree" ] && [ "$(git rev-parse "$revision^{tree}")" = "$pr_tree" ]; then
             revision=$pr_tip
             unchanged=1
-            echo "PR #$pr already proposes $latest; reconciling exact-SHA validation."
+            echo "PR #$pr already proposes $latest."
           elif [ -n "$orphan" ]; then
             if [ "$(git rev-parse "$revision^{tree}")" != "$(git rev-parse "$existing^{tree}")" ]; then
               echo "Orphaned $branch differs from the desired release; requires human review." >&2
@@ -316,7 +245,7 @@ jobs:
           Automated stable-release bump for the hermes-agent flake input: $current → $latest.
 
           - Resolution: the pinned tag in the canonical flake-file spec (modules/hosts/epsilon.nix) moves, write-flake regenerates flake.nix, and nix flake update hermes-agent re-pins the input and its own sub-inputs; no other lock input moves.
-          - Node runtime: the fleet's patched Node override (modules/_packages/hermes-agent.nix) keeps applying, and the dispatched exact-SHA CI below validates the rebuilt package.
+          - Node runtime: the fleet's patched Node override (modules/_packages/hermes-agent.nix) keeps applying, and the PR's CI validates the rebuilt package.
           - Merging stays manual on purpose: this changes the fleet's agent runtime. The GitHub App publishes the PR so required checks run without a manual workflow-approval gate.
           
           <!-- hermes-update-sha=$revision -->
@@ -337,8 +266,4 @@ jobs:
             echo "Candidate branch or PR moved before validation; requires human review." >&2
             exit 1
           fi
-          ci_ignore=$(prepare_run ci.yml "$branch" "$revision")
-          title_ignore=$(prepare_run pr-title.yml "$branch" "$revision")
-          ci_run=$(wait_for_run ci.yml "$branch" "$revision" "$ci_ignore")
-          title_run=$(wait_for_run pr-title.yml "$branch" "$revision" "$title_ignore")
-          echo "Hermes stable PR #$pr validated at $revision (ci $ci_run, title $title_run); merge manually after the required PR checks."
+          echo "Hermes stable PR #$pr ready at $revision; merge manually after the required PR checks."

@@ -29,7 +29,7 @@ The OpenCode v2 package watcher was retired after #505 and #229. Active watcher
 readiness notices go to the run summary and Discord. Package readiness does
 not replace fleet runtime verification.
 
-Simple PR-wait watchers declare `repo` and `pr` directly in `modules/aspects/upstream/watchers.json` without editing Python. Ungated pure PR waits may set `"coupling": "bundle"` so `upstream-plan.py` bundles their single-file `git rm` directly into the `lock-update.yml` atomic PR once `PINNED-READY` without probing or blocking `flake.lock` while waiting. Watchers with custom `upstream-validate.py` build gates remain on isolated `post-lock` cleanup PRs (or `"coupling": "apply"` when a patch must drop atomically).
+Simple PR-wait watchers declare `repo` and `pr` directly in `modules/aspects/upstream/watchers.json` without editing Python. Removable workarounds use `post-lock` cleanup PRs validated by `upstream-validate.py`.
 
 Independent `post-lock` contracts publish one-file deletion PRs from the
 checked-out main revision. The filename matches the watcher ID, so no stored
@@ -50,9 +50,9 @@ single `git rm modules/aspects/upstream/<watcher>.nix` and verifies the
 exact candidate diff before publication.
 
 The publisher uses `automation/upstream-<watcher>` branches. It reconstructs
-the exact expected candidate tree before reusing an existing branch and
-dispatches only missing checks. This also recovers interruptions between
-branch publication, PR creation, and dispatch.
+the exact expected candidate tree before reusing an existing branch, and
+recovers interruptions between branch publication and PR creation. App-authored
+PRs trigger `ci.yml` and `pr-title.yml` directly via `pull_request` events.
 
 Candidates are merge-automated: GitHub merges exactly when the required
 checks pass and the branch is current with main (strict up-to-date). When
@@ -102,28 +102,6 @@ Sonarr/Jellyfin events because the Sonarr completion action is retired.
 Run `python3 .github/scripts/upstream-readiness.test.py` for detector fixtures
 and `python3 .github/scripts/upstream-publish.test.py` for independent
 publication, interruption recovery, drift rejection, and notification deduplication.
-
-## Lock candidate planner (apply-coupled cleanups)
-
-`upstream-plan.py plan --old BASE --candidate CANDIDATE` runs **before** the lock
-updater publishes to main. Watcher contracts live in `modules/aspects/upstream/watchers.json` alongside the workaround modules.
-Workarounds tracked with `coupling: apply` break the
-moment the candidate pin carries their fix — or any
-context-shifting bump of their package — so their file removal rides the lock
-candidate instead of racing the post-lock sweep. Readiness runs against the
-candidate tree; `PINNED-READY` diverts publication into a combined atomic
-candidate. A watcher that is not ready but whose package the pin moved gets a
-stubbed-phase compatibility build of the actual fleet package; failure blocks
-the lock, and so does an unavailable readiness API. Only active apply-coupled
-watchers can divert the lock update; their file deletions are
-validated on the exact candidate commit. Atomic publication preserves the
-exact-SHA CI, provenance, fail-closed recovery, strict up-to-date and
-GitHub approval gates described by the lock-update workflow.
-
-If the atomic predicate is negative, the original lock-only CI and compare-and-
-swap fast-forward remain unchanged. If ancestry is unavailable, or a candidate
-contains the fix before the authoritative channel, publication fails closed.
-Independent cleanup candidates retain their own validation gates.
 
 ## T3 Code stable version floor
 

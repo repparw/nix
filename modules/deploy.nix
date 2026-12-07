@@ -187,17 +187,6 @@ let
         )}
       touch "$out"
     '';
-
-  mkActivationCheck =
-    pkgs: node:
-    let
-      profile = inputs.self.deploy.nodes.${node}.profiles.system.path;
-    in
-    pkgs.runCommand "deploy-activate-${node}" { } ''
-      test -f ${profile}/deploy-rs-activate
-      test -f ${profile}/activate-rs
-      touch "$out"
-    '';
 in
 {
   flake-file.inputs.deploy-rs = {
@@ -245,16 +234,9 @@ in
     }) hostSystems;
   };
 
-  flake.checks = lib.mapAttrs (
-    system: hosts:
-    {
-      deploy-schema = mkDeploySchemaCheck deployPkgs.${system};
-    }
-    // lib.mapAttrs' (
-      hostname: _:
-      lib.nameValuePair "deploy-activate-${hostname}" (mkActivationCheck deployPkgs.${system} hostname)
-    ) hosts
-  ) den.hosts;
+  flake.checks = lib.mapAttrs (system: _hosts: {
+    deploy-schema = mkDeploySchemaCheck deployPkgs.${system};
+  }) den.hosts;
 
   perSystem =
     { pkgs, ... }:

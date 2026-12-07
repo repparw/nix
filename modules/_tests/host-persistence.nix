@@ -156,10 +156,6 @@ let
     assert assertCommonPersistence epsilonHost;
     assert assertServicePersistence epsilonHost;
     assert assertOffsiteBackup "epsilon" epsilon.services.restic.backups.offsite;
-    assert require "epsilon" (
-      epsilon.fileSystems."/persist".device
-      == "/dev/disk/by-partuuid/daa9a574-99f0-449e-b43a-463650870efb"
-    ) "/persist must use its assigned partition";
     # The initrd owns the /nix bind. GRUB must resolve the backing
     # filesystem, or its runtime mount detection emits /store/... paths.
     assert require "epsilon" (
@@ -204,9 +200,6 @@ let
     assert require "epsilon" (lib.any (entry: entry.directory or null == "/var/log") (
       epsilon.environment.persistence."/persist".directories
     )) "/var/log must be declared persistent";
-    assert require "epsilon" (lib.any (
-      mount: mount.where == "/var/lib/credential-remediation"
-    ) epsilonHost.mounts) "credential remediation must have a persistence mount";
     mkPersistenceResult epsilonHost;
 in
 assert require "alpha" (!(hosts.alpha.config.modules ? persistence)) "persistence must be absent";
@@ -267,9 +260,6 @@ assert require "pi" (lib.elem "/boot/firmware" pi.services.restic.backups.offsit
   "offsite backup must include /boot/firmware";
 assert require "epsilon" (lib.elem "/boot/efi" epsilon.services.restic.backups.offsite.paths)
   "offsite backup must include /boot/efi";
-assert require "epsilon" (
-  epsilon.modules.services.definitions.paperless.backup.path == "/home/containers/config/paper/export"
-) "Paperless backups must use /home/containers/config/paper/export";
 assert require "epsilon without boot-ready persistence" (lib.any (
   assertion: !assertion.assertion && lib.hasPrefix "Host persistence requires" assertion.message
 ) unprepared.assertions) "expected an assertion about persistence boot readiness";

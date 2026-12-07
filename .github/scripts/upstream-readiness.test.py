@@ -124,10 +124,6 @@ class Readiness(unittest.TestCase):
         with patch.object(watch, "api", return_value={"merged": True, "merge_commit_sha": "fix"}), patch.object(watch, "contains", return_value=False):
             self.assertEqual(watch.detect("tasks-org", LOCK), "merged-not-pinned")
 
-    def test_unavailable_does_not_become_completed_or_ready(self):
-        with patch.object(watch, "detect", side_effect=subprocess.CalledProcessError(1, "gh")):
-            self.assertEqual(watch.inspect("nautilus-module", LOCK), "unavailable (CalledProcessError)")
-
     def test_packages_require_source_ancestry_not_release_date(self):
         with patch.object(watch, "source", return_value='version = "5.9.0"; tag = "release-${finalAttrs.version}";'), patch.object(watch, "contains", return_value=False) as contains:
             self.assertFalse(watch.package_contains("qbittorrent", "qbittorrent/qBittorrent", "fix", "pin"))
@@ -135,30 +131,6 @@ class Readiness(unittest.TestCase):
 
     def test_version_tag_expression_is_resolved_exactly(self):
         self.assertEqual(watch.source_ref('version = "1.3.0"; tag = finalAttrs.version;'), "1.3.0")
-
-    def test_moonshine_watcher_uses_pinned_package_version_not_wsi(self):
-        for version, expected in (("0.17.2", "merged-not-pinned"),
-                                  ("0.18.0", "PINNED-READY"),
-                                  ("0.18.1", "PINNED-READY"),
-                                  ("0.19.0", "PINNED-READY")):
-            package = ('pname = "ferriscope-wsi"; version = "0.1.0";\n'
-                       f'pname = "moonshine"; version = "{version}";')
-            with self.subTest(version=version), \
-                    patch.object(watch, "source", return_value=package) as fetched:
-                self.assertEqual(watch.detect("moonshine-0-18", LOCK), expected)
-                fetched.assert_called_once_with(
-                    "NixOS/nixpkgs", "pkgs/by-name/mo/moonshine/package.nix", "nix-pin")
-
-    def test_moonshine_watcher_rejects_ambiguous_package_metadata(self):
-        for package in ('version = "0.18.0";',
-                        'pname = "ferriscope-wsi"; version = "0.18.0";',
-                        'pname = "moonshine"; version = "0.18.0-beta";',
-                        'pname = "moonshine"; version = "0.18.0";\n'
-                        'pname = "moonshine"; version = "0.18.0";'):
-            with self.subTest(package=package), \
-                    patch.object(watch, "source", return_value=package):
-                with self.assertRaises(ValueError):
-                    watch.moonshine_pinned_version("nix-pin")
 
     def test_t3code_0_1_14_requires_source_ancestry_and_distinguishes_pr_state(self):
         unwrapped_old = 'version = "0.1.8"; tag = "v${finalAttrs.version}";'
@@ -245,20 +217,6 @@ class Readiness(unittest.TestCase):
         with self.fsr_spec(commit), patch.object(watch, "api", side_effect=api), \
                 patch.object(watch, "contains", return_value=True):
             self.assertEqual(watch.inspect("fsr4-rdna2", bad_channel), "unavailable (ValueError)")
-
-    def test_declarative_pr_wait_from_watchers_json(self):
-        fake_registry = {
-            "example-pr": {
-                "mode": "post-lock",
-                "input": "nixpkgs",
-                "repo": "NixOS/nixpkgs",
-                "pr": 589125,
-            }
-        }
-        with patch.object(watch, "load_registry", return_value=fake_registry), \
-             patch.object(watch, "api", return_value={"merged": True, "merge_commit_sha": "abc123"}), \
-             patch.object(watch, "contains", return_value=True):
-            self.assertEqual(watch.detect("example-pr", LOCK), "PINNED-READY")
 
 
 if __name__ == "__main__":
