@@ -38,10 +38,31 @@ def contains(repository, merge, revision):
     return comparison.get("status") in ("ahead", "identical") and comparison["merge_base_commit"]["sha"] == merge
 
 
+CHANNEL_URL_RE = re.compile(
+    r"https://channels\.nixos\.org/([a-zA-Z0-9._-]+)/nixexprs\.tar\.[^/?#]+(?:$|[?#])"
+)
+
+
 def pin(lock, input_name):
-    node = lock["nodes"]["root"]["inputs"][input_name]
+    node = lock["nodes"][lock.get("root", "root")]["inputs"][input_name]
     # Root inputs are direct references. Reject unsupported lock shapes.
     return lock["nodes"][node]["locked"]["rev"]
+
+
+def channel_branch(node):
+    original = node["original"]
+    if "ref" in original:
+        branch = original["ref"]
+    elif original.get("type") == "tarball":
+        match = CHANNEL_URL_RE.fullmatch(original.get("url", ""))
+        if not match:
+            raise ValueError("invalid Nixpkgs channel")
+        branch = match.group(1)
+    else:
+        raise ValueError("invalid Nixpkgs channel")
+    if not re.fullmatch(r"[a-zA-Z0-9._/-]+", branch):
+        raise ValueError("invalid Nixpkgs channel")
+    return branch
 
 
 def source_ref(text):
@@ -145,10 +166,8 @@ def fsr4_rdna2_status(lock):
     latest = ge_stable_release(api(f"repos/{GE_UPSTREAM}/releases/latest"))
     if not contains(GE_UPSTREAM, commit, latest):
         return "waiting-upstream"
-    node = lock["nodes"][lock["nodes"]["root"]["inputs"]["nixpkgs"]]
-    branch = node["original"]["ref"]
-    if not re.fullmatch(r"[a-zA-Z0-9._/-]+", branch):
-        raise ValueError("invalid Nixpkgs channel")
+    node = lock["nodes"][lock["nodes"][lock.get("root", "root")]["inputs"]["nixpkgs"]]
+    branch = channel_branch(node)
     channel = api(f"repos/NixOS/nixpkgs/commits/{branch}")["sha"]
     if not re.fullmatch(r"[a-f0-9]{40}", channel):
         raise ValueError("invalid Nixpkgs channel revision")
