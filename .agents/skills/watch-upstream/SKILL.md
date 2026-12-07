@@ -6,8 +6,8 @@ description: Track an upstream fix in this flake's inputs, prepare validated cle
 # Watch upstream
 
 GitHub Actions owns detection and cleanup publication. Watcher contracts live
-in `modules/aspects/upstream/watchers.json`; `upstream-watch.yml` runs detection,
-`lock-update.yml` owns lock publication and the atomic planner, and Pi owns
+in `modules/aspects/upstream/watchers.json`; `upstream-watch.yml` runs detection
+and cleanup publication, `lock-update.yml` owns lock publication, and Pi owns
 fleet deployment plus runtime readiness probes for host-owned watchers.
 Before adding, changing, or retiring a watcher, read
 [the migration contract](../../../.github/upstream/README.md) for publication
@@ -41,9 +41,8 @@ requirement to add a custom CI job or permanent test for each watcher. State
 what was verified and what remains untested in the PR description.
 
 Register the watcher's input and lifecycle mode in `modules/aspects/upstream/watchers.json`.
-For plain PR waits, declare `repo` and `pr` directly in `watchers.json` (no Python detector needed),
-and optionally set `"coupling": "bundle"` for ungated PR waits so `lock-update.yml` drops the file
-atomically once `PINNED-READY`. Add a Python detector in `.github/scripts/upstream-readiness.py` only
+For plain PR waits, declare `repo` and `pr` directly in `watchers.json` (no Python detector needed).
+Add a Python detector in `.github/scripts/upstream-readiness.py` only
 for non-PR or custom source/release checks. Keep the reason for the workaround in its source file.
 Update the migration contract only when publication policy, safety boundaries,
 or completion procedures change, not for routine watcher additions or
@@ -68,8 +67,8 @@ require review rather than overwriting it. Cleanup-candidate CI evaluates
 affected host configuration and gates on real package builds in
 `upstream-validate.py`, not configuration stubs. Reuse an existing cleanup
 PR without overwriting reviewer changes.
-Dispatch CI on the exact SHA; bot-token pushes do not start workflows. Judge
-completion on current `main`, never a mutable checkout. Follow the migration
+Publish cleanup PRs with the GitHub App token so required `pull_request`
+workflows run automatically. Judge completion on current `main`, never a mutable checkout. Follow the migration
 contract's merge policy, including exact-SHA validation, branch ownership,
 strict base freshness, and fail-closed approval checks.
 

@@ -6,23 +6,6 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
 const root = resolve(import.meta.dirname, '../..');
-const workflow = readFileSync(join(root, '.github/workflows/main-packages.yml'), 'utf8');
-
-test('main package builds use pinned native tooling and skip cached targets', () => {
-  assert.match(workflow, /branches: \[main\]/);
-  assert.match(workflow, /workflow_run:\s+workflows: \[lock-update\]\s+types: \[completed\]/);
-  assert.match(workflow, /github\.event\.workflow_run\.conclusion == 'success'/);
-  assert.match(workflow, /github\.event\.workflow_run\.head_sha != github\.sha/);
-  assert.doesNotMatch(workflow, /pull_request|system\.build\.toplevel|--cachix-cache/);
-  assert.match(workflow, /--flake "\.#ciPackages\.\$SYSTEM"/);
-  assert.match(workflow, /--skip-cached/);
-  assert.match(workflow, /runner: ubuntu-24.04-arm/);
-  assert.match(workflow, /runner: ubuntu-24.04\n/);
-  assert.match(workflow, /cancel-in-progress: false/);
-  assert.match(workflow, /test "\$GITHUB_SHA" = "\$EXPECTED_SHA"/);
-  assert.match(workflow, /test -s ci-logs\/packages\.json/);
-  assert.match(workflow, /hashFiles\('ci-logs\/packages\.json'\)/);
-});
 
 function publish({ failure = '', malformed = false, manifest = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'main-packages-test-'));

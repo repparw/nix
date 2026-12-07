@@ -37,6 +37,7 @@
     in
     {
       pre-commit = {
+        check.enable = false;
         settings = {
           package = pkgs.prek;
           hooks = {

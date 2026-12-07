@@ -1,7 +1,5 @@
 name: ci
-# Dispatches retain their exact validation manifest in display_title because
-# lock-update/Hermes recovery match that string. Ordinary PR/push runs instead
-# get compact titles for the Actions UI.
+# Ordinary PR/push runs get compact titles; dispatches retain their inputs.
 run-name: >-
   ${{ github.event_name == 'pull_request' && format('PR #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title) || (github.event_name == 'push' && 'main push' || format('validate sha={0} watchers={1}{2}', inputs.expected_sha || 'none', inputs.upstream_watcher || 'none', inputs.hermes_update && ' hermes=true' || '')) }}
 on:
@@ -39,5 +37,5 @@ jobs:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
     with:
       expected_sha: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_sha || '' }}
-      upstream_watcher: ${{ github.event_name == 'workflow_dispatch' && inputs.upstream_watcher || (github.event_name == 'pull_request' && ((startsWith(github.head_ref, 'automation/upstream-') && github.head_ref) || (github.head_ref == 'automation/atomic-cleanup' && 'automation/atomic-cleanup'))) || '' }}
+      upstream_watcher: ${{ github.event_name == 'workflow_dispatch' && inputs.upstream_watcher || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'automation/upstream-') && github.head_ref) || '' }}
       hermes_update: ${{ (github.event_name == 'workflow_dispatch' && inputs.hermes_update) || (github.event_name == 'pull_request' && github.head_ref == 'automation/hermes-stable') }}

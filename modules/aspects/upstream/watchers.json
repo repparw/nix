@@ -53,9 +53,5 @@
   "wpaperd-fix": {
     "mode": "post-lock",
     "input": "nixpkgs"
-  },
-  "moonshine-0-18": {
-    "mode": "post-lock",
-    "input": "nixpkgs"
   }
 }

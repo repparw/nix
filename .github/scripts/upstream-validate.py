@@ -2,12 +2,9 @@
 """Build cleanup packages and inspect generated behavior on the candidate SHA."""
 import argparse
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 def command(*args):
@@ -73,31 +70,12 @@ def validate(name, architecture):
             require(tuple(map(int, version.split("."))) >= (0, 1, 14),
                     f"{host} T3 Code is older than 0.1.14")
         build("alpha.pkgs.t3code-desktop" if split else "alpha.pkgs.t3code")
-    elif name == "moonshine-0-18":
-        # Validate the real packaged version after deleting the temporary
-        # module, then prove the service selects that upstream package.
-        version = evaluate("alpha.pkgs.moonshine.version")
-        require(bool(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)),
-                "unexpected upstream Moonshine version")
-        require(tuple(map(int, version.split("."))) >= (0, 18, 0),
-                "pinned Moonshine is older than 0.18.0")
-        require(evaluate("alpha.config.services.moonshine.package.outPath") ==
-                evaluate("alpha.pkgs.moonshine.outPath"),
-                "Moonshine service still has a package override")
-        build("alpha.config.services.moonshine.package")
-    elif name == "paperless-torch":
-        # Verify the real Paperless package in its container without the override.
-        build("epsilon.config.containers.paperless.config.services.paperless.package")
     elif name == "opencode-browse":
         command("nix", "build", "--no-link", "--no-update-lock-file",
                 ".#checks.x86_64-linux.browse-mcp")
     elif name in ("tasks-org", "wpaperd-fix"):
         build({"tasks-org": "alpha.pkgs.tasks-org", "wpaperd-fix": "alpha.pkgs.wpaperd"}[name])
     else:
-        registry = json.loads((ROOT / "modules/aspects/upstream/watchers.json").read_text())
-        spec = registry.get(name, {})
-        if spec.get("coupling") == "bundle" and not spec.get("validation"):
-            return
         raise ValueError(f"no package validation for {name}")
 
 

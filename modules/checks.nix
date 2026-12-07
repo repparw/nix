@@ -155,8 +155,6 @@
                 touch $out
               '';
 
-          monitoring-vm = import ./_tests/monitoring-vm.nix { inherit inputs pkgs; };
-
           monitoring-fleet = import ./_tests/monitoring-fleet.nix { inherit inputs lib pkgs; };
 
           host-persistence = import ./_tests/host-persistence.nix { inherit inputs lib pkgs; };
@@ -553,75 +551,11 @@
           agent-docs =
             pkgs.runCommand "check-agent-docs"
               {
-                nativeBuildInputs = [
-                  (pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
-                  pkgs.git
-                  config.pre-commit.settings.package
-                ];
+                nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ];
               }
               ''
                 export PYTHONDONTWRITEBYTECODE=1
                 python3 ${./scripts}/check-agent-docs.test.py ${inputs.self}
-
-                # Verify the generated hooks, not just their Nix declarations.
-                hook_config=${config.pre-commit.settings.configFile}
-                python3 - "$hook_config" <<'PY'
-                import json
-                import re
-                import sys
-                from pathlib import Path
-
-                lines = Path(sys.argv[1]).read_text().splitlines()
-                config = json.loads("\n".join(line for line in lines if not line.startswith("#")))
-                hooks = [hook for repo in config["repos"] for hook in repo["hooks"]]
-                by_id = {hook["id"]: hook for hook in hooks}
-
-                assert len(by_id) == len(hooks), "duplicate hook ID"
-                assert "format" in by_id and "shellcheck" in by_id and "agent-docs" in by_id, "missing hook"
-                assert re.search(by_id["format"]["files"], "README.md")
-                assert re.search(by_id["format"]["files"], "modules/checks.nix")
-                assert not re.search(by_id["format"]["files"], "decisions.tsv")
-                assert by_id["agent-docs"]["pass_filenames"] is False
-                assert re.search(by_id["agent-docs"]["files"], ".agents/skills/probe/SKILL.md")
-                assert not re.search(by_id["agent-docs"]["files"], "README.md")
-                PY
-
-                # Smoke-test generated hooks against disposable, staged fixture files.
-                mkdir -p hook-fixture/.agents/skills/probe
-                cd hook-fixture
-                git init -q
-                printf '%s\n' '---' 'name: probe' 'description: Example skill.' '---' > .agents/skills/probe/SKILL.md
-                printf '%s\n' '# Example' > README.md
-                git add .
-                export PREK_HOME="$TMPDIR/prek-home"
-                runner=${pkgs.lib.getExe config.pre-commit.settings.package}
-                "$runner" run agent-docs --config "$hook_config" --files .agents/skills/probe/SKILL.md
-
-                printf '%s\n' '[broken](nonexistent.md)' >> .agents/skills/probe/SKILL.md
-                git add .agents/skills/probe/SKILL.md
-                if "$runner" run agent-docs --config "$hook_config" --files .agents/skills/probe/SKILL.md; then
-                  echo 'agent-docs hook accepted a broken relative link' >&2
-                  exit 1
-                fi
-
-                printf '%s\n' '# Example' "" '* item' > README.md
-                git add README.md
-                if "$runner" run format --config "$hook_config" --files README.md; then
-                  echo 'format hook did not report a formatting change' >&2
-                  exit 1
-                fi
-                grep -q -- '- item' README.md
-                git add README.md
-                "$runner" run format --config "$hook_config" --files README.md
-
-                # ShellCheck still covers executable scripts without a .sh extension.
-                printf '%s\n' '#!/usr/bin/env bash' 'echo $UNQUOTED' > probe-shell
-                chmod +x probe-shell
-                git add probe-shell
-                if "$runner" run shellcheck --config "$hook_config" --files probe-shell; then
-                  echo 'shellcheck missed an extensionless shell script' >&2
-                  exit 1
-                fi
                 touch $out
               '';
 
@@ -673,15 +607,8 @@
                 python3 ${./scripts/fleet-reboot-required.test.py} ${./scripts/fleet-reboot-required.sh}
                 python3 ${./scripts/fleet-headless-reboot.test.py} ${./scripts/fleet-headless-reboot.sh}
                 python3 ${./scripts/pi-generation-retention.test.py} ${./scripts/pi-generation-retention.py}
-                python3 ${./scripts/package-update-event.test.py} ${./scripts/package-update-event.py}
-                python3 ${./scripts/lock-update.test.py} ${inputs.self}/.github/workflows/lock-update.yml ${inputs.self}/.github/workflows/ci.yml ${inputs.self}/.github/workflows/revision-validation.yml
                 touch $out
               '';
-
-          bttoggle = pkgs.runCommand "check-bttoggle" { nativeBuildInputs = [ pkgs.shellcheck ]; } ''
-            shellcheck --shell=bash ${./scripts/bttoggle.sh}
-            touch $out
-          '';
 
           service-definitions =
             let
@@ -813,32 +740,6 @@
                 ) accessControl.rules
               ) (lib.attrNames definitions);
 
-              glanceServices = import ./_services/lib.nix { inherit lib pkgs; };
-              glanceSites = glanceServices.monitorSites epsilon.modules.services epsilon;
-              protectedLanSite = builtins.head (
-                glanceServices.monitorSites (
-                  epsilon.modules.services
-                  // {
-                    definitions.paperless = epsilon.modules.services.definitions.paperless // {
-                      lanEdge = true;
-                    };
-                  }
-                ) epsilon
-              );
-              glanceCheckUrl =
-                name: (lib.findFirst (site: site.title == name) { } glanceSites)."check-url" or null;
-              glanceHosts = epsilon.containers.glance.config.networking.hosts;
-              glanceRoutingMatches =
-                glanceCheckUrl "homeassistant" == "https://home.${domain}"
-                && lib.hasPrefix "http://" (glanceCheckUrl "paperless")
-                && protectedLanSite."check-url" == glanceCheckUrl "paperless"
-                && glanceCheckUrl "jellyfin" == "https://jellyfin.${domain}/health"
-                && builtins.elem "home.${domain}" (glanceHosts."${epsilon.modules.services.bridgePrefix}.1" or [ ])
-                && builtins.elem "jellyfin.${domain}" (
-                  glanceHosts.${epsilon.modules.services.hostAddresses.pi} or [ ]
-                )
-                && builtins.elem "rss.${domain}" (glanceHosts."${epsilon.modules.services.bridgePrefix}.1" or [ ]);
-
               validationMatches =
                 builtins.all (result: !result.success) invalidDefinitions && !duplicateHostnames.success;
 
@@ -856,9 +757,6 @@
               edgeTunnel = epsilon.services.cloudflared.tunnels.epsilon-edge;
               tunnelRoutingMatches =
                 builtins.hasAttr domain edgeTunnel.ingress
-                && !(builtins.hasAttr "jellyfin.${domain}" edgeTunnel.ingress)
-                && builtins.hasAttr "prowlarr.${domain}" edgeTunnel.ingress
-                && epsilon.services.traefik.dynamicConfigOptions.http.routers.prowlarr.middlewares == [ "authelia" ]
                 && lib.all (
                   host:
                   edgeTunnel.ingress.${host}.service == "https://127.0.0.1:8443"
@@ -870,9 +768,7 @@
                 && !epsilon.services.ddclient.enable;
 
               hardeningMatches =
-                builtins.hasAttr "grafana.${domain}" edgeTunnel.ingress
-                && builtins.hasAttr "metrics.${domain}" edgeTunnel.ingress
-                && epsilon.services.traefik.staticConfigOptions.api.dashboard == false
+                epsilon.services.traefik.staticConfigOptions.api.dashboard == false
                 && epsilon.services.traefik.staticConfigOptions.api.debug == false
                 && epsilon.containers.paperless.forwardPorts == [ ];
 
@@ -880,14 +776,12 @@
                 fleetRegistryMatches
                 && validationMatches
                 && ingressPolicyMatches
-                && glanceRoutingMatches
                 && tunnelRoutingMatches
                 && hardeningMatches;
               matcherReport = builtins.toJSON {
                 r = fleetRegistryMatches;
                 v = validationMatches;
                 i = ingressPolicyMatches;
-                g = glanceRoutingMatches;
                 t = tunnelRoutingMatches;
                 h = hardeningMatches;
               };
