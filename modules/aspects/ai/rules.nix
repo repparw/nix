@@ -18,18 +18,11 @@
         '';
 
         opencodeAndCodex = "${base}\n${prose}";
-        antigravity = ''
-          ---
-          trigger: always_on
-          ---
-
-        ''
-        + base;
       in
       {
         xdg.configFile."opencode/AGENTS.md".text = opencodeAndCodex;
         xdg.configFile."codex/AGENTS.md".text = opencodeAndCodex;
-        home.file.".gemini/config/rules/global.md".text = antigravity;
+        home.file.".gemini/GEMINI.md".text = base;
       };
   };
 }
