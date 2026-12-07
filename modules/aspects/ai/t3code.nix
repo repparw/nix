@@ -89,9 +89,7 @@
             jq = lib.getExe pkgs.jq;
             curl = lib.getExe pkgs.curl;
             json5Exe = lib.getExe json5;
-            modelHidesJq = pkgs.writeText "t3code-model-hides.jq" (
-              builtins.readFile ./t3code-model-hides.jq
-            );
+            modelHidesJq = pkgs.writeText "t3code-model-hides.jq" (builtins.readFile ./t3code-model-hides.jq);
             instanceNames = lib.concatMapStringsSep " " lib.escapeShellArg (
               builtins.attrNames providerInstances
             );
