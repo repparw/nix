@@ -20,15 +20,12 @@
         cfg = config.modules.services;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         hermesPackages = import ./hermes/_packages.nix { inherit pkgs; };
-        crashTriage = hermesPackages.crash;
-        packageTriage = hermesPackages.package;
-        alertTriage = hermesPackages.alert;
         hermesNodejs = pkgs.nodejs_24;
       in
       {
         environment.systemPackages = [
-          crashTriage.ingest
-          packageTriage.ingest
+          hermesPackages.crash.ingest
+          hermesPackages.package.ingest
         ];
         users.groups.hermes.gid = 345;
         users.users.repparw.extraGroups = [ "hermes" ];
@@ -70,30 +67,6 @@
             "--restrict-address-families=AF_NETLINK"
           ];
           bindMounts = {
-            "/var/lib/hermes/.hermes/scripts/crash_triage_cron.py" = {
-              hostPath = toString crashTriage.gate;
-              isReadOnly = true;
-            };
-            "/var/lib/hermes/.hermes/scripts/crash_triage_enroll.py" = {
-              hostPath = toString crashTriage.enroll;
-              isReadOnly = true;
-            };
-            "/var/lib/hermes/.hermes/scripts/package_triage_cron.py" = {
-              hostPath = toString packageTriage.gate;
-              isReadOnly = true;
-            };
-            "/var/lib/hermes/.hermes/scripts/package_triage_enroll.py" = {
-              hostPath = toString packageTriage.enroll;
-              isReadOnly = true;
-            };
-            "/var/lib/hermes/.hermes/scripts/alert_triage_cron.py" = {
-              hostPath = toString alertTriage.gate;
-              isReadOnly = true;
-            };
-            "/var/lib/hermes/.hermes/scripts/alert_triage_enroll.py" = {
-              hostPath = toString alertTriage.enroll;
-              isReadOnly = true;
-            };
             "/var/lib/hermes" = {
               hostPath = "/home/repparw/services/hermes";
               isReadOnly = false;
