@@ -5,7 +5,10 @@
 }:
 {
   den.aspects.nixos-services.provides.edge = {
-    includes = [ den.aspects.edge-tunnel ];
+    includes = [
+      den.aspects.edge-tunnel
+      den.aspects.nixos-services._.miniflux
+    ];
     service-registry = [
       {
         name = "authelia";
@@ -27,18 +30,6 @@
           container = true;
         };
       }
-      {
-        name = "miniflux";
-        definition = {
-          hostname = "rss";
-          port = 8081;
-          auth = "one_factor";
-          container = true;
-          monitor = true;
-          healthcheck = "/healthcheck";
-          backupRelativePath = "miniflux";
-        };
-      }
     ];
 
     nixos =
@@ -48,7 +39,6 @@
           ../../_services/proxy.nix
           ../../_services/authelia.nix
           ../../_services/glance.nix
-          ../../_services/miniflux.nix
         ];
       };
   };
