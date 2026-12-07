@@ -41,9 +41,7 @@ elif name == "deploy":
         print("error: activation failed", file=sys.stderr)
         sys.exit(1)
     targets = args[args.index("--targets") + 1:args.index("--skip-checks")]
-    hosts = [target.split("#")[-1] for target in targets if "#" in target]
-    if not hosts:
-        hosts = ["alpha", "epsilon", "pi"]
+    hosts = [target.split("#", 1)[1] for target in targets]
     for host in hosts:
         (root / host).write_text("new")
 elif name == "ssh":
@@ -111,11 +109,16 @@ class Deployment(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         native = self.calls_to("deploy")
         self.assertEqual(len(native), 1)
-        self.assertEqual(native[0][1:3],
-                         ["--targets", f"github:repparw/nix/{REVISION}"])
-        self.assertIn("--skip-checks", native[0])
+        self.assertEqual(native[0], [
+            "deploy",
+            "--targets",
+            f"github:repparw/nix/{REVISION}#alpha",
+            f"github:repparw/nix/{REVISION}#epsilon",
+            f"github:repparw/nix/{REVISION}#pi",
+            "--skip-checks",
+            "--no-progress",
+        ])
         self.assertEqual(self.calls_to("nix")[0][1:4], ["flake", "metadata", "--json"])
-        self.assertIn("--no-progress", native[0])
         self.assertFalse(any("systemctl is-active" in " ".join(c) for c in self.calls))
         self.assertEqual((self.state / "last-attempted-revision").read_text().strip(), REVISION)
         self.assertEqual((self.state / "last-attempt-status").read_text().strip(), "0")
