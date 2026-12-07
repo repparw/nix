@@ -12,11 +12,11 @@ function verify(paths, { hosts, vm, groups }) {
   assert.deepEqual(result.checkMatrix.include.map(g => g.group), groups);
 }
 
-const both = ['lightweight', 'configuration', 'shellcheck', 'fleet-cli'];
+const both = ['lightweight', 'configuration'];
 test('documentation-only PRs select only formatting and documentation checks', () => {
   for (const paths of [['docs/runbooks/host-persistence.md', 'README.md'],
-    ['docs/research/audio.md'], ['.github/upstream/README.md'],
-    ['AGENTS.md'], ['.agents/skills/verify-nixos-config/SKILL.md']]) {
+    ['docs/runbooks/monitoring.md'],
+    ['AGENTS.md'], ['.agents/skills/verify-fleet-change/SKILL.md']]) {
     const result = classifyChanges(paths);
     assert.equal(result.runHosts, false);
     assert.equal(result.runPersistenceVm, false);
@@ -53,7 +53,7 @@ test('watcher tests run only for relevant changes', () => {
   for (const path of [
     'flake.lock', 'modules/aspects/upstream/watchers.json',
     '.github/upstream/cleanup/tasks-org.patch',
-    '.github/scripts/upstream-plan.py', '.github/scripts/upstream-readiness.test.py',
+    '.github/scripts/upstream-publish.py', '.github/scripts/upstream-readiness.test.py',
     'modules/aspects/upstream/tasks-org.nix', '.github/workflows/lock-update.yml',
     '.github/workflows/revision-validation.yml', '.github/scripts/ci-impact.mjs',
   ]) assert.equal(classifyChanges([path]).runUpstreamTests, true, path);

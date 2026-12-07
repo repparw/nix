@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -21,7 +22,7 @@ class NotifyTest(unittest.TestCase):
         self.bin.mkdir()
         fake = self.bin / "discord-notify"
         fake.write_text(
-            '#!/usr/bin/env bash\n'
+            f"#!{shutil.which('bash')}\n"
             'if [ "${NOTIFY_FAIL:-0}" = 1 ]; then exit 1; fi\n'
             'printf "%s\\0" "$2" >> "$NOTIFY_OUTPUT"\n'
         )

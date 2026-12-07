@@ -14,7 +14,6 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  actions: write
   issues: write
 
 concurrency:
@@ -35,17 +34,6 @@ jobs:
           # Read-only checkout. PR publishing configures Git with the App token.
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      # Scheduled and main-branch runs are trusted publishers; daemon uploads
-      # never fail the watch when the cache is unreachable.
-      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
-        with:
-          name: repparw
-          useDaemon: true
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - name: Install pinned upstream PR lookup tool
-        run: |
-          nh_path=$(nix build --no-link --print-out-paths --no-update-lock-file .#nixosConfigurations.alpha.pkgs.nh)
-          echo "$nh_path/bin" >> "$GITHUB_PATH"
       - name: Inspect upstream readiness
         id: readiness
         env:
@@ -72,7 +60,6 @@ jobs:
         with:
           client-id: ${{ vars.GH_AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.GH_AUTOMATION_APP_PRIVATE_KEY }}
-          permission-actions: write
           permission-contents: write
           permission-pull-requests: write
       - name: Publish independent cleanup candidates and readiness notifications

@@ -35,8 +35,6 @@ class Publication(unittest.TestCase):
         self.git("push", "--quiet", "origin", "main")
         self.prs = []
         self.closed = []
-        self.runs = {}
-        self.dispatches = []
         self.posts = []
         self.automerges = []
         original = publisher.run
@@ -51,15 +49,6 @@ class Publication(unittest.TestCase):
                 sha = self.git("ls-remote", "--heads", "origin", "automation/upstream-fixture").split()[0]
                 self.prs = [{"number": 42, "headRefOid": sha}]
                 return "https://github.com/fixture/repo/pull/42"
-            if args[:2] == ["run", "list"]:
-                commit = args[args.index("--commit") + 1] if "--commit" in args else None
-                recorded = self.runs.get(args[args.index("--workflow") + 1], [])
-                return json.dumps([r for r in recorded if commit is None or r["headSha"] == commit])
-            if args[:2] == ["workflow", "run"]:
-                self.dispatches.append(args)
-                expected = args[[i for i, a in enumerate(args) if a.startswith("expected_sha=")][0]].split("=", 1)[1]
-                self.runs[args[2]] = self.runs.get(args[2], []) + [{"headSha": expected}]
-                return ""
             if args[:2] == ["pr", "merge"]:
                 self.automerges.append(args)
                 return ""
@@ -99,35 +88,20 @@ class Publication(unittest.TestCase):
         publisher.sweep(registry, {"fsr4-rdna2": "upstream-review-required:GE-Proton11-13"}, "fixture/repo")
         self.assertEqual(len(self.posts), 2)
         self.assertEqual(self.prs, [])
-        self.assertEqual(self.dispatches, [])
 
-
-    def test_create_reuse_and_exact_sha_dispatch(self):
+    def test_create_and_reuse_candidate(self):
         first = self.publish()
         self.assertEqual(first["pr"], 42)
-        self.assertEqual(len(self.dispatches), 2)
-        for invocation in self.dispatches:
-            self.assertIn(f"expected_sha={first['sha']}", invocation)
-        self.assertIn("upstream_watcher=fixture", self.dispatches[1])
         self.assertNotEqual(subprocess.run(
             ["git", "cat-file", "-e", f"{first['sha']}:modules/aspects/upstream/fixture.nix"],
             cwd=self.root, capture_output=True).returncode, 0)
         self.assertEqual((self.root / "modules/aspects/upstream/fixture.nix").read_text(), "keep\nworkaround\n")
         self.assertEqual(self.publish(), first)
-        self.assertEqual(len(self.dispatches), 2)
-
-    def test_recover_missing_dispatch_without_rewriting_branch(self):
-        first = self.publish()
-        self.runs.pop("ci.yml")
-        self.assertEqual(self.publish()["sha"], first["sha"])
-        self.assertEqual(len(self.dispatches), 3)
-        self.assertEqual(self.dispatches[-1][2], "ci.yml")
 
     def test_recover_branch_before_pr_creation(self):
         first = self.publish()
         self.prs = []
         self.assertEqual(self.publish()["sha"], first["sha"])
-        self.assertEqual(len(self.dispatches), 2)
 
     def test_publish_arms_automerge(self):
         first = self.publish()
@@ -154,9 +128,6 @@ class Publication(unittest.TestCase):
         self.assertEqual(self.git("show", f"{second['sha']}:modules/unrelated.nix"), "later")
         self.assertEqual(self.prs[0]["number"], 42, "the open PR must be reused")
         self.assertEqual(len(self.automerges), 2)
-        self.assertEqual(len(self.dispatches), 4)
-        for invocation in self.dispatches[-2:]:
-            self.assertIn(f"expected_sha={second['sha']}", invocation)
 
     def test_tampered_candidate_requires_review(self):
         first = self.publish()
@@ -229,7 +200,6 @@ class Publication(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.publish()
         self.assertEqual(self.git("ls-remote", "--heads", "origin", "automation/upstream-fixture").split()[0], first["sha"])
-        self.assertEqual(len(self.dispatches), 2)
 
     def test_waiting_and_unavailable_never_publish(self):
         result, failed = publisher.sweep({"fixture": self.contract}, {"fixture": "waiting-upstream"}, "fixture/repo")
@@ -248,7 +218,6 @@ class Publication(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.publish()
         self.assertEqual(self.git("ls-remote", "--heads", "origin", "automation/upstream-fixture"), "")
-        self.assertEqual(len(self.dispatches), 2)
 
     def test_one_conflict_does_not_block_other_watchers(self):
         registry = {"broken": {"mode": "post-lock"},

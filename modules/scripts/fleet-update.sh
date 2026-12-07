@@ -144,14 +144,11 @@ if ! ci_runs |
   exit 1
 fi
 
+# deploy-rs evaluates each host target separately before building the fleet.
 targets=()
-if [ "$all_hosts" = 1 ]; then
-  targets=("github:repparw/nix/$revision")
-else
-  for host in "${hosts[@]}"; do
-    targets+=("github:repparw/nix/$revision#$host")
-  done
-fi
+for host in "${hosts[@]}"; do
+  targets+=("github:repparw/nix/$revision#$host")
+done
 
 # Preserve the existing package-diff event producer. This data is best-effort
 # reporting and never controls deployment or rollback. Reporting and the

@@ -1,30 +1,19 @@
-"""Test exit status propagation from the actual claimer shell wrapper."""
+"""Test exit status propagation from the claimer shell wrapper."""
 
 import os
 from pathlib import Path
-import re
+import shutil
 import subprocess
+import sys
 import tempfile
-import textwrap
 import unittest
 
-MODULE = Path(__file__).resolve().parents[1] / "free-games-claimer.nix"
-
-
-def claim_script(state):
-    module = MODULE.read_text()
-    source = module.split("claimScript = pkgs.writeShellApplication {", 1)[1]
-    match = re.search(r"text = ''\n(.*?)\n          '';", source, re.S)
-    if not match:
-        raise AssertionError("cannot find claimer wrapper shell script")
-    script = textwrap.dedent(match.group(1))
-    script = script.replace("${lib.escapeShellArg stateDir}", "'" + str(state) + "'")
-    script = script.replace("${claimer}", "/dummy/claimer")
-    return script
+ROOT = Path(__file__).resolve().parent
 
 
 class ClaimExitTest(unittest.TestCase):
     def run_claim(self, epic, gog):
+        bash = shutil.which("bash")
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             state = root / "state"
@@ -33,7 +22,7 @@ class ClaimExitTest(unittest.TestCase):
             mockbin.mkdir()
             node = mockbin / "node"
             node.write_text(
-                "#!/usr/bin/env bash\n"
+                f"#!{bash}\n"
                 "case \"$1\" in\n"
                 "  *epic-games.js) echo epic; exit \"$EPIC_EXIT\";;\n"
                 "  *gog.js) echo gog; exit \"$GOG_EXIT\";;\n"
@@ -43,8 +32,8 @@ class ClaimExitTest(unittest.TestCase):
             node.chmod(0o755)
             xvfb = mockbin / "Xvfb"
             xvfb.write_text(
-                "#!/usr/bin/env bash\n"
-                "exec python3 -c '\n"
+                f"#!{bash}\n"
+                f"exec {sys.executable} -c '\n"
                 "import os, socket, time\n"
                 "os.makedirs(\"/tmp/.X11-unix\", exist_ok=True)\n"
                 "try:\n"
@@ -59,16 +48,18 @@ class ClaimExitTest(unittest.TestCase):
             )
             xvfb.chmod(0o755)
             x11vnc = mockbin / "x11vnc"
-            x11vnc.write_text("#!/usr/bin/env bash\nexit 99\n")
+            x11vnc.write_text(f"#!{bash}\nexit 99\n")
             x11vnc.chmod(0o755)
             env = os.environ | {
                 "PATH": str(mockbin) + os.pathsep + os.environ["PATH"],
+                "FGC_STATE_DIR": str(state),
+                "FGC_CLAIMER_DIR": "/dummy/claimer",
                 "SHOW": "0",
                 "EPIC_EXIT": str(epic),
                 "GOG_EXIT": str(gog),
             }
             run = subprocess.run(
-                ["bash", "-euo", "pipefail", "-c", claim_script(state)],
+                ["bash", str(ROOT / "claim.sh")],
                 env=env, text=True, capture_output=True,
             )
             self.assertEqual((state / "logs" / "epic-games.status").read_text().strip(), str(epic))

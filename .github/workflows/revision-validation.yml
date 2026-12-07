@@ -92,22 +92,8 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
           python3 .github/scripts/upstream-readiness.test.py
-          python3 .github/scripts/upstream-plan.test.py
-          python3 modules/aspects/services/free-games-claimer/claim-diff.test.py
-          python3 modules/aspects/services/free-games-claimer/notify.test.py
-          python3 modules/aspects/services/free-games-claimer/claim.test.py
-          # Evaluate fleet attributes and build compatible/incompatible patch
-          # fixtures through the production probe, including version-check hooks.
-          NIX_PROBE_SMOKE=1 python3 .github/scripts/upstream-plan.test.py \
-            -k test_real_nix
           python3 .github/scripts/upstream-publish.test.py
-          # Exercise recovery fixtures before the longer fleet-cli derivation.
-          # This also catches malformed Python mock strings early.
-          python3 modules/scripts/lock-update.test.py \
-            .github/workflows/lock-update.yml \
-            .github/workflows/ci.yml \
-            .github/workflows/revision-validation.yml
-          python3 .github/scripts/hermes-update.test.py
+          python3 modules/scripts/lock-update.test.py .github/workflows/lock-update.yml
       - name: Upload check logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -196,15 +182,13 @@ jobs:
 
   upstream-package-build:
     name: upstream-package (${{ matrix.architecture }}, native)
-    # The automation/atomic-cleanup sentinel resolves inside the job: every
-    # atomic PR's required gate includes its bundled package validations.
     if: inputs.upstream_watcher != ''
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON((contains(inputs.upstream_watcher, 't3code-split') || inputs.upstream_watcher == 'automation/atomic-cleanup') && '[{"architecture":"x86","runner":"ubuntu-24.04"},{"architecture":"arm","runner":"ubuntu-24.04-arm"}]' || '[{"architecture":"x86","runner":"ubuntu-24.04"}]') }}
+        include: ${{ fromJSON(contains(inputs.upstream_watcher, 't3code-split') && '[{"architecture":"x86","runner":"ubuntu-24.04"},{"architecture":"arm","runner":"ubuntu-24.04-arm"}]' || '[{"architecture":"x86","runner":"ubuntu-24.04"}]') }}
     steps:
       - name: Verify requested revision
         if: inputs.expected_sha != ''
@@ -229,25 +213,9 @@ jobs:
           ARCHITECTURE: ${{ matrix.architecture }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A dispatch may bundle several apply-coupled cleanups; validate
-          # each in turn. Branch-triggered runs carry a single watcher name.
-          # Atomic-cleanup PRs carry the sentinel instead: the bundled
-          # watchers resolve from the exact candidate commit message, so
-          # the required gate includes every bundled package validation.
-
-          list="$WATCHERS"
-          if [ "$list" = automation/atomic-cleanup ]; then
-            list=$(git log -1 --format=%s | sed -n 's/.*updated lock (\([^)]*\)).*/\1/p' | tr ',' ' ')
-            if [ -z "$list" ]; then
-              echo "Cannot infer atomic watchers from the candidate head." >&2
-              exit 1
-            fi
-
-          else
-            list="${list#automation/upstream-}"
-          fi
+          list="${WATCHERS#automation/upstream-}"
           if [ -z "$(printf '%s' "$list" | tr -d ' ')" ]; then
-            echo "Atomic candidate has no package-validated watchers; refusing to skip validation." >&2
+            echo "Missing upstream watcher; refusing to skip validation." >&2
             exit 1
           fi
           for watcher in $(printf '%s' "$list" | tr ',' ' '); do
