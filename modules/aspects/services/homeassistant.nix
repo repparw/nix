@@ -89,6 +89,28 @@
                 # The nspawn unit PATH omits system packages, so the
                 # ssh binary must be added to the service path explicitly.
                 systemd.services.home-assistant.path = [ pkgs.openssh ];
+                # Materialize previously Nix-managed Marketplace components
+                # before nixpkgs' preStart removes /nix/store symlinks so the
+                # cutover deploy keeps auth_oidc and adaptive_lighting intact
+                # and writable for future Marketplace updates.
+                systemd.services.home-assistant.preStart = lib.mkBefore ''
+                  for component in auth_oidc adaptive_lighting; do
+                    path="/var/lib/hass/custom_components/$component"
+                    if [ -L "$path" ] && [[ "$(readlink "$path")" == /nix/store/* ]]; then
+                      target="$(readlink -f "$path")"
+                      if [ -d "$target" ]; then
+                        tmp="$(mktemp -d "/var/lib/hass/custom_components/.$component.XXXXXX")"
+                        if cp -rL --no-preserve=ownership "$target/." "$tmp/" && chmod -R u+w "$tmp"; then
+                          rm "$path"
+                          mv "$tmp" "$path"
+                        else
+                          rm -rf "$tmp"
+                          exit 1
+                        fi
+                      fi
+                    fi
+                  done
+                '';
                 environment.etc."lan-presence/visitor".source = pkgs.writeShellScript "lan-presence-visitor" ''
                   exec ${visitorPython}/bin/python3 ${presenceSource}/tplink_visitors.py "$@"
                 '';
@@ -109,22 +131,23 @@
                     "workday"
                     "google_drive"
                   ];
-                  customComponents =
-                    with pkgs.home-assistant-custom-components;
-                    [
-                      auth_oidc
-                      adaptive_lighting
-                    ]
-                    ++ [
-                      lanPresence
-                      # Device_tracker presence from the router; replaces the
-                      # HACS-managed install tested live. The config entry
-                      # (credentials, 60 s polling, 300 s offline timeout)
-                      # stays in the host storage.
-                      (pkgs.callPackage ../../_packages/tplink-router-ha.nix {
-                        tplinkrouterc6u = tplinkrouterc6u-custom;
-                      })
-                    ];
+                  # Keep third-party Marketplace-managed components (auth_oidc,
+                  # adaptive_lighting) in live /var/lib/hass/custom_components
+                  # state instead of Nix symlinks: Marketplace replaces symlinks
+                  # with real directories on update, which makes nixpkgs'
+                  # preStart `ln -fns` fail on the next restart. Their Python
+                  # runtime dependencies still live in extraPackages because
+                  # NixOS wraps hass with --skip-pip.
+                  customComponents = [
+                    lanPresence
+                    # Device_tracker presence from the router; replaces the
+                    # HACS-managed install tested live. The config entry
+                    # (credentials, 60 s polling, 300 s offline timeout)
+                    # stays in the host storage.
+                    (pkgs.callPackage ../../_packages/tplink-router-ha.nix {
+                      tplinkrouterc6u = tplinkrouterc6u-custom;
+                    })
+                  ];
                   extraPackages =
                     ps:
                     with ps;
