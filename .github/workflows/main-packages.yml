@@ -6,6 +6,7 @@ on:
       - 'modules/**'
       - 'flake.nix'
       - 'flake.lock'
+      - '.github/actions/nix-setup/action.yml'
       - '.github/workflows/main-packages.yml'
       - '.github/scripts/publish-main-packages.sh'
   # Actions using GITHUB_TOKEN to fast-forward main do not produce push workflows.
@@ -58,11 +59,7 @@ jobs:
         env:
           TOKEN_PRESENT: ${{ secrets.CACHIX_AUTH_TOKEN != '' }}
         run: test "$TOKEN_PRESENT" = true
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
-        with:
-          name: repparw
-          skipPush: true
+      - uses: ./.github/actions/nix-setup
       - name: Build missing packages
         env:
           SYSTEM: ${{ matrix.system }}
@@ -81,7 +78,7 @@ jobs:
         if: (success() || failure()) && hashFiles('ci-logs/packages.json') != ''
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: bash .github/scripts/publish-main-packages.sh
+        run: nix shell .#cachix --no-update-lock-file --command bash .github/scripts/publish-main-packages.sh
       - name: Upload build results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

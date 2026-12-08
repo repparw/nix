@@ -159,7 +159,7 @@
 
             rule {
               source_labels = ["__journal__systemd_unit"]
-              regex         = "^(init\\.scope|session-[0-9]+\\.scope|cachix-push-daemon\\.service|bluetooth\\.service)$"
+              regex         = "^(init\\.scope|session-[0-9]+\\.scope|bluetooth\\.service)$"
               action        = "drop"
             }
             rule {

@@ -90,6 +90,14 @@ buildNpmPackage {
         "const outcome = String(status).toLowerCase(); if (!['claimed', 'existed', 'giveaway has ended'].includes(outcome)) { process.exitCode = ['internal server error', 'service unavailable', 'bad gateway', 'gateway timeout', 'too many requests'].includes(outcome) ? (process.exitCode || 75) : 1; } notify_games.push({ title, url, status });"
   '';
 
+  doInstallCheck = true;
+  installCheckPhase = ''
+    runHook preInstallCheck
+    node --check "$out/lib/node_modules/free-games-claimer/epic-games.js"
+    node --check "$out/lib/node_modules/free-games-claimer/gog.js"
+    runHook postInstallCheck
+  '';
+
   meta = {
     description = "Automatically claims free games on the Epic Games Store and GOG";
     homepage = "https://github.com/vogler/free-games-claimer";
