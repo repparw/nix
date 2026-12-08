@@ -49,6 +49,3 @@ its baseline silently; later value changes notify. Fetch or extraction failure
 can stop later watchers. Inspect the response, journal, and overrides before
 changing patterns or state. Narrow noisy extraction to the intended field;
 preserve existing baselines when correcting a URL or parser failure.
-
-When editing or diagnosing `nixpkgs-security-fleet`, or interpreting its alerts,
-read the [security tracker reference](references/security-tracker.md).

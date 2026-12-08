@@ -43,49 +43,6 @@
             mode = "extractor";
           };
         defaultWatchers = [
-          (
-            (mkExtractorWatcher {
-              slug = "nixpkgs-security-fleet";
-              label = "Accepted Nixpkgs security issues for fleet packages";
-              url = "https://tracker.security.nixos.org/issues";
-              fetchUrl = "https://tracker.security.nixos.org/api/v1/issues?expand=suggestions";
-              extractor = "nixpkgsSecurityIssues";
-              displayTemplate = "nixpkgsSecurityIssues";
-              message = "New accepted Nixpkgs security issues for fleet packages";
-            })
-            // {
-              fetcher = "curl";
-              maxResponseBytes = 16 * 1024 * 1024;
-              packages = [
-                "authelia"
-                "brotli"
-                "bun"
-                "c-ares"
-                "chromium"
-                "electron"
-                "firefox"
-                "git"
-                "glibc"
-                "home-assistant"
-                "jellyfin"
-                "linux"
-                "miniflux"
-                "nix"
-                "nodejs_24"
-                "nodejs-slim_24"
-                "openssh"
-                "openssl"
-                "paperless-ngx"
-                "postgresql"
-                "prowlarr"
-                "python3"
-                "redis"
-                "systemd"
-                "traefik"
-                "wireguard-tools"
-              ];
-            }
-          )
           (mkExtractorWatcher {
             slug = "8bitdo-ultimate-2c-firmware";
             label = "8BitDo Ultimate 2C firmware";
