@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  security-events: write
 
 concurrency:
   group: flakevuln-${{ github.ref }}
@@ -14,7 +15,7 @@ concurrency:
 
 jobs:
   scan:
-    name: scan (${{ matrix.system }})
+    name: scan (${{ matrix.system }}, ${{ matrix.host }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
@@ -22,23 +23,38 @@ jobs:
       matrix:
         include:
           - system: x86_64-linux
+            host: alpha
             runner: ubuntu-24.04
             targets: |
               nixosConfigurations.alpha.config.system.build.toplevel
           - system: aarch64-linux
+            host: pi
             runner: ubuntu-24.04-arm
             targets: |
               nixosConfigurations.pi.config.system.build.toplevel
+          - system: aarch64-linux
+            host: epsilon
+            runner: ubuntu-24.04-arm
+            targets: |
               nixosConfigurations.epsilon.config.system.build.toplevel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: tiiuae/flakevuln@afa2f711721defe4eb0ddc6fc30d304bb3ecdc54 # main (2026-11-17)
+      - id: flakevuln
+        uses: tiiuae/flakevuln@afa2f711721defe4eb0ddc6fc30d304bb3ecdc54 # main (2026-11-17)
         with:
           targets: ${{ matrix.targets }}
           cachix-caches: repparw nix-community
           nixtracker: 'true'
           nixprs: 'true'
           upload-report: 'true'
+          sarif-location: flake.lock
+
+      - name: Upload SARIF
+        if: ${{ !cancelled() && steps.flakevuln.outputs.sarif != '' }}
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ steps.flakevuln.outputs.sarif }}
+          category: flakevuln-${{ matrix.host }}
