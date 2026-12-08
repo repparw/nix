@@ -92,6 +92,7 @@
             python3 -B -m unittest discover -s ${./_services/lan-presence} -v
             touch "$out"
           '';
+          lan-presence-vm = import ./_tests/lan-presence-vm.nix { inherit pkgs; };
           coredump-collector =
             pkgs.runCommand "check-coredump-collector" { nativeBuildInputs = [ pkgs.python3 ]; }
               ''
