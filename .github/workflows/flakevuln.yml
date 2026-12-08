@@ -1,0 +1,44 @@
+name: flakevuln
+
+on:
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flakevuln-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: scan (${{ matrix.system }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+            targets: |
+              nixosConfigurations.alpha.config.system.build.toplevel
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+            targets: |
+              nixosConfigurations.pi.config.system.build.toplevel
+              nixosConfigurations.epsilon.config.system.build.toplevel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: tiiuae/flakevuln@afa2f711721defe4eb0ddc6fc30d304bb3ecdc54 # main (2026-11-17)
+        with:
+          targets: ${{ matrix.targets }}
+          cachix-caches: repparw nix-community
+          nixtracker: 'true'
+          nixprs: 'true'
+          upload-report: 'true'
