@@ -148,6 +148,14 @@
                 };
                 package = pkgs.callPackage ../../_packages/hermes-agent.nix {
                   upstream = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.messaging;
+                  # Agent-authored scripts run under HERMES_PYTHON, upstream's
+                  # sealed uv2nix venv. The `.messaging` variant excludes
+                  # `voice` and parses YAML through ruamel.yaml behind its own
+                  # shim without exposing `import yaml`, so cron scripts
+                  # importing PyYAML fail with ModuleNotFoundError. Inject it
+                  # via extraPythonPackages on the pinned interpreter;
+                  # python-dotenv is already a core dependency.
+                  extraPythonPackages = ps: [ ps.pyyaml ];
                 };
                 extraPackages = with pkgs; [
                   agent-browser

@@ -196,11 +196,23 @@ jobs:
           done
 
   hermes-package-build:
-    # Build Epsilon's selected, patched messaging derivation, not an upstream
-    # package or stubbed NixOS toplevel. Epsilon is native aarch64-linux.
+    # Build the fleet's selected, patched Hermes derivations natively on each
+    # target architecture (Epsilon's server package on aarch64-linux and
+    # Alpha's desktop package on x86_64-linux), not stubbed NixOS toplevels.
+    name: hermes-package (${{ matrix.target }}, native)
     if: inputs.hermes_update
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: epsilon-server
+            runner: ubuntu-24.04-arm
+            attr: .#nixosConfigurations.epsilon.config.containers.hermes.config.services.hermes-agent.package
+          - target: alpha-desktop
+            runner: ubuntu-24.04
+            attr: .#nixosConfigurations.alpha.config.home-manager.users.repparw.modules.hermes-desktop.package
     steps:
       - name: Verify requested revision
         if: inputs.expected_sha != ''
@@ -211,10 +223,11 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: ./.github/actions/nix-setup
-      - name: Build fleet-selected Hermes runtime
+      - name: Build fleet-selected Hermes package
+        env:
+          HERMES_ATTR: ${{ matrix.attr }}
         run: |
-          nix build --no-link --print-build-logs --no-update-lock-file \
-            '.#nixosConfigurations.epsilon.config.containers.hermes.config.services.hermes-agent.package'
+          nix build --no-link --print-build-logs --no-update-lock-file "$HERMES_ATTR"
 
   gate:
     if: always()
