@@ -77,8 +77,6 @@
             ".config/Loop_Hero/"
             ".config/Zelda64Recompiled/"
             ".config/godot/"
-            ".config/vesktop/settings.json"
-            ".config/vesktop/settings/"
             ".config/Moonlight Game Streaming Project/"
             ".config/codex/config.toml"
             ".config/codex/skills/"
