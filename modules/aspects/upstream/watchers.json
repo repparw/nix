@@ -54,6 +54,12 @@
     "repo": "NixOS/nixpkgs",
     "pr": 319535
   },
+  "chromium-policy-mode": {
+    "mode": "notify-only",
+    "input": "nixpkgs",
+    "repo": "NixOS/nixpkgs",
+    "pr": 581819
+  },
   "wpaperd-fix": {
     "mode": "post-lock",
     "input": "nixpkgs"
