@@ -1,6 +1,6 @@
 """Shared durable intake for validated Hermes fleet events.
 
-The source-specific triage modules own validation, fingerprints, and dispatch.
+The source-specific ingest modules own validation and namespace selection.
 This module owns the byte limit, unprivileged receipt storage, and exact-ID ACK.
 """
 
@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import secrets
-import tempfile
 
 
 def _fsync_dir(path):
@@ -40,20 +39,6 @@ def private_dir(path):
         raise ValueError("invalid private directory")
     os.chmod(path, 0o700)
     _fsync_dir(path.parent)
-
-
-def atomic_write(path, data):
-    fd, temporary = tempfile.mkstemp(prefix=".write-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        _fsync_dir(path.parent)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
 
 
 def ingest_event(home, raw, namespace, decode):

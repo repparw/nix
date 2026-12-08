@@ -1,18 +1,14 @@
-"""Validated crash ingress and a native wake gate for Hermes research."""
+"""Validated host-side crash ingress for Hermes research."""
 
 import argparse
-import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import sys
-import time
 
-from event_ingest import atomic_write, decode_event, ingest_event, private_dir
+from event_ingest import decode_event, ingest_event
 
-JOB_NAME = "Fleet crash triage"
 MAX_BYTES = 32768
 REQUIRED = {
     "schema_version", "event_id", "host", "boot_id", "timestamp_us",
@@ -48,7 +44,7 @@ def validate(event):
             or any(p in {".", ".."} for p in executable.split("/"))):
         raise ValueError("invalid executable path")
     unit = event.get("unit", "")
-    if not isinstance(unit, str) or len(unit) > 255 or (unit and not re.fullmatch(r"[a-zA-Z0-9@._:\\-]+", unit)):
+    if not isinstance(unit, str) or len(unit) > 255 or (unit and not re.fullmatch(r"[a-zA-Z0-9@._:\-]+", unit)):
         raise ValueError("invalid unit")
     frames = event.get("frame_signature", "")
     if (not isinstance(frames, str) or len(frames) > 4000
@@ -65,121 +61,14 @@ def ingest(home, raw):
     return ingest_event(home, raw, "crash", decode)
 
 
-def fingerprint(event):
-    # Exact store path retains package/build identity. No timestamp or PID
-    # participates, so another occurrence does not become a new incident.
-    unit = re.sub(r"-[0-9a-f]{8,}\.scope$", ".scope", event.get("unit", ""))
-    fields = [event["host"], event["executable"], unit, event["signal"], event.get("frame_signature", "")]
-    return hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest()
-
-
-def gate(home, known_waits, job, now=None):
-    now = time.time() if now is None else now
-    crash = home / "crash"
-    private_dir(crash)
-    inbox = crash / "inbox"
-    private_dir(inbox)
-    state_path = crash / "state.json"
-    with open(crash / "state.lock", "a") as lock:
-        os.chmod(lock.name, 0o600)
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        state = json.loads(state_path.read_text()) if state_path.exists() else {"seen": {}, "incidents": {}}
-        dispatch = state.pop("dispatch", None)
-        if dispatch:
-            completed = job.get("last_run_at") != dispatch.get("prior_run_at")
-            failed = bool(job.get("last_error") or job.get("last_delivery_error"))
-            for key in dispatch["fingerprints"]:
-                incident = state["incidents"][key]
-                if completed and job.get("last_status") == "ok" and not failed:
-                    # Research/delivery completion is not verification of repair.
-                    incident["status"] = "investigated"
-                else:
-                    incident["status"] = "pending"
-                    failures = incident.get("failures", 0) + 1
-                    incident["failures"] = failures
-                    incident["retry_after"] = now + min(21600, 900 * 2 ** min(failures - 1, 5))
-        processed = []
-        rejected = crash / "rejected"
-        for path in sorted(inbox.glob("*.json"))[:256]:
-            try:
-                if path.is_symlink():
-                    raise ValueError("symlink event")
-                with path.open("rb") as stream:
-                    event = decode(stream.read(MAX_BYTES + 1))
-                if path.name != event["event_id"] + ".json":
-                    raise ValueError("event filename mismatch")
-            except (ValueError, UnicodeError, OSError):
-                private_dir(rejected)
-                os.replace(path, rejected / path.name)
-                continue
-            event_id = event["event_id"]
-            if event_id not in state["seen"]:
-                key = fingerprint(event)
-                state["seen"][event_id] = key
-                incident = state["incidents"].setdefault(key, {
-                    "event": event, "first_seen_us": event["timestamp_us"],
-                    "last_seen_us": event["timestamp_us"], "count": 0,
-                    "status": "pending",
-                })
-                incident["count"] += event["count"]
-                incident["first_seen_us"] = min(incident["first_seen_us"], event["timestamp_us"])
-                incident["last_seen_us"] = max(incident["last_seen_us"], event["timestamp_us"])
-            processed.append(path)
-        selected = []
-        for key, incident in state["incidents"].items():
-            if key in known_waits:
-                incident["status"] = "upstream_wait"
-                incident["upstream"] = known_waits[key]
-                continue
-            if incident["status"] == "upstream_wait":
-                incident["status"] = "pending"
-                incident.pop("upstream", None)
-            if incident["status"] == "pending" and incident.get("retry_after", 0) <= now:
-                selected.append(key)
-                if len(selected) == 5:
-                    break
-        if selected:
-            state["dispatch"] = {"fingerprints": selected, "prior_run_at": job.get("last_run_at")}
-        atomic_write(state_path, json.dumps(state, sort_keys=True).encode())
-        for path in processed:
-            path.unlink(missing_ok=True)
-        investigations = []
-        for key in selected:
-            incident = state["incidents"][key]
-            event = incident["event"]
-            investigations.append({
-                "fingerprint": key, "host": event["host"],
-                "executable": event["executable"], "signal": event["signal"],
-                "unit": event.get("unit", ""), "frame_signature": event.get("frame_signature", ""),
-                "first_seen_us": incident["first_seen_us"],
-                "last_seen_us": incident["last_seen_us"], "count": incident["count"],
-            })
-        return {"wakeAgent": bool(selected), "investigate": investigations}
-
-
-def current_job():
-    from cron.jobs import list_jobs
-    jobs = [job for job in list_jobs(include_disabled=True) if job.get("name") == JOB_NAME]
-    if len(jobs) != 1:
-        raise ValueError("crash triage enrollment is missing or ambiguous")
-    return jobs[0]
-
-
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["ingest", "gate"])
+    parser.add_argument("mode", choices=["ingest"])
     parser.add_argument("--home", type=Path)
-    parser.add_argument("--known-waits", type=Path)
     args = parser.parse_args()
     home = args.home or Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
     os.umask(0o077)
-    if args.mode == "ingest":
-        result = ingest(home, sys.stdin.buffer.read(MAX_BYTES + 1))
-    else:
-        known = json.loads(args.known_waits.read_text()) if args.known_waits else {}
-        if not isinstance(known, dict) or any(not re.fullmatch(r"[0-9a-f]{64}", key) for key in known):
-            raise ValueError("invalid known-wait catalog")
-        result = gate(home, known, current_job())
+    result = ingest(home, sys.stdin.buffer.read(MAX_BYTES + 1))
     print(json.dumps(result, sort_keys=True))
 
 
@@ -188,6 +77,6 @@ if __name__ == "__main__":
         main()
     except (ValueError, OSError, UnicodeError) as error:
         # Metadata can be attacker-controlled; do not include raw values,
-        # tracebacks or arbitrary local filesystem contents in cron context.
+        # tracebacks or arbitrary local filesystem contents in logs.
         print(json.dumps({"error": type(error).__name__}), file=sys.stderr)
         raise SystemExit(1)

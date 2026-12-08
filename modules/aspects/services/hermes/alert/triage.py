@@ -1,6 +1,5 @@
-"""Authenticated Grafana alert intake and Hermes wake gate. No host actions."""
+"""Authenticated Grafana alert HTTP receiver for Hermes triage. No host actions."""
 import argparse
-import fcntl
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -12,7 +11,6 @@ import sys
 import tempfile
 import time
 
-JOB = "Fleet alert triage"
 HOSTS = {"alpha", "epsilon", "pi"}
 MAX_BODY = 65536
 MAX_EVENTS = 1024
@@ -128,57 +126,6 @@ def ingest(state, payload, now=None):
     return len(events)
 
 
-def gate(state, job, now=None):
-    now = int(time.time() if now is None else now)
-    private_dir(state)
-    with (state / "gate.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        db = state / "state.json"
-        data = json.loads(db.read_text()) if db.exists() else {"incidents": {}}
-        incidents = data["incidents"]
-        for path in sorted((state / "events").glob("*.json")) if (state / "events").exists() else []:
-            if path.is_symlink() or not re.fullmatch(r"[a-f0-9]{64}\.json", path.name):
-                continue
-            try:
-                event = json.loads(path.read_text())
-                if path.name != event["id"] + ".json":
-                    continue
-                old = incidents.get(event["id"])
-                if old is None:
-                    incidents[event["id"]] = {
-                        "event": event, "status": "pending" if event["status"] == "firing" else "resolved",
-                        "retry_after": 0,
-                    }
-                elif event["status"] == "resolved":
-                    old["status"] = "resolved"
-                if (now - event["received_at"] > 30 * 86400 and
-                        incidents[event["id"]]["status"] in ("reported", "resolved")):
-                    del incidents[event["id"]]
-                    path.unlink()
-            except (ValueError, KeyError, TypeError, OSError):
-                continue
-        pending = data.pop("dispatch", None)
-        if pending:
-            completed = job.get("last_run_at") != pending["prior_run_at"]
-            success = completed and job.get("last_status") == "ok" and not (
-                job.get("last_error") or job.get("last_delivery_error"))
-            for identity in pending["ids"]:
-                entry = incidents.get(identity)
-                if entry and entry["status"] == "dispatched":
-                    entry["status"] = "reported" if success else "pending"
-                    if not success:
-                        entry["retry_after"] = now + 900
-        selected = [identity for identity, entry in sorted(incidents.items())
-                    if entry["status"] == "pending" and entry["retry_after"] <= now][:5]
-        for identity in selected:
-            incidents[identity]["status"] = "dispatched"
-        if selected:
-            data["dispatch"] = {"ids": selected, "prior_run_at": job.get("last_run_at")}
-        atomic_write(db, data)
-        return {"wakeAgent": bool(selected),
-                "investigate": [incidents[identity]["event"] for identity in selected]}
-
-
 class Handler(BaseHTTPRequestHandler):
     state = None
     token_file = None
@@ -227,26 +174,16 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("serve", "gate"))
+    parser.add_argument("mode", choices=("serve",))
     parser.add_argument("--state", type=Path, required=True)
-    parser.add_argument("--token-file", type=Path)
+    parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--port", type=int, default=3988)
     args = parser.parse_args()
     os.umask(0o077)
-    if args.mode == "serve":
-        if not args.token_file:
-            raise ValueError("token file required")
-        private_dir(args.state)
-        Handler.state = args.state
-        Handler.token_file = args.token_file
-        HTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
-    else:
-        from cron.jobs import list_jobs
-        jobs = [item for item in list_jobs(include_disabled=True)
-                if item.get("name") == JOB]
-        if len(jobs) != 1:
-            raise ValueError("Fleet alert triage cron not enrolled")
-        print(json.dumps(gate(args.state, jobs[0]), sort_keys=True))
+    private_dir(args.state)
+    Handler.state = args.state
+    Handler.token_file = args.token_file
+    HTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 
 
 if __name__ == "__main__":
