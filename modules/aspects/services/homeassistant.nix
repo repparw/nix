@@ -31,42 +31,21 @@
           hassPort = 8123;
           presenceSource = ../../_services/lan-presence;
           presenceDir = "/var/lib/lan-presence";
-          hassGid = toString config.containers.homeassistant.config.users.groups.hass.gid;
         in
         {
+          imports = [ ../../_services/lan-presence-host.nix ];
+
           networking.firewall.interfaces.eth0.allowedTCPPorts = [ hassPort ];
-          systemd.tmpfiles.rules = [ "d ${presenceDir} 0750 root ${hassGid} -" ];
-          systemd.timers.lan-presence = {
-            wantedBy = [ "timers.target" ];
-            timerConfig = {
-              OnBootSec = "30s";
-              OnUnitActiveSec = "30s";
-              AccuracySec = "1s";
-            };
-          };
-          systemd.services.lan-presence = {
-            after = [
-              "network-online.target"
-              "systemd-tmpfiles-setup.service"
-            ];
-            wants = [ "network-online.target" ];
-            path = [
-              pkgs.iproute2
-              pkgs.arp-scan
-            ];
-            serviceConfig = {
-              Type = "oneshot";
-              ExecStart = "${pkgs.python3}/bin/python3 ${presenceSource}/scan.py";
-              TimeoutStartSec = "60s";
-              Group = hassGid;
-              UMask = "0027";
-              CapabilityBoundingSet = [ "CAP_NET_RAW" ];
-              NoNewPrivileges = true;
-              ProtectSystem = "strict";
-              ProtectHome = true;
-              ReadWritePaths = [ presenceDir ];
-            };
-          };
+
+          # The bind mount only grants the container access if its hass GID is
+          # the same one the host service writes the snapshot with.
+          assertions = [
+            {
+              assertion =
+                config.users.groups.hass.gid == config.containers.homeassistant.config.users.groups.hass.gid;
+              message = "lan-presence host group must match the Home Assistant container hass group";
+            }
+          ];
           containers.homeassistant = servicesLib.mkContainer {
             inherit cfg;
             name = "homeassistant";
