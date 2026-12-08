@@ -134,6 +134,11 @@ in
                             {
                               type = "rss";
                               title = "r/selfhosted";
+                              # reddit rate-limits .rss per IP, and two widgets
+                              # with the same cache interval expire on the same
+                              # cycle and hit reddit together. staggered
+                              # intervals keep the two fetches apart.
+                              cache = "2h";
                               feeds = [
                                 {
                                   url = "https://www.reddit.com/r/selfhosted/.rss";
@@ -148,6 +153,7 @@ in
                             {
                               type = "rss";
                               title = "r/homelab";
+                              cache = "3h";
                               feeds = [
                                 {
                                   url = "https://www.reddit.com/r/homelab/.rss";
