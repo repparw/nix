@@ -1,4 +1,4 @@
-{ den, inputs, ... }:
+{ den, ... }:
 {
   flake-file.inputs.home-manager = {
     url = "github:nix-community/home-manager";
@@ -9,72 +9,81 @@
     includes = [
       den.batteries.define-user
       den.batteries.primary-user
-      den.aspects.shell
-      den.aspects.fish
-      den.aspects.editors
-      den.aspects.tmux
-      den.aspects.git
-      den.aspects.git-updater
       den.aspects.ssh
-      den.aspects.secrets
-      den.aspects.ai
-      den.aspects.xdg
     ];
 
     provides.to-hosts =
       { user, ... }:
       {
-        nixos =
-          { config, ... }:
-          let
-            xdg = config.home-manager.users.${user.name}.xdg;
-          in
-          {
-            home-manager = {
-              useGlobalPkgs = true;
-              useUserPackages = true;
-              backupFileExtension = "hm-backup";
-            };
-
-            environment.variables = {
-              NPM_CONFIG_CACHE = "${xdg.cacheHome}/npm";
-              NPM_CONFIG_USERCONFIG = "${xdg.configHome}/npm/npmrc";
-              ANDROID_USER_HOME = "${xdg.dataHome}/android";
-              CARGO_HOME = "${xdg.dataHome}/cargo";
-              CLAUDE_CONFIG_DIR = "${xdg.configHome}/claude";
-              OCI_CLI_CONFIG_FILE = "${xdg.configHome}/oci/config";
-              PULSE_COOKIE = "${xdg.configHome}/pulse/cookie";
-              GOPATH = "${xdg.dataHome}/go";
-              GOBIN = "${xdg.dataHome}/go/bin";
-              WGETRC = "${xdg.configHome}/wget/wgetrc";
-              HISTFILE = "${xdg.stateHome}/bash/history";
-            };
-
-            programs.nh.flake = "${config.home-manager.users.${user.name}.xdg.userDirs.projects}/nix";
-
-            sops.secrets.accessTokens = {
-              sopsFile = ../../secrets/nix.sops.yaml;
-              mode = "0440";
-              owner = user.name;
-            };
-
-            nix = {
-              settings.allowed-users = [ user.name ];
-              extraOptions = ''
-                !include ${config.sops.secrets.accessTokens.path}
-              '';
-            };
-          };
+        nixos.nix.settings.allowed-users = [ user.name ];
       };
 
     user = _: {
-      linger = true;
       description = "repparw";
     };
 
-    homeManager = _: {
-      xdg.enable = true;
-      home.preferXdgDirectories = true;
+    provides.interactive = {
+      nixos =
+        { config, ... }:
+        let
+          xdg = config.home-manager.users.repparw.xdg;
+        in
+        {
+          home-manager = {
+            useGlobalPkgs = true;
+            useUserPackages = true;
+            backupFileExtension = "hm-backup";
+          };
+
+          environment.variables = {
+            NPM_CONFIG_CACHE = "${xdg.cacheHome}/npm";
+            NPM_CONFIG_USERCONFIG = "${xdg.configHome}/npm/npmrc";
+            ANDROID_USER_HOME = "${xdg.dataHome}/android";
+            CARGO_HOME = "${xdg.dataHome}/cargo";
+            CLAUDE_CONFIG_DIR = "${xdg.configHome}/claude";
+            OCI_CLI_CONFIG_FILE = "${xdg.configHome}/oci/config";
+            PULSE_COOKIE = "${xdg.configHome}/pulse/cookie";
+            GOPATH = "${xdg.dataHome}/go";
+            GOBIN = "${xdg.dataHome}/go/bin";
+            WGETRC = "${xdg.configHome}/wget/wgetrc";
+            HISTFILE = "${xdg.stateHome}/bash/history";
+          };
+
+          programs.nh.flake = "${config.home-manager.users.repparw.xdg.userDirs.projects}/nix";
+
+          sops.secrets.accessTokens = {
+            sopsFile = ../../secrets/nix.sops.yaml;
+            mode = "0440";
+            owner = "repparw";
+          };
+
+          nix.extraOptions = ''
+            !include ${config.sops.secrets.accessTokens.path}
+          '';
+        };
+
+      provides.to-users = {
+        includes = [
+          den.aspects.shell
+          den.aspects.fish
+          den.aspects.editors
+          den.aspects.tmux
+          den.aspects.git
+          den.aspects.git-updater
+          den.aspects.secrets
+          den.aspects.ai
+          den.aspects.xdg
+        ];
+
+        user = _: {
+          linger = true;
+        };
+
+        homeManager = _: {
+          xdg.enable = true;
+          home.preferXdgDirectories = true;
+        };
+      };
     };
   };
 }

@@ -1,5 +1,10 @@
 { den, ... }:
 {
+  den.aspects.monitoring.includes = [
+    den.aspects.monitoring._.cloud
+    den.aspects.monitoring._.agent
+  ];
+
   den.aspects.monitoring.provides.agent.includes = [ den.aspects.monitoring._.health ];
   den.aspects.monitoring.provides.agent.nixos =
     { config, lib, ... }:
@@ -241,23 +246,25 @@
 
   };
 
-  den.aspects.monitoring.provides.cloud.nixos = { config, lib, ... }: {
-    sops.secrets.grafana-cloud-write-token = {
-      sopsFile = ../../secrets + "/grafana-cloud-${config.networking.hostName}.sops.yaml";
-      key = "token";
-      restartUnits = [ "alloy.service" ];
+  den.aspects.monitoring.provides.cloud.nixos =
+    { config, lib, ... }:
+    {
+      sops.secrets.grafana-cloud-write-token = {
+        sopsFile = ../../secrets + "/grafana-cloud-${config.networking.hostName}.sops.yaml";
+        key = "token";
+        restartUnits = [ "alloy.service" ];
+      };
+      modules.monitoring.agent.cloud.metrics = lib.mkDefault {
+        url = "https://prometheus-prod-40-prod-sa-east-1.grafana.net/api/prom/push";
+        username = "3689389";
+        tokenFile = config.sops.secrets.grafana-cloud-write-token.path;
+      };
+      modules.monitoring.agent.cloud.logs = lib.mkDefault {
+        url = "https://logs-prod-024.grafana.net/loki/api/v1/push";
+        username = "1840359";
+        tokenFile = config.sops.secrets.grafana-cloud-write-token.path;
+      };
     };
-    modules.monitoring.agent.cloud.metrics = lib.mkDefault {
-      url = "https://prometheus-prod-40-prod-sa-east-1.grafana.net/api/prom/push";
-      username = "3689389";
-      tokenFile = config.sops.secrets.grafana-cloud-write-token.path;
-    };
-    modules.monitoring.agent.cloud.logs = lib.mkDefault {
-      url = "https://logs-prod-024.grafana.net/loki/api/v1/push";
-      username = "1840359";
-      tokenFile = config.sops.secrets.grafana-cloud-write-token.path;
-    };
-  };
 
   den.aspects.monitoring.provides.dashboard.nixos =
     { config, lib, ... }:
