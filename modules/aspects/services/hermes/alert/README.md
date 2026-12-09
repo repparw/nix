@@ -19,34 +19,34 @@ alerts or change deployment/rollback behavior.
    Epsilon `modules.grafana-alert-triage.tokenFile` secret. Grafana's
    native bearer header is sufficient for this endpoint. Do not configure
    a separate HMAC-signature translation service or enable Grafana HMAC
-   for this integration. Leave **Disable
-   resolved message** off for this webhook integration, since resolved events
-   cancel pending investigations. Alternatively, use a separate contact point
-   only after proving that a matching child notification policy will not bypass
-   the existing Discord route.
+   for this integration. Leave **Disable resolved message** off for this
+   webhook integration, since resolved events cancel pending investigations.
+   Alternatively, use a separate contact point only after proving that a
+   matching child notification policy will not bypass the existing Discord
+   route.
 3. The receiver accepts only firing/resolved alert instances with known fleet
    `host` labels. It queues explicitly opted-in alerts with
-   `agent_triage="true"` (or `"1"`) or
-   `hermes_triage="actionable-v1"`. The latter matches the two paused
-   Grafana Cloud rules `hermes_persistent_failed_unit` and
-   `hermes_deployment_paused`, created in the separate Grafana setup.
-   It also accepts `severity="critical"` alerts with an explicit
-   `service` label. For opted-in systemd alerts, the `name` label is
-   used as the service name when `service` is missing.
+   `agent_triage="true"` (or `"1"`) or `hermes_triage="actionable-v1"`. The
+   latter matches the two paused Grafana Cloud rules
+   `hermes_persistent_failed_unit` and `hermes_deployment_paused`, created in
+   the separate Grafana setup. It also accepts `severity="critical"` alerts
+   with an explicit `service` label. For opted-in systemd alerts, the `name`
+   label is used as the service name when `service` is missing.
 4. Events are validated, length-limited, deduplicated by alert fingerprint
-   and start time, and stored under
-   `/var/lib/grafana-alert-triage/events`. Resolved alerts cancel pending
-   investigations. Grafana receives HTTP 202 on successful intake.
-5. The state directory is mounted into the existing Hermes container.
-   An explicitly enrolled `Fleet alert triage` cron job runs every 5 minutes,
-   researches actionable incidents, and reports to Hermes's existing WhatsApp
-   destination. Failed jobs retain pending events for a bounded retry.
+   and start time, and stored under `/var/lib/grafana-alert-triage/events`.
+   Resolved alerts cancel pending investigations. Grafana receives HTTP 202 on
+   successful intake.
+5. The state directory is mounted into the existing Hermes container. The
+   Hermes-side cron gate (`alert_triage_cron.py`), enrollment script
+   (`alert_triage_enroll.py`), and prompt live independently in
+   `repparw/hermes-config` (`ops-scripts/`) and are deployed into
+   `/home/repparw/services/hermes/.hermes/scripts/` on Epsilon (owned by
+   shifted Hermes UID `328025:328025`).
 
 ## Activation is intentionally separate
 
 The receiver stays disabled by default. To activate it, create a dedicated
-encrypted SOPS token and provision it on Epsilon.
-Then configure:
+encrypted SOPS token and provision it on Epsilon. Then configure:
 
 ```nix
 modules.grafana-alert-triage = {
@@ -63,14 +63,15 @@ The listener uses systemd LoadCredential and runs as Epsilon's
 user-namespace-mapped Hermes UID (328025), not root.
 
 After deploying Epsilon, configure the Grafana Cloud contact point, enroll
-`alert_triage_enroll.py` from within Hermes's installed Python environment,
-and use the Grafana contact point's **Custom test** to supply
-`host=epsilon`, `service=test`, and `agent_triage=true` labels. A
-predefined test may return HTTP 202 but queue zero incidents, since the
-receiver deliberately ignores alerts without a known `host` label and
+`alert_triage_enroll.py` (from `repparw/hermes-config`) inside Hermes's
+installed Python environment, and use the Grafana contact point's **Custom
+test** to supply `host=epsilon`, `service=test`, and `agent_triage=true`
+labels. A predefined test may return HTTP 202 but queue zero incidents, since
+the receiver deliberately ignores alerts without a known `host` label and
 triage opt-in. Check receiver journals, persisted events, cron status and
-WhatsApp. Disable or resolve the disposable test alert before leaving. Do not manufacture a
-real production outage. Never commit unredacted Grafana Cloud exports.
+WhatsApp. Disable or resolve the disposable test alert before leaving. Do not
+manufacture a real production outage. Never commit unredacted Grafana Cloud
+exports.
 
 ## Security and boundaries
 

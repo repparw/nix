@@ -1,4 +1,4 @@
-"""Offline tests for the authenticated Grafana incident intake."""
+"""Offline tests for the authenticated Grafana incident HTTP receiver."""
 import importlib.util
 import json
 from pathlib import Path
@@ -29,12 +29,11 @@ def webhook(status="firing", severity="critical", service="authelia", host="epsi
     }
 
 
-class Triage(unittest.TestCase):
+class TriageReceiverTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.state = Path(temp.name) / "state"
-        self.job = {"last_run_at": "before", "last_status": "ok"}
         self.token = Path(temp.name) / "token"
         self.token.write_text("q" * 48)
 
@@ -82,32 +81,18 @@ class Triage(unittest.TestCase):
         labels["name"] = "../unsafe.service"
         self.assertEqual(triage.normalize(failed_unit, 10), [])
 
-    def test_dedup_delivery_and_resolution(self):
+    def test_ingest_deduplicates_and_preserves_resolved_status(self):
         payload = webhook()
         self.assertEqual(triage.ingest(self.state, payload, now=100), 1)
         self.assertEqual(triage.ingest(self.state, payload, now=101), 1)
-        self.assertEqual(len(list((self.state / "events").glob("*.json"))), 1)
-        first = triage.gate(self.state, self.job, now=110)
-        self.assertTrue(first["wakeAgent"])
-        self.assertEqual(first["investigate"][0]["service"], "authelia")
-        self.job["last_run_at"] = "after"
-        self.assertFalse(triage.gate(self.state, self.job, now=120)["wakeAgent"])
+        files = list((self.state / "events").glob("*.json"))
+        self.assertEqual(len(files), 1)
+        self.assertEqual(json.loads(files[0].read_text())["status"], "firing")
         triage.ingest(self.state, webhook(status="resolved"), now=130)
-        self.assertFalse(triage.gate(self.state, self.job, now=140)["wakeAgent"])
+        self.assertEqual(json.loads(files[0].read_text())["status"], "resolved")
+        # A late firing replay must not overwrite a resolved event.
         triage.ingest(self.state, payload, now=150)
-        self.assertFalse(triage.gate(self.state, self.job, now=160)["wakeAgent"])
-
-    def test_resolved_before_cron_does_not_trigger_investigation(self):
-        triage.ingest(self.state, webhook(), now=100)
-        triage.ingest(self.state, webhook(status="resolved"), now=110)
-        self.assertFalse(triage.gate(self.state, self.job, now=120)["wakeAgent"])
-
-    def test_retry_on_failed_cron_job(self):
-        triage.ingest(self.state, webhook(), now=100)
-        self.assertTrue(triage.gate(self.state, self.job, now=120)["wakeAgent"])
-        self.job.update(last_run_at="after", last_status="error")
-        self.assertFalse(triage.gate(self.state, self.job, now=121)["wakeAgent"])
-        self.assertTrue(triage.gate(self.state, self.job, now=1021)["wakeAgent"])
+        self.assertEqual(json.loads(files[0].read_text())["status"], "resolved")
 
     def test_full_queue_preserves_existing_updates_and_requests_retry(self):
         original_limit = triage.MAX_EVENTS

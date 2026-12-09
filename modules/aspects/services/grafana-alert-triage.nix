@@ -9,7 +9,7 @@
     }:
     let
       cfg = config.modules.grafana-alert-triage;
-      alertTriage = import ./hermes-alert/_package.nix { inherit pkgs; };
+      alertTriage = (import ./hermes/_packages.nix { inherit pkgs; }).alert;
       directory = "/var/lib/grafana-alert-triage";
       # systemd-nspawn's private-users shift: Hermes uid/gid 345 on the
       # container maps to 327680 + 345 on the Epsilon host.
