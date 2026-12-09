@@ -175,7 +175,7 @@ in
           nrb = "nh os boot";
           nrt = "nh os test";
 
-          nrsu = "sudo systemctl start nixos-upgrade.service";
+          nrsu = "sudo systemctl start --no-block nixos-upgrade.service; journalctl -fu nixos-upgrade.service";
           nrbu = "nrb";
 
           ln = "ln -i";

@@ -74,8 +74,8 @@
         #    unreachable while the link reports up -- a link down/up resets
         #    the stalled GEM and always recovers (dtype.org; their same
         #    watchdog was the primary protection before their driver patch).
-        #    Skipped while nixos-upgrade is active so a bounce does not
-        #    interrupt an in-flight system upgrade.
+        #    Not deferred for an in-flight nixos-upgrade: if eth0 is wedged
+        #    the upgrade cannot fetch/build either, so bounce regardless.
         systemd.services.eth0-rp1-tx-mitigation = {
           description = "Disable TSO and scatter-gather on eth0 (RP1 macb TX stall mitigation)";
           after = [ "network-pre.target" ];
@@ -111,9 +111,6 @@
                 fi
               fi
               ip -o link show eth0 | grep -q 'state UP' || exit 0
-              if systemctl -q is-active nixos-upgrade.service; then
-                exit 0
-              fi
               gw=$(ip -4 route show default | awk '{print $3; exit}')
               [ -n "$gw" ] || exit 0
               if ! ping -c 3 -W 2 -I eth0 "$gw" >/dev/null 2>&1; then
