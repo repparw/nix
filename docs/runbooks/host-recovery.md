@@ -10,8 +10,9 @@ tags: [runbook, recovery, backups, pi, epsilon, impermanence]
 # Restore host state from offsite backups
 
 Use native Restic to inspect and restore the daily offsite snapshots. The
-manual `host-recovery` command has been retired. Existing snapshots and local
-`/var/lib/host-recovery` artifacts remain intact and covered by daily backups.
+manual `host-recovery` command is retired. Existing snapshots and local
+`/var/lib/host-recovery` artifacts remain intact and stay covered by the daily
+backups.
 
 ## Inspect scope and consistency
 
@@ -51,8 +52,8 @@ The [scheduled offsite operation](fleet-operations.md) refreshes its registered
 native producers before upload. Start `restic-backups-offsite.service` to run
 that same path manually.
 Other live pi and epsilon filesystem copies do not stop databases. Old
-`application-state.tar` checkpoints, when present, describe their capture time;
-this change does not refresh them. See [Restore service backups](restore-service-backups.md).
+`application-state.tar` checkpoints, when present, describe their capture time.
+This change does not refresh them. See [Restore service backups](restore-service-backups.md).
 Before repartitioning or discarding state beyond daily scope, make and verify
 an independent checkpoint of that state and preserve the boot layout.
 
@@ -131,9 +132,9 @@ to a running host. Recreate swap rather than restoring its contents.
 
 The personal Age recipient in `.sops.yaml` matches the Age conversion of
 alpha's user SSH public key, `~/.ssh/id_ed25519.pub`. Its corresponding private
-SSH key can recreate the Age identity; a separate Age key file is unnecessary.
+SSH key can recreate the Age identity. A separate Age key file is unnecessary.
 The owner reports three SSH keys stored in Bitwarden. Confirm the matching
-entry by testing a copy retrieved from the vault; possession of the key on
+entry by testing a copy retrieved from the vault. Possession of the key on
 alpha alone does not verify the off-fleet backup.
 
 Locate that identity in a password manager or offline storage. Compare its
