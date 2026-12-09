@@ -1,7 +1,7 @@
 name: ci
-# Ordinary PR/push runs get compact titles; dispatches retain their inputs.
+# Ordinary PR/push runs get compact titles.
 run-name: >-
-  ${{ github.event_name == 'pull_request' && format('PR #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title) || (github.event_name == 'push' && 'main push' || format('validate sha={0} watchers={1}{2}', inputs.expected_sha || 'none', inputs.upstream_watcher || 'none', inputs.hermes_update && ' hermes=true' || '')) }}
+  ${{ github.event_name == 'pull_request' && format('PR #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title) || (github.event_name == 'push' && 'main push' || 'manual validate') }}
 on:
   push:
     branches: [main]

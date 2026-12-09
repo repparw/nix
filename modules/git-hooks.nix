@@ -65,7 +65,6 @@
             format = {
               enable = true;
               entry = "${pkgs.lib.getExe config.formatter} --tree-root . --walk filesystem --no-cache --fail-on-change";
-              files = "\\.(nix|md|sh)$";
               require_serial = true;
               before = [ "write-flake" ];
             };

@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 const documentation = 'formatting agent-docs';
 const lightweight = 'formatting sops-files change-detection agent-docs worktree-bootstrap-guard check-flake-file deploy-schema ci-workflow tofu home-state-backup';
-const configuration = 'ci-package-targets service-definitions service-host-inventory host-nat host-persistence pi-image-configuration backup-exports wealthfolio-backup monitoring-fleet btrfs-health fleet-failed-units pi-services-export coredump-collector hermes-crash-triage free-model-watch hermes-package-triage grafana-alert-triage bna-bills browse-mcp lan-presence free-games-claimer generated-shellcheck fleet-cli';
+const isolated = 'alpha pi epsilon host-persistence-vm pre-commit';
 
 const full = reason => ({
   runHosts: true,
@@ -12,7 +12,7 @@ const full = reason => ({
   runUpstreamTests: true,
   checkMatrix: { include: [
     { group: 'lightweight', checks: lightweight },
-    { group: 'configuration', checks: configuration },
+    { group: 'configuration', checks: ['@rest', ...`${lightweight} ${isolated}`.split(' ').map(c => `!${c}`)].join(' ') },
   ] },
   reason,
 });

@@ -6,6 +6,7 @@ _: {
         runtimeInputs = with pkgs; [
           nixfmt
           deadnix
+          opentofu
           prettier
           shellcheck
         ];
@@ -33,6 +34,14 @@ _: {
             command = "shellcheck";
             type = "diagnostic";
             includes = [ "*.sh" ];
+          };
+          formatter.tofu = {
+            command = "tofu";
+            options = [ "fmt" ];
+            includes = [
+              "*.tf"
+              "*.tfvars"
+            ];
           };
         };
       };
