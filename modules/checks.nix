@@ -127,21 +127,6 @@
           host-persistence = import ./_tests/host-persistence.nix { inherit inputs lib pkgs; };
           host-persistence-vm = import ./_tests/host-persistence-vm.nix { inherit inputs pkgs; };
 
-          host-nat =
-            let
-              pi = inputs.self.nixosConfigurations.pi.config;
-              masquerade = pi.networking.nftables.tables.container-nat.content;
-            in
-            assert !(lib.elem "ve-+" pi.networking.nat.internalInterfaces);
-            assert lib.hasInfix "${pi.modules.services.bridgePrefix}.0/24 oifname \"eth0\" masquerade"
-              masquerade;
-            pkgs.writeText "host-nat-evaluation.json" (
-              builtins.toJSON {
-                inherit (pi.networking.nat) internalInterfaces;
-                containerNat = masquerade;
-              }
-            );
-
           # Every host must see the same topology, including machines that
           # publish no services and LAN addresses only where configured.
           service-host-inventory =

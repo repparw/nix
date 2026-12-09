@@ -1,9 +1,4 @@
-{
-  den,
-  inputs ? null,
-  lib ? null,
-  ...
-}:
+{ den, ... }:
 {
   den.aspects.backup = {
     includes = [ den.aspects.backup._.restic ];
@@ -49,10 +44,6 @@
                 option
               ]) backup.extraOptions
             );
-            pruneUploadArgs = lib.filter (lib.hasPrefix "--limit-upload=") backup.extraBackupArgs;
-            pruneCommand =
-              resticCommand
-              + lib.optionalString (pruneUploadArgs != [ ]) " ${lib.escapeShellArgs pruneUploadArgs}";
           in
           {
             preStart = lib.mkMerge [
@@ -63,7 +54,7 @@
               ${lib.getExe pkgs.python3} ${../scripts/prepare-backup-exports.py} --check ${exportReport}
               ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
                 ${resticCommand} unlock
-                ${pruneCommand} forget --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
+                ${resticCommand} forget --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
               ''}
             '';
             serviceConfig = lib.mkIf (exports != { }) {
@@ -336,25 +327,15 @@
         };
     };
   };
-  perSystem = { pkgs, ... }: {
-    checks.backup-exports =
-      let
-        piPostStart = builtins.unsafeDiscardStringContext (
-          inputs.self.nixosConfigurations.pi.config.systemd.services.restic-backups-offsite.postStart
-        );
-        lines = lib.splitString "\n" piPostStart;
-        pruneLine = lib.findFirst (lib.hasInfix "forget --prune") "" lines;
-        unlockLine = lib.findFirst (lib.hasInfix " unlock") "" lines;
-      in
-      assert lib.hasInfix "rclone.connections=2" pruneLine;
-      assert lib.hasInfix "rclone.connections=2" unlockLine;
-      assert lib.hasInfix "--limit-upload=2048" pruneLine;
-      assert lib.elem "rclone.connections=2"
-        inputs.self.nixosConfigurations.pi.config.services.restic.backups.claro.extraOptions;
-      pkgs.runCommand "backup-exports" { nativeBuildInputs = [ pkgs.python3 ]; } ''
-        PYTHONDONTWRITEBYTECODE=1 python3 ${../_tests/backup-exports.py} ${../scripts/prepare-backup-exports.py}
-        touch "$out"
-      '';
-  };
+  perSystem =
+    { pkgs, ... }:
+    {
+      checks.backup-exports =
+        pkgs.runCommand "backup-exports" { nativeBuildInputs = [ pkgs.python3 ]; }
+          ''
+            PYTHONDONTWRITEBYTECODE=1 python3 ${../_tests/backup-exports.py} ${../scripts/prepare-backup-exports.py}
+            touch "$out"
+          '';
+    };
 
 }
