@@ -78,39 +78,11 @@
                   ps.pyjwt
                   ps.requests
                 ]);
-                # Keep the client package custom because it is not present in
-                # the pinned nixpkgs. Upstream v5.40.0 includes the stale
-                # smart_network history fix used by the AX23 v2 presence test.
-                tplinkrouterc6u-custom =
-                  pkgs.home-assistant.python3Packages.callPackage ../../_packages/tplinkrouterc6u.nix
-                    { };
               in
               {
                 # The nspawn unit PATH omits system packages, so the
                 # ssh binary must be added to the service path explicitly.
                 systemd.services.home-assistant.path = [ pkgs.openssh ];
-                # Materialize previously Nix-managed Marketplace components
-                # before nixpkgs' preStart removes /nix/store symlinks so the
-                # cutover deploy keeps auth_oidc and adaptive_lighting intact
-                # and writable for future Marketplace updates.
-                systemd.services.home-assistant.preStart = lib.mkBefore ''
-                  for component in auth_oidc adaptive_lighting; do
-                    path="/var/lib/hass/custom_components/$component"
-                    if [ -L "$path" ] && [[ "$(readlink "$path")" == /nix/store/* ]]; then
-                      target="$(readlink -f "$path")"
-                      if [ -d "$target" ]; then
-                        tmp="$(mktemp -d "/var/lib/hass/custom_components/.$component.XXXXXX")"
-                        if cp -rL --no-preserve=ownership "$target/." "$tmp/" && chmod -R u+w "$tmp"; then
-                          rm "$path"
-                          mv "$tmp" "$path"
-                        else
-                          rm -rf "$tmp"
-                          exit 1
-                        fi
-                      fi
-                    fi
-                  done
-                '';
                 environment.etc."lan-presence/visitor".source = pkgs.writeShellScript "lan-presence-visitor" ''
                   exec ${visitorPython}/bin/python3 ${presenceSource}/tplink_visitors.py "$@"
                 '';
@@ -138,20 +110,9 @@
                   # preStart `ln -fns` fail on the next restart. Their Python
                   # runtime dependencies still live in extraPackages because
                   # NixOS wraps hass with --skip-pip.
-                  customComponents = [
-                    lanPresence
-                    # Device_tracker presence from the router; replaces the
-                    # HACS-managed install tested live. The config entry
-                    # (credentials, 60 s polling, 300 s offline timeout)
-                    # stays in the host storage.
-                    (pkgs.callPackage ../../_packages/tplink-router-ha.nix {
-                      tplinkrouterc6u = tplinkrouterc6u-custom;
-                    })
-                  ];
+                  customComponents = [ lanPresence ];
                   extraPackages =
-                    ps:
-                    with ps;
-                    [
+                    ps: with ps; [
                       aiogithubapi # hacs
                       aiofiles
                       jinja2
@@ -160,9 +121,6 @@
                       litellm
                       pyyaml # ai_automation_suggester
                       pkgs.openssh
-                    ]
-                    ++ [
-                      tplinkrouterc6u-custom # tplink_router
                     ];
                 };
                 networking.firewall.allowedTCPPorts = [ 8123 ];
