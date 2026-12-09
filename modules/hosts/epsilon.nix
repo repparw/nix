@@ -222,7 +222,6 @@
           iifname "ve-*" oifname "eth0" accept comment "container internet egress"
           iifname "eth0" oifname "ve-*" ct state established,related accept comment "container internet replies"
           iifname "ve-glance" oifname "tailscale0" ip daddr { ${config.modules.services.hostAddresses.alpha}, ${config.modules.services.hostAddresses.pi} } accept comment "glance monitor checks via tailscale"
-          iifname "ve-glance" oifname "ve-paperless" ip daddr ${config.containers.paperless.localAddress} tcp dport ${toString config.modules.services.definitions.paperless.port} accept comment "glance paperless monitor check"
           iifname "ve-hermes" oifname "tailscale0" ip daddr { ${config.modules.services.hostAddresses.alpha}, ${config.modules.services.hostAddresses.pi} } accept comment "hermes egress to home hosts via tailscale"
           iifname "tailscale0" oifname { "ve-glance", "ve-hermes" } ct state established,related accept comment "container tailscale replies"
         '';
