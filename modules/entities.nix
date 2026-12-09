@@ -1,10 +1,22 @@
 { ... }:
 {
   den.hosts = {
-    x86_64-linux.alpha = {
-      serviceAddress = "100.80.210.20";
-      lanAddress = "192.168.0.18";
-      users.repparw = { };
+    x86_64-linux = {
+      alpha = {
+        serviceAddress = "100.80.210.20";
+        lanAddress = "192.168.0.18";
+        users.repparw = { };
+      };
+
+      iota = {
+        serviceAddress = "100.81.73.3";
+        users.repparw.classes = [ ];
+      };
+
+      mu = {
+        serviceAddress = "100.92.101.78";
+        users.repparw.classes = [ ];
+      };
     };
 
     aarch64-linux = {
