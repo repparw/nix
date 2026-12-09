@@ -31,33 +31,37 @@ def read_snapshot():
 
 async def async_setup_entry(hass, entry, async_add_entities):
     registry = er.async_get(hass)
-    legacy = {}
+    known = {}
     for entity in registry.entities.values():
-        if entity.domain == "device_tracker" and entity.platform == "tplink_router":
+        if entity.domain != "device_tracker":
+            continue
+        if entity.platform == DOMAIN and entity.unique_id:
+            known[entity.unique_id.lower()] = entity
+        elif entity.platform == "tplink_router":
             mac = from_legacy_unique_id(entity.unique_id)
-            if mac:
-                legacy[mac] = entity
+            if mac and mac not in known:
+                known[mac] = entity
     trackers = {}
     previous = None
 
     async def refresh(_now=None):
         nonlocal previous
         current = await hass.async_add_executor_job(read_snapshot)
-        for mac in legacy.keys() | (current or {}).keys():
+        for mac in known.keys() | (current or {}).keys():
             if mac not in trackers:
-                old_entity = legacy.get(mac)
-                tracker = trackers[mac] = LanTracker(mac, old_entity)
+                existing = known.get(mac)
+                tracker = trackers[mac] = LanTracker(mac, existing)
                 if registry.async_get_entity_id("device_tracker", DOMAIN, mac) is None:
-                    object_id = old_entity.entity_id.split(".", 1)[1] if old_entity else "device"
+                    object_id = existing.entity_id.split(".", 1)[1] if existing else "device"
                     entity = registry.async_get_or_create(
                         "device_tracker", DOMAIN, mac,
                         config_entry=entry,
                         suggested_object_id=f"lan_{object_id}",
                         original_name=tracker.name,
                     )
-                    if old_entity:
-                        labels = set(old_entity.labels)
-                        if old_entity.disabled_by:
+                    if existing:
+                        labels = set(existing.labels)
+                        if existing.disabled_by:
                             labels.add("tptk_ignored")
                         if labels:
                             registry.async_update_entity(entity.entity_id, labels=labels)
@@ -74,7 +78,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
             for mac, home in current.items():
                 if home == previous.get(mac, False):
                     continue
-                if home and mac not in previous and mac not in legacy:
+                if home and mac not in previous and mac not in known:
                     event = "new_device"
                 else:
                     event = "device_online" if home else "device_offline"
