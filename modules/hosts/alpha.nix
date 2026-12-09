@@ -13,7 +13,6 @@
       den.aspects.media-stack
       den.aspects.monitoring
       den.aspects.notifications
-      den.aspects.repparw._.interactive
       den.aspects.workstation
       den.aspects.nixos-services._.firmware
       den.aspects.nixos-services._.coredump-watch

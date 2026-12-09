@@ -2,7 +2,12 @@
 {
   den.aspects.system = {
     nixos =
-      { config, pkgs, ... }:
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
       {
         i18n.defaultLocale = "en_IE.UTF-8";
         i18n.extraLocaleSettings.LC_MONETARY = "es_AR.UTF-8";
@@ -24,10 +29,8 @@
 
         services.earlyoom.enable = true;
 
-        environment.systemPackages = with pkgs; [
-          openssh-askpass
-          vim
-        ];
+        environment.systemPackages =
+          [ pkgs.openssh-askpass ] ++ lib.optional (!(pkgs ? repparw-neovim)) pkgs.neovim;
         environment.variables = {
           SUDO_ASKPASS = "${pkgs.openssh-askpass}/libexec/gtk-ssh-askpass";
           NIXOS_OZONE_WL = "1";

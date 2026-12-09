@@ -4,23 +4,12 @@
     includes = [
       den.aspects.desktop
       den.aspects.gaming
+      den.aspects.networking._.wireless
       den.aspects.nix-index
       den.aspects.nixvim
+      den.aspects.repparw._.interactive
       den.aspects.streaming
     ];
-
-    nixos =
-      { lib, ... }:
-      {
-        networking.wireless.iwd = {
-          enable = true;
-          settings = {
-            General.AddressRandomization = "network";
-            Settings.AutoConnect = true;
-          };
-        };
-        systemd.services.iwd.wantedBy = lib.mkForce [ ];
-      };
   };
 
   den.aspects.server = {

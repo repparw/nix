@@ -13,22 +13,17 @@
         lib,
         ...
       }:
-      let
-        hasNixvim = pkgs ? repparw-neovim;
-        editor = if hasNixvim then "nvim" else "vim";
-        nvim = pkgs.repparw-neovim.extend (config.stylix.targets.nixvim.exportedModule or { });
-      in
       {
         home.sessionVariables = {
-          EDITOR = editor;
-          VISUAL = "$EDITOR";
-        }
-        // lib.optionalAttrs hasNixvim {
           MANPAGER = "nvim +Man!";
+          EDITOR = "nvim";
+          VISUAL = "$EDITOR";
         };
 
         home.packages =
-          lib.optional hasNixvim nvim
+          lib.optional (pkgs ? repparw-neovim) (
+            pkgs.repparw-neovim.extend (config.stylix.targets.nixvim.exportedModule or { })
+          )
           ++ (with pkgs; [
             curl
             wget
@@ -75,7 +70,7 @@
 
                 cp "$target" "$temp"
 
-                if ${editor} "$temp"; then
+                if nvim "$temp"; then
                   rm "$file"
                   mv "$temp" "$file"
                   echo "Saved."

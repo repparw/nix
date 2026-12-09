@@ -1,5 +1,18 @@
 _: {
   den.aspects.networking = {
+    provides.wireless.nixos =
+      { lib, ... }:
+      {
+        networking.wireless.iwd = {
+          enable = true;
+          settings = {
+            General.AddressRandomization = "network";
+            Settings.AutoConnect = true;
+          };
+        };
+        systemd.services.iwd.wantedBy = lib.mkForce [ ];
+      };
+
     nixos =
       { lib, ... }:
       {
