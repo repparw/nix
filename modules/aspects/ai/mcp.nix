@@ -40,11 +40,20 @@
   den.aspects.ai.provides.browse-desktop.homeManager =
     { config, pkgs, ... }:
     let
+      heliumBrowse = pkgs.writeShellScriptBin "helium-browse" ''
+        profile_dir="''${XDG_CONFIG_HOME:-$HOME/.config}/net.imput.helium"
+        exec ${lib.getExe' config.programs.helium.package "helium"} \
+          --user-data-dir="$profile_dir" \
+          --silent-debugger-extension-api \
+          --password-store=basic \
+          "$@"
+      '';
       browseMcp = pkgs.writeShellScriptBin "browse-mcp" ''
+        profile_dir="''${XDG_CONFIG_HOME:-$HOME/.config}/net.imput.helium"
         exec ${lib.getExe pkgs.python3} ${../../scripts/browse-mcp-lazy.py} \
           ${lib.getExe pkgs.opencode-browse} \
-          ${lib.getExe' config.programs.helium.package "helium"} \
-          ${lib.getExe' pkgs.procps "pgrep"}
+          ${lib.getExe heliumBrowse} \
+          "$profile_dir"
       '';
     in
     {
@@ -78,7 +87,7 @@
                 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"opencode","version":"1"}}}'
                 printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
               } | timeout 15 ${lib.getExe pkgs.python3} ${../../scripts/browse-mcp-lazy.py} \
-                ${lib.getExe browse} /missing-helium ${lib.getExe' pkgs.procps "pgrep"} \
+                ${lib.getExe browse} /missing-helium "$HOME/.config/net.imput.helium" \
                 > "$TMPDIR/response.json"
               jq -se '
                 any(.[]; .id == 1 and .result.serverInfo.name == "browse" and .result.serverInfo.version == "${browse.version}")
@@ -94,7 +103,7 @@
                 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"codex","version":"1"}}}'
                 printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
               } | timeout 15 ${lib.getExe pkgs.python3} ${../../scripts/browse-mcp-lazy.py} \
-                ${lib.getExe browse} /missing-helium ${lib.getExe' pkgs.procps "pgrep"} \
+                ${lib.getExe browse} /missing-helium "$HOME/.config/net.imput.helium" \
                 > "$TMPDIR/execute-response.json"
               jq -se '
                 any(.[]; .id == 1 and (
