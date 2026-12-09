@@ -11,7 +11,6 @@ let
     "enamippconapkdmgfgjchkhakpfinmaj"
     "bnomihfieiccainjcjblhegjgglakjdd"
     "dbepggeogbaibhgnhhndojpepiihcmeb"
-    "mfnicocicmmlkpjnaffgihfjhdgjkdjg"
   ];
 
 in
@@ -353,6 +352,12 @@ in
         imports = [ inputs.helium-nix.homeModules.default ];
 
         home.packages = [
+          (pkgs.writeShellScriptBin "helium-ecoportal" ''
+            exec ${heliumPackage}/bin/helium \
+              --user-data-dir="''${XDG_CONFIG_HOME:-$HOME/.config}/helium-ecoportal" \
+              --class=helium-ecoportal \
+              "$@"
+          '')
           (pkgs.writers.writePython3Bin "webapp" { flakeIgnore = [ "E501" ]; } ''
             import os
             import sys
@@ -373,6 +378,20 @@ in
             ])
           '')
         ];
+
+        xdg.desktopEntries.helium-ecoportal = {
+          name = "Helium (ecoPortal)";
+          genericName = "Web Browser";
+          comment = "Isolated Helium profile for ecoPortal work";
+          exec = "helium-ecoportal %U";
+          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
+          terminal = false;
+          categories = [
+            "Network"
+            "WebBrowser"
+          ];
+          settings.StartupWMClass = "helium-ecoportal";
+        };
 
         home.file = {
           ".config/tridactyl/themes/stylix.css" = lib.mkIf hasStylix {
@@ -590,8 +609,6 @@ in
             flags = [
               "--ozone-platform-hint=auto"
               "--force-renderer-accessibility"
-              "--silent-debugger-extension-api"
-              "--password-store=basic"
             ];
           };
         };

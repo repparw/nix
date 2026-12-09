@@ -5,6 +5,7 @@ import json
 import os
 import re
 from pathlib import Path
+import socket
 import subprocess
 import sys
 from threading import Thread
@@ -123,7 +124,30 @@ def connected(browse):
         return False
 
 
-def ensure_browser(browse, helium, pgrep):
+def profile_running(profile_dir):
+    lock = Path(profile_dir) / "SingletonLock"
+    try:
+        target = os.readlink(lock)
+    except OSError:
+        return False
+    host, sep, pid_text = target.rpartition("-")
+    if not sep or host != socket.gethostname() or not pid_text.isdigit():
+        return False
+    pid = int(pid_text)
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return False
+    return b"helium" in cmdline.lower()
+
+
+def ensure_browser(browse, helium, profile_dir):
     if connected(browse):
         return
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/tmp/browse-{os.getuid()}"))
@@ -141,14 +165,7 @@ def ensure_browser(browse, helium, pgrep):
             pass
         if connected(browse):
             return
-        try:
-            running = subprocess.run(
-                [pgrep, "-u", str(os.getuid()), "-x", "helium"],
-                stdout=subprocess.DEVNULL, timeout=2,
-            ).returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
-            running = False
-        if not running:
+        if not profile_running(profile_dir):
             try:
                 subprocess.Popen([helium], stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -165,7 +182,7 @@ def ensure_browser(browse, helium, pgrep):
 
 
 def main():
-    browse, helium, pgrep = sys.argv[1:]
+    browse, helium, profile_dir = sys.argv[1:]
     child = subprocess.Popen([browse, "mcp"], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=sys.stderr.buffer)
     pump = Thread(target=forward_output, args=(child.stdout,), daemon=True)
@@ -173,7 +190,7 @@ def main():
     try:
         for line in sys.stdin.buffer:
             if needs_browser(line):
-                ensure_browser(browse, helium, pgrep)
+                ensure_browser(browse, helium, profile_dir)
             try:
                 child.stdin.write(line)
                 child.stdin.flush()
