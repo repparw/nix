@@ -16,6 +16,11 @@
           fsType = "ext4";
         };
 
+        "/boot" = {
+          device = "/dev/disk/by-uuid/fb773a80-18eb-4cc4-bf2d-1f222bf8a207";
+          fsType = "ext4";
+        };
+
         "/boot/efi" = {
           device = "/dev/disk/by-uuid/580C-A9D7";
           fsType = "vfat";
