@@ -44,7 +44,6 @@ Procedures that cannot be recovered by reading the configuration:
 - [Fleet operations and deployment recovery](.agents/skills/fleet-operations/SKILL.md)
 - [Offsite host recovery](docs/runbooks/host-recovery.md)
 - [Changing persistent storage](docs/runbooks/host-persistence.md)
-- [Manual update rollback](docs/runbooks/update-rollback.md)
 
 The configuration started from the upstream `vic/den` template and has since
 been adapted for this fleet.

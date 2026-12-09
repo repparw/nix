@@ -47,20 +47,12 @@ The Nix configuration and export scripts define backup selection and behavior.
 Use [host recovery](host-recovery.md) and
 [service restoration](restore-service-backups.md) to recover data.
 
-## Host auto-upgrade and recovery
+## Host auto-upgrade
 
-Each host runs `nixos-upgrade.timer` (03:30 + up to 10min jitter). Its
-`ExecCondition` resolves `github:repparw/nix/main`, checks that the exact SHA
-passed `ci.yml`, skips if the host is already at that revision, and pins the
-verified SHA in `/run/nixos-upgrade-target-rev` for `nixos-rebuild build`.
-
-`system.autoUpgrade.rollback` activates live switches via `test` under an
-independent transient rollback guard (`timeout = "60s"`), verifies `sshd` and
-`tailscaled`, and only then commits the generation to the system profile and
-bootloader. Headless servers (`pi`, `epsilon`) reboot into new kernels/initrds
-within `rebootWindow` (`03:00`–`05:00`); `alpha` stays on live switches with
-manual reboots. Application failures are monitored independently and
-investigated, not automatically rolled back.
+Each host runs `nixos-upgrade.timer` with an exact-SHA `ci.yml` gate and
+`system.autoUpgrade.rollback` (live-switch rollback on failed activation or
+`sshd`/`tailscaled` health check). Application failures are monitored
+independently and investigated, not automatically rolled back.
 
 Inspect a host's upgrade log after a failure:
 
@@ -69,8 +61,7 @@ journalctl -u nixos-upgrade -b --no-pager
 fleet debug alpha
 ```
 
-If automatic rollback cannot restore an earlier generation, follow
-[manual rollback](update-rollback.md). The [verification skill](../../.agents/skills/verify-fleet-change/SKILL.md)
+The [verification skill](../../.agents/skills/verify-fleet-change/SKILL.md)
 does not change live hosts.
 
 ## Storage and firmware safeguards
