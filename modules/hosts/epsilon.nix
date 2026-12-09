@@ -66,6 +66,12 @@
           environmentFile = config.sops.secrets.bnaBillsEnv.path;
         };
 
+        sops.secrets.automationsEnv = {
+          sopsFile = ../../secrets/automations-epsilon.sops.yaml;
+          restartUnits = [ "urlwatch.service" ];
+        };
+        modules.automations.envFile = config.sops.secrets.automationsEnv.path;
+
         modules.services.bridgePrefix = "10.231.137";
         modules.monitoring.health.disks = [
           {
