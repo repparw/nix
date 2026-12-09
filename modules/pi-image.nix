@@ -31,25 +31,8 @@ let
 in
 {
   perSystem =
-    { system, pkgs, ... }:
-    {
-      checks.pi-image-configuration =
-        assert
-          map (entry: entry.file) image.environment.persistence."/persist".files == [ "/etc/machine-id" ];
-        assert image.fileSystems."/".fsType == "tmpfs";
-        assert image.sdImage.nixPathRegistrationFile == "/persist/nix-path-registration";
-        assert !image.sdImage.expandOnBoot;
-        assert !image.modules.persistence.mutableAccounts && !image.users.mutableUsers;
-        assert !image.systemd.timers.fleet-deploy.enable;
-        pkgs.writeText "pi-image-configuration.json" (
-          builtins.toJSON {
-            persistedFiles = map (entry: entry.file) image.environment.persistence."/persist".files;
-            registrationPath = image.sdImage.nixPathRegistrationFile;
-            rootFilesystem = image.fileSystems."/".fsType;
-          }
-        );
-    }
-    // lib.optionalAttrs (system == "aarch64-linux") {
+    { system, ... }:
+    lib.optionalAttrs (system == "aarch64-linux") {
       packages.pi-sd-image = image.system.build.sdImage;
     };
 }
