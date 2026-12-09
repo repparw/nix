@@ -327,8 +327,11 @@
               # on the entire Alpha host closure.
               alpha = inputs.self.nixosConfigurations.alpha.config;
               alphaHomeState = map builtins.unsafeDiscardStringContext alpha.modules.backup.homeState;
+              alphaHomeStateExcludes = map builtins.unsafeDiscardStringContext alpha.modules.backup.homeStateExcludes;
               rsyncJobs = builtins.attrNames alpha.services.rsync.jobs;
               resticPaths = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.offsite.paths;
+              offsiteExcludes = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.offsite.exclude;
+              claroExcludes = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.claro.exclude;
               offsiteArgs = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.offsite.extraBackupArgs;
               claroArgs = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.claro.extraBackupArgs;
             in
@@ -366,8 +369,20 @@
                                   index(".config/net.imput.helium/Default/Preferences") != null and
                                   index(".config/net.imput.helium/Default/Sessions/") != null and
                                   index(".config/net.imput.helium/Local State") != null and
-                                  index("Projects/nix/infra/terraform.tfstate") != null
+                                  index("Projects/nix/infra/terraform.tfstate") != null and
+                                  index("Projects/work/ecoportal/") != null
                                 ' >/dev/null
+                                home_state_excludes='${builtins.toJSON alphaHomeStateExcludes}'
+                                printf '%s' "$home_state_excludes" | jq -e '
+                                  index("/Projects/work/ecoportal/sandbox/tickets/") != null
+                                ' >/dev/null
+                                for excludes in '${builtins.toJSON offsiteExcludes}' '${builtins.toJSON claroExcludes}'; do
+                                  printf '%s' "$excludes" | jq -e '
+                                    index("/home/repparw/Projects/work/*/sandbox/tickets/**") != null and
+                                    index("/home/repparw/Projects/work/**/*.raw.*") != null and
+                                    index("/home/repparw/Projects/work/**/*vault*.json") != null
+                                  ' >/dev/null
+                                done
                                 jobs='${builtins.toJSON rsyncJobs}'
                                 printf '%s' "$jobs" | jq -e '(index("bupstate") == null) and (index("buptohdd") == null)' >/dev/null
                                 paths='${builtins.toJSON resticPaths}'

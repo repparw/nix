@@ -66,6 +66,9 @@
           excludes = [
             "${config.users.users.repparw.home}/.config/heroic/**"
             "${config.users.users.repparw.home}/Documents/Memorias/**"
+            "${config.users.users.repparw.home}/Projects/work/*/sandbox/tickets/**"
+            "${config.users.users.repparw.home}/Projects/work/**/*.raw.*"
+            "${config.users.users.repparw.home}/Projects/work/**/*vault*.json"
           ];
           homeState = [
             ".config/moonshine/"
@@ -109,11 +112,13 @@
             "Projects/nix/infra/terraform.tfstate"
             "Projects/nix/infra/router/terraform.tfstate"
             "Projects/nix/infra/router/inventory.auto.tfvars"
+            "Projects/work/ecoportal/"
             ".local/share/opencode/"
           ];
           homeStateExcludes = [
             "/.local/share/opencode/log/"
             "/.local/share/opencode/tool-output/"
+            "/Projects/work/ecoportal/sandbox/tickets/"
           ];
           homeStateCritical = [
             "Projects/nix/infra/terraform.tfstate"
