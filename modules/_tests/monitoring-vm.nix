@@ -3,6 +3,8 @@ let
   monitoring = (import ../aspects/monitoring.nix { den = null; }).den.aspects.monitoring.provides;
   health =
     (import ../aspects/monitoring-health.nix { den = null; }).den.aspects.monitoring.provides.health;
+  persistenceSchema =
+    (import ../aspects/persistence.nix { inherit inputs; }).den.aspects.persistence.provides.schema.nixos;
   password = pkgs.writeText "cloud-fixture-password" "vm-test-credential";
   users = pkgs.runCommand "cloud-fixture-users" { nativeBuildInputs = [ pkgs.mkpasswd ]; } ''
     hash=$(mkpasswd --method=bcrypt --rounds=4 --stdin < ${password})
@@ -95,103 +97,106 @@ pkgs.testers.runNixOSTest {
         system.stateVersion = "26.05";
       };
     };
-    client = { lib, ... }: {
-      imports = [
-        monitoring.agent.nixos
-        monitoring.persist.nixos
-        health.nixos
-        (inputs.impermanence + "/nixos.nix")
-      ];
-      options.modules.services = lib.mkOption { type = lib.types.attrs; };
-      options.modules.backup.exports = lib.mkOption {
-        type = lib.types.attrs;
-        default = { };
-      };
-      options.modules.fleet-unit-state.snapshot = lib.mkOption { type = lib.types.package; };
-      options.modules.fleet-reboot.predicate = lib.mkOption { type = lib.types.package; };
-      config = {
-        modules.fleet-unit-state.snapshot = pkgs.writeShellScriptBin "fleet-unit-snapshot" "exit 0";
-        modules.fleet-reboot.predicate = pkgs.writeShellScriptBin "fleet-reboot-required" "exit 1";
-        modules.services = {
-          domain = "example.test";
-          definitions = lib.genAttrs [ "fixture" "logintrap" ] (name: {
-            monitor = true;
-            hostname = "cloud";
-            port = 443;
-            auth = "bypass";
-            healthcheck = if name == "fixture" then "/healthz" else "/login-only";
-          });
-        };
-        networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
-          {
-            address = "192.168.1.2";
-            prefixLength = 24;
-          }
+    client =
+      { config, lib, ... }:
+      {
+        imports = [
+          monitoring.agent.nixos
+          persistenceSchema
+          health.nixos
+          (inputs.impermanence + "/nixos.nix")
         ];
-        virtualisation.diskImage = null;
-        virtualisation.emptyDiskImages = [ 1024 ];
-        virtualisation.fileSystems."/persist" = {
-          device = "/dev/disk/by-label/alloy-persist";
-          fsType = "ext4";
-          neededForBoot = true;
-          noCheck = true;
+        options.modules.services = lib.mkOption { type = lib.types.attrs; };
+        options.modules.backup.exports = lib.mkOption {
+          type = lib.types.attrs;
+          default = { };
         };
-        boot.initrd.systemd.storePaths = [
-          pkgs.e2fsprogs
-          pkgs.util-linux
-        ];
-        boot.initrd.systemd.services.prepare-alloy-disk = {
-          wantedBy = [ "initrd.target" ];
-          requiredBy = [ "sysroot-persist.mount" ];
-          before = [ "sysroot-persist.mount" ];
-          after = [ "dev-vda.device" ];
-          requires = [ "dev-vda.device" ];
-          unitConfig.DefaultDependencies = false;
-          serviceConfig.Type = "oneshot";
-          script = "if ! ${pkgs.util-linux}/bin/blkid /dev/vda; then ${pkgs.e2fsprogs}/bin/mkfs.ext4 -L alloy-persist /dev/vda; fi";
-        };
-        networking.hostName = "pi";
-        networking.hosts."192.168.1.1" = [ "cloud.example.test" ];
-        security.pki.certificateFiles = [ "${tls}/cert.pem" ];
-        modules.monitoring.agent = {
-          cloud = {
-            metrics = {
-              url = "https://cloud.example.test/api/prom/push";
-              username = "fixture";
-              tokenFile = toString password;
-            };
-            logs = {
-              url = "https://cloud.example.test/loki/api/v1/push";
-              username = "fixture";
-              tokenFile = toString password;
-            };
+        options.modules.fleet-unit-state.snapshot = lib.mkOption { type = lib.types.package; };
+        options.modules.fleet-reboot.predicate = lib.mkOption { type = lib.types.package; };
+        config = {
+          environment.persistence."/persist".directories = config.modules.persistence.directories;
+          modules.fleet-unit-state.snapshot = pkgs.writeShellScriptBin "fleet-unit-snapshot" "exit 0";
+          modules.fleet-reboot.predicate = pkgs.writeShellScriptBin "fleet-reboot-required" "exit 1";
+          modules.services = {
+            domain = "example.test";
+            definitions = lib.genAttrs [ "fixture" "logintrap" ] (name: {
+              monitor = true;
+              hostname = "cloud";
+              port = 443;
+              auth = "bypass";
+              healthcheck = if name == "fixture" then "/healthz" else "/login-only";
+            });
           };
-          extraExcludedMounts = [ "/mnt/hdd" ];
+          networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
+            {
+              address = "192.168.1.2";
+              prefixLength = 24;
+            }
+          ];
+          virtualisation.diskImage = null;
+          virtualisation.emptyDiskImages = [ 1024 ];
+          virtualisation.fileSystems."/persist" = {
+            device = "/dev/disk/by-label/alloy-persist";
+            fsType = "ext4";
+            neededForBoot = true;
+            noCheck = true;
+          };
+          boot.initrd.systemd.storePaths = [
+            pkgs.e2fsprogs
+            pkgs.util-linux
+          ];
+          boot.initrd.systemd.services.prepare-alloy-disk = {
+            wantedBy = [ "initrd.target" ];
+            requiredBy = [ "sysroot-persist.mount" ];
+            before = [ "sysroot-persist.mount" ];
+            after = [ "dev-vda.device" ];
+            requires = [ "dev-vda.device" ];
+            unitConfig.DefaultDependencies = false;
+            serviceConfig.Type = "oneshot";
+            script = "if ! ${pkgs.util-linux}/bin/blkid /dev/vda; then ${pkgs.e2fsprogs}/bin/mkfs.ext4 -L alloy-persist /dev/vda; fi";
+          };
+          networking.hostName = "pi";
+          networking.hosts."192.168.1.1" = [ "cloud.example.test" ];
+          security.pki.certificateFiles = [ "${tls}/cert.pem" ];
+          modules.monitoring.agent = {
+            cloud = {
+              metrics = {
+                url = "https://cloud.example.test/api/prom/push";
+                username = "fixture";
+                tokenFile = toString password;
+              };
+              logs = {
+                url = "https://cloud.example.test/loki/api/v1/push";
+                username = "fixture";
+                tokenFile = toString password;
+              };
+            };
+            extraExcludedMounts = [ "/mnt/hdd" ];
+          };
+          services.journald.settings.Journal = {
+            Storage = "volatile";
+            ForwardToConsole = lib.mkForce false;
+          };
+          systemd.mounts = [
+            {
+              what = "tmpfs";
+              where = "/mnt/hdd";
+              type = "tmpfs";
+              options = "size=1m";
+            }
+          ];
+          systemd.automounts = [
+            {
+              where = "/mnt/hdd";
+              wantedBy = [ "multi-user.target" ];
+              automountConfig.TimeoutIdleSec = "2s";
+            }
+          ];
+          environment.systemPackages = [ pkgs.curl ];
+          virtualisation.memorySize = 1024;
+          system.stateVersion = "26.05";
         };
-        services.journald.settings.Journal = {
-          Storage = "volatile";
-          ForwardToConsole = lib.mkForce false;
-        };
-        systemd.mounts = [
-          {
-            what = "tmpfs";
-            where = "/mnt/hdd";
-            type = "tmpfs";
-            options = "size=1m";
-          }
-        ];
-        systemd.automounts = [
-          {
-            where = "/mnt/hdd";
-            wantedBy = [ "multi-user.target" ];
-            automountConfig.TimeoutIdleSec = "2s";
-          }
-        ];
-        environment.systemPackages = [ pkgs.curl ];
-        virtualisation.memorySize = 1024;
-        system.stateVersion = "26.05";
       };
-    };
   };
   testScript = ''
     import json

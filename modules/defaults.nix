@@ -13,6 +13,7 @@
       den.aspects.networking
       den.aspects.secrets
       den.aspects.fleet-cli
+      den.aspects.persistence._.schema
       # Every host participates in deploy, unit state, and service discovery.
       den.aspects.fleet-unit-state
       den.aspects.deploy-target

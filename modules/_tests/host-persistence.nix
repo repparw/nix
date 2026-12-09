@@ -93,7 +93,10 @@ let
     ) epsilonHost.mounts) "/home/repparw must have a persistence mount";
     mkPersistenceResult epsilonHost;
 in
-assert require "alpha" (!(hosts.alpha.config.modules ? persistence)) "persistence must be absent";
+assert require "alpha" (
+  !(hosts.alpha.config.environment ? persistence)
+  && !(hosts.alpha.config.modules.persistence.enable or false)
+) "persistence must be absent";
 assert require "pi" (lib.elem "/boot/firmware" pi.services.restic.backups.offsite.paths)
   "offsite backup must include /boot/firmware";
 assert require "epsilon" (lib.elem "/boot/efi" epsilon.services.restic.backups.offsite.paths)

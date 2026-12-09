@@ -30,7 +30,7 @@
             --output "$STATE_DIRECTORY"
         '';
       };
-      environment.persistence."/persist".directories = [
+      modules.persistence.directories = [
         {
           inherit directory;
           mode = "0700";

@@ -49,7 +49,7 @@
           TZ = "UTC";
           WF_MCP_ENABLED = "true";
         };
-        environment.persistence."/persist".directories = [
+        modules.persistence.directories = [
           {
             directory = "/var/lib/private/wealthfolio";
             mode = "0700";

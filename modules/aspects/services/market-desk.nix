@@ -26,7 +26,7 @@
         };
         users.groups.market-desk = { };
 
-        environment.persistence."/persist".directories = [
+        modules.persistence.directories = [
           {
             directory = state;
             user = "market-desk";

@@ -225,26 +225,23 @@
         systemd.tmpfiles.rules = [
           "d /var/lib/fleet-metrics/textfile 0755 root root - -"
         ];
+
+        modules.persistence.directories = [
+          {
+            directory = "/var/lib/fleet-health-metrics";
+            mode = "0700";
+          }
+          {
+            directory = "/var/lib/backup-exports";
+            mode = "0700";
+          }
+          {
+            directory = "/var/lib/private/alloy";
+            mode = "0755";
+          }
+        ];
       };
     };
-
-  den.aspects.monitoring.provides.persist.nixos = {
-    environment.persistence."/persist".directories = [
-      {
-        directory = "/var/lib/fleet-health-metrics";
-        mode = "0700";
-      }
-      {
-        directory = "/var/lib/backup-exports";
-        mode = "0700";
-      }
-      {
-        directory = "/var/lib/private/alloy";
-        mode = "0755";
-      }
-    ];
-
-  };
 
   den.aspects.monitoring.provides.cloud.nixos =
     { config, lib, ... }:

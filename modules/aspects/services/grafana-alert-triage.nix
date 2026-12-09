@@ -9,7 +9,7 @@
     }:
     let
       cfg = config.modules.grafana-alert-triage;
-      alertTriage = (import ./hermes/_packages.nix { inherit pkgs; }).alert;
+      alertTriage = import ./hermes-alert/_package.nix { inherit pkgs; };
       directory = "/var/lib/grafana-alert-triage";
       # systemd-nspawn's private-users shift: Hermes uid/gid 345 on the
       # container maps to 327680 + 345 on the Epsilon host.
@@ -34,7 +34,7 @@
         ];
 
         systemd.tmpfiles.rules = [ "d ${directory} 0700 ${hermesHostUid} ${hermesHostUid} - -" ];
-        environment.persistence."/persist".directories = [
+        modules.persistence.directories = [
           {
             directory = directory;
             mode = "0700";
