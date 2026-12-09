@@ -38,31 +38,10 @@ def contains(repository, merge, revision):
     return comparison.get("status") in ("ahead", "identical") and comparison["merge_base_commit"]["sha"] == merge
 
 
-CHANNEL_URL_RE = re.compile(
-    r"https://channels\.nixos\.org/([a-zA-Z0-9._-]+)/nixexprs\.tar\.[^/?#]+(?:$|[?#])"
-)
-
-
 def pin(lock, input_name):
     node = lock["nodes"][lock.get("root", "root")]["inputs"][input_name]
     # Root inputs are direct references. Reject unsupported lock shapes.
     return lock["nodes"][node]["locked"]["rev"]
-
-
-def channel_branch(node):
-    original = node["original"]
-    if "ref" in original:
-        branch = original["ref"]
-    elif original.get("type") == "tarball":
-        match = CHANNEL_URL_RE.fullmatch(original.get("url", ""))
-        if not match:
-            raise ValueError("invalid Nixpkgs channel")
-        branch = match.group(1)
-    else:
-        raise ValueError("invalid Nixpkgs channel")
-    if not re.fullmatch(r"[a-zA-Z0-9._/-]+", branch):
-        raise ValueError("invalid Nixpkgs channel")
-    return branch
 
 
 def source_ref(text):

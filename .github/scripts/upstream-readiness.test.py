@@ -110,7 +110,7 @@ class Readiness(unittest.TestCase):
                     self.assertEqual(watch.inspect(name, LOCK), "completed")
 
 
-    def test_tarball_nixpkgs_lock_resolves_channel_and_rev(self):
+    def test_tarball_nixpkgs_lock_resolves_rev(self):
         pinned_rev = "c" * 40
         tarball_lock = {
             "root": "root",
@@ -130,12 +130,6 @@ class Readiness(unittest.TestCase):
             },
         }
         self.assertEqual(watch.pin(tarball_lock, "nixpkgs"), pinned_rev)
-        self.assertEqual(watch.channel_branch(tarball_lock["nodes"]["np"]), "nixos-unstable")
-
-        bad_channel = json.loads(json.dumps(tarball_lock))
-        bad_channel["nodes"]["np"]["original"]["url"] = "https://example.com/nixos-unstable/nixexprs.tar.zst"
-        with self.assertRaises(ValueError):
-            watch.channel_branch(bad_channel["nodes"]["np"])
 
 
 if __name__ == "__main__":
