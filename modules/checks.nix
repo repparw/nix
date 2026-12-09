@@ -180,9 +180,6 @@
               probe = pkgs.writeText "fleet-health-probe-test.sh" (
                 builtins.unsafeDiscardStringContext inputs.self.nixosConfigurations.pi.config.modules.fleet-health.probe.text
               );
-              launcher = pkgs.writeText "fleet-deploy-launcher-test.sh" (
-                builtins.unsafeDiscardStringContext inputs.self.nixosConfigurations.pi.config.systemd.services.fleet-deploy.script
-              );
             in
             assert retainedJobsHaveHooks;
             assert collectorsAreInstalled;
@@ -198,7 +195,6 @@
                   util-linux
                 ];
                 FLEET_HEALTH_PROBE = probe;
-                FLEET_DEPLOY_LAUNCHER = launcher;
                 FLEET_UNIT_SOURCE = ./aspects/fleet-unit-state;
                 TEST_BASH = "${pkgs.bash}/bin/bash";
               }
@@ -538,8 +534,6 @@
                 ];
               }
               ''
-                shellcheck --shell=bash ${inputs.self.apps.x86_64-linux.deploy.program}
-                shellcheck --shell=bash ${inputs.self.apps.x86_64-linux.deploy-rs.program}
                 fleet --help >/dev/null
                 fleet health --help >/dev/null
                 fleet backup --help >/dev/null
@@ -567,10 +561,8 @@
                   exit 1
                 fi
 
-                python3 ${./scripts}/fleet-update.test.py ${./scripts/fleet-update.sh}
                 python3 ${./scripts/fleet-readiness.test.py} ${./scripts/fleet-readiness-probe.sh} ${./scripts/fleet-readiness-deliver.sh}
                 python3 ${./scripts/fleet-reboot-required.test.py} ${./scripts/fleet-reboot-required.sh}
-                python3 ${./scripts/fleet-headless-reboot.test.py} ${./scripts/fleet-headless-reboot.sh}
                 python3 ${./scripts/pi-generation-retention.test.py} ${./scripts/pi-generation-retention.py}
                 touch $out
               '';

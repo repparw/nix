@@ -54,6 +54,12 @@
     "repo": "NixOS/nixpkgs",
     "pr": 581819
   },
+  "auto-upgrade-rollback": {
+    "mode": "post-lock",
+    "input": "nixpkgs",
+    "repo": "NixOS/nixpkgs",
+    "pr": 599560
+  },
   "wpaperd-fix": {
     "mode": "post-lock",
     "input": "nixpkgs"

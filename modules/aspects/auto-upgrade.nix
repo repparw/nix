@@ -19,6 +19,9 @@
         ];
         text = ''
           set -euo pipefail
+          rev_file="/run/nixos-upgrade-target-rev"
+          rm -f "$rev_file"
+
           revision=$(nix flake metadata --json --refresh github:repparw/nix/main |
             jq -er '.revision | select(test("^[0-9a-f]{40}$"))')
 
@@ -65,6 +68,11 @@
             | (max_by(.run_number) // {})
             | .status == "completed" and .conclusion == "success"
           ' <<<"$runs" >/dev/null
+
+          # Pin the exact CI-verified SHA for ExecStart so nixos-rebuild cannot
+          # race ahead to a newer, unverified commit on main.
+          printf '%s\n' "$revision" > "''${rev_file}.tmp"
+          mv "''${rev_file}.tmp" "$rev_file"
         '';
       };
     in
@@ -73,10 +81,14 @@
 
       system.autoUpgrade = {
         enable = true;
-        flake = "github:repparw/nix/main";
+        flake = null;
+        flags = [
+          "--flake"
+          "github:repparw/nix/$(cat /run/nixos-upgrade-target-rev)"
+        ];
         upgrade = false;
         operation = "switch";
-        dates = "05:30";
+        dates = "03:30";
         randomizedDelaySec = "10min";
         persistent = true;
         allowReboot = lib.mkDefault false;

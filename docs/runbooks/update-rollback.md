@@ -1,28 +1,27 @@
 ---
 type: Runbook
 title: Update Rollback
-description: Recover a fleet node after a failed deploy-rs activation or manual switch.
-when: Read when a node misbehaves after activation or native rollback needs inspection.
-resource: modules/deploy.nix
-tags: [runbook, recovery, updates, pi, alpha, epsilon, deploy-rs]
+description: Recover a fleet node after a failed auto-upgrade activation or manual switch.
+when: Read when a node misbehaves after activation or automatic rollback needs inspection.
+resource: modules/aspects/auto-upgrade.nix
+tags: [runbook, recovery, updates, pi, alpha, epsilon, auto-upgrade]
 ---
 
 # Update Rollback
 
-Pi's 05:30 timer requires successful CI for the exact current main SHA.
-deploy-rs builds selected hosts concurrently and activates them sequentially,
-with no custom host ordering or application-health soak. See
+Each host's `nixos-upgrade.timer` requires successful CI for the exact current
+`main` SHA and pins that revision before running `nixos-rebuild build`. See
 [fleet operations](fleet-operations.md).
 
 ## Automatic rollback
 
-deploy-rs attempts to roll back failed or unconfirmed activations. This
-is not a distributed atomic transaction; rollback may itself fail. The
-controller does not maintain additional rollback roots or perform a second
-round of activation. Inspect the journal and affected host:
+`system.autoUpgrade.rollback` activates live switches with `test` behind a
+transient 60s rollback guard and verifies `sshd` and `tailscaled` before
+committing to the system profile and bootloader. Rollback may still fail if a
+broken activation prevents recovery. Inspect the journal and affected host:
 
 ```sh
-journalctl -u fleet-deploy-run -b --no-pager
+journalctl -u nixos-upgrade -b --no-pager
 fleet debug alpha
 ```
 
@@ -57,16 +56,15 @@ schema.
 
 1. Inspect the service journal and retained job records in
    `/var/lib/fleet-unit-state/`.
-2. Fix or explicitly revert the bad configuration through a PR. The next
-   new main commit is eligible after its exact-SHA CI passes; the same
-   failed SHA is skipped by the automatic timer.
-3. To retry the unchanged SHA explicitly, run `fleet-update deploy --force`
-   on Pi. For a single host, use `fleet-update deploy alpha`.
-   Use the [verification skill](../../.agents/skills/verify-fleet-change/SKILL.md)
-   to check the affected behavior before an authorized retry.
+2. Fix or explicitly revert the bad configuration through a PR. Once its
+   exact-SHA CI passes on `main`, each host's next `nixos-upgrade.timer` run
+   will pull it.
+3. To trigger an authorized retry on a host immediately, start
+   `nixos-upgrade.service` on that host after verifying the change with the
+   [verification skill](../../.agents/skills/verify-fleet-change/SKILL.md):
 
    ```sh
-   ssh root@pi 'fleet-update deploy alpha'
+   ssh root@alpha 'systemctl start nixos-upgrade.service'
    ```
 
 ## Related
