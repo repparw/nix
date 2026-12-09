@@ -126,6 +126,7 @@ class Deployment(unittest.TestCase):
                          {f"{REVISION}-{host}.json" for host in ("alpha", "epsilon", "pi")})
         self.assertEqual(len([c for c in self.calls_to("systemctl") if
                               "fleet-headless-reboot.service" in c]), 1)
+        self.assertEqual(self.calls_to("discord-notify"), [])
 
     def test_main_resolution_failure_leaves_previous_deployment_outcome(self):
         self.state.mkdir()
@@ -152,6 +153,7 @@ class Deployment(unittest.TestCase):
         self.assertEqual(len(self.calls_to("deploy")), 1)
         self.assertFalse((self.state / "deployed-revision").exists())
         self.assertFalse((self.state / "PAUSE").exists())
+        self.assertEqual(len(self.calls_to("discord-notify")), 1)
 
     def test_new_main_commit_is_attempted_after_failure(self):
         self.assertNotEqual(self.deploy(native_build_failure=True).returncode, 0)

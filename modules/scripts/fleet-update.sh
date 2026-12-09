@@ -222,7 +222,6 @@ if [ -r "$deploy_key" ]; then
 fi
 
 progress "deploy-rs finished at ${revision:0:8}"
-notify ":white_check_mark: deploy-rs finished on ${hosts[*]} at ${revision:0:8}"
 # Reboot policy is independent: the service checks for a changed kernel/initrd
 # and active backups, and has its own nightly timer.
 systemctl --no-block start fleet-headless-reboot.service >/dev/null 2>&1 || true
