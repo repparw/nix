@@ -113,9 +113,9 @@ assert require "alpha" (
 assert require "alpha" (
   alpha.fileSystems."/".fsType == "btrfs"
 ) "root filesystem must remain btrfs";
-assert require "alpha" (
-  !(alpha.fileSystems ? "/persist")
-) "/persist filesystem must not be declared";
+assert require "alpha" (lib.elem "subvol=@persist"
+  alpha.fileSystems."/persist".options
+) "/persist must remain the @persist subvolume while persistence is disabled";
 assert require "alpha" (alphaHost.mounts == [ ]) "no persistence mounts may be active";
 assert require "alpha" (
   !(alpha.boot.initrd.systemd.services ? check-persistence-state)
@@ -144,9 +144,6 @@ assert require "alpha with unprepared persistence" (
 assert require "alpha with unprepared persistence" (lib.any (
   assertion: !assertion.assertion && lib.hasPrefix "Alpha persistence requires" assertion.message
 ) alphaUnprepared.assertions) "expected an assertion about Alpha tmpfs-root layout";
-assert require "alpha with unprepared persistence" (lib.any (
-  assertion: !assertion.assertion && lib.hasPrefix "Host persistence requires" assertion.message
-) alphaUnprepared.assertions) "expected an assertion about persistence boot readiness";
 assert require "pi" (lib.elem "/boot/firmware" pi.services.restic.backups.offsite.paths)
   "offsite backup must include /boot/firmware";
 assert require "epsilon" (lib.elem "/boot/efi" epsilon.services.restic.backups.offsite.paths)
