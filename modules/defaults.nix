@@ -13,8 +13,7 @@
       den.aspects.networking
       den.aspects.secrets
       den.aspects.fleet-cli
-      # Every host participates in fleet monitoring, deploy, and service discovery.
-      den.aspects.monitoring._.cloud
+      # Every host participates in deploy, unit state, and service discovery.
       den.aspects.fleet-unit-state
       den.aspects.deploy-target
       den.aspects.service-host
@@ -22,10 +21,7 @@
 
     default = {
       includes = with den.aspects; [
-        nix-index
-        monitoring._.agent
         fleet-reboot
-        nixvim
         nixpkgs
         nix
         system
@@ -47,9 +43,7 @@
         dates = "weekly";
         options = "--delete-older-than 21d";
       };
-      nixos.boot.tmp.useTmpfs = true;
-
-      nixos.sops.secrets."hermes-env".sopsFile = ../secrets/hermes.sops.yaml;
+      nixos.boot.tmp.useTmpfs = lib.mkDefault true;
     };
   };
 }

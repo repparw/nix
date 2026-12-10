@@ -10,6 +10,7 @@
       {
         pkgs,
         config,
+        lib,
         ...
       }:
       {
@@ -20,12 +21,10 @@
         };
 
         home.packages =
-          let
-            nvim = pkgs.repparw-neovim.extend (config.stylix.targets.nixvim.exportedModule or { });
-          in
-          with pkgs;
-          [
-            nvim
+          lib.optional (pkgs ? repparw-neovim) (
+            pkgs.repparw-neovim.extend (config.stylix.targets.nixvim.exportedModule or { })
+          )
+          ++ (with pkgs; [
             curl
             wget
             jq
@@ -44,7 +43,7 @@
 
             pdfgrep
             catdoc
-          ]
+          ])
           ++ [
             (pkgs.writeShellApplication {
               name = "hotswap";

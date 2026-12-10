@@ -5,8 +5,13 @@
 {
   den.aspects.pi = {
     includes = [
-      den.aspects.networking._.home
+      den.aspects.locations._.home
       den.aspects.server
+      den.aspects.monitoring
+      den.aspects.monitoring._.persist
+      den.aspects.notifications
+      den.aspects.persistence
+      den.aspects.repparw._.interactive
       den.aspects.host-backup
       den.aspects.pi-services-backup
       den.aspects.nixos-services._.free-games-claimer

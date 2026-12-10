@@ -11,8 +11,14 @@
 
   den.aspects.epsilon = {
     includes = [
+      den.aspects.locations._.oci
       den.aspects.server
+      den.aspects.monitoring
+      den.aspects.monitoring._.persist
       den.aspects.monitoring._.dashboard
+      den.aspects.notifications
+      den.aspects.persistence
+      den.aspects.repparw._.interactive
       den.aspects.host-backup
       den.aspects.monitoring._.backup
       den.aspects.nixos-services._.edge
@@ -34,11 +40,6 @@
       }:
       {
         imports = [ ../_services/glance.nix ];
-
-        nix.settings = {
-          max-jobs = 1;
-          cores = 1;
-        };
 
         sops.secrets.repparwPasswordHash = {
           sopsFile = ../../secrets/users-epsilon.sops.yaml;
@@ -116,26 +117,18 @@
             "${builtins.getAttr config.modules.services.lanEdgeHost config.modules.services.hostAddresses}" =
               fqdnsFor true;
           };
-        # The removable GRUB entry needs no NVRAM writes, which OCI VMs
-        # do not persist across stop/start.
-        boot.loader = {
-          efi.efiSysMountPoint = "/boot/efi";
-          grub = {
-            enable = true;
-            efiSupport = true;
-            efiInstallAsRemovable = true;
-            device = "nodev";
-            # Both store aliases become bind mounts after boot. Copy boot
-            # assets to /boot so GRUB never derives paths from those mounts.
-            copyKernels = true;
-            mirroredBoots = lib.mkForce [
-              {
-                devices = [ "nodev" ];
-                path = "/persist/boot";
-                efiSysMountPoint = "/boot/efi";
-              }
-            ];
-          };
+
+        # Both store aliases become bind mounts after boot. Copy boot
+        # assets to /boot so GRUB never derives paths from those mounts.
+        boot.loader.grub = {
+          copyKernels = true;
+          mirroredBoots = lib.mkForce [
+            {
+              devices = [ "nodev" ];
+              path = "/persist/boot";
+              efiSysMountPoint = "/boot/efi";
+            }
+          ];
         };
         boot.initrd.systemd.mounts = [
           {
@@ -152,12 +145,6 @@
           requires = [ "sysroot-nix.mount" ];
           after = [ "sysroot-nix.mount" ];
         };
-
-        boot.initrd.availableKernelModules = [
-          "virtio_scsi"
-          "virtio_pci"
-          "virtio_blk"
-        ];
 
         fileSystems = {
           "/" = {
@@ -189,17 +176,6 @@
           };
         };
 
-        systemd.network.networks."10-eth" = {
-          matchConfig.Name = "eth0";
-          networkConfig = {
-            DHCP = "yes";
-            IPv6AcceptRA = true;
-            IPv6PrivacyExtensions = false;
-          };
-          dhcpV4Config.UseDNS = false;
-          dhcpV6Config.UseDNS = false;
-          ipv6AcceptRAConfig.UseDNS = false;
-        };
         services.resolved.settings.Resolve.DNSStubListenerExtra =
           "${config.modules.services.bridgePrefix}.1";
 

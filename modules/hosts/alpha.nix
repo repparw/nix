@@ -6,11 +6,13 @@
 {
   den.aspects.alpha = {
     includes = [
-      den.aspects.networking._.home
+      den.aspects.locations._.home
       den.aspects.backup
       den.aspects.btrfs-maintenance
       den.aspects.logid
       den.aspects.media-stack
+      den.aspects.monitoring
+      den.aspects.notifications
       den.aspects.workstation
       den.aspects.nixos-services._.firmware
       den.aspects.nixos-services._.coredump-watch
