@@ -18,6 +18,7 @@
         den.aspects.file-manager
         den.aspects.obsidian
         den.aspects.spotifast
+        den.aspects.sendspin-client
         den.aspects.ai._.gui
         den.aspects.ai._.t3code-connect-desktop
         den.aspects.ai._.browse-desktop

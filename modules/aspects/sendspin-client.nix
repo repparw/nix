@@ -38,7 +38,8 @@
                 # /sendspin path is fixed by the Sendspin protocol.
                 serverUrl = "ws://192.168.0.4:8927/sendspin";
               in
-              lib.getExe pkgs.python314Packages.sendspin + " daemon --url ${serverUrl} --name \"Alpha Desktop\"";
+              lib.getExe' pkgs.python314Packages.sendspin "sendspin"
+              + " daemon --url ${serverUrl} --name \"Alpha Desktop\"";
             Restart = "on-failure";
             RestartSec = 5;
           };
