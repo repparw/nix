@@ -29,8 +29,10 @@
 
         services.earlyoom.enable = true;
 
-        environment.systemPackages =
-          [ pkgs.openssh-askpass ] ++ lib.optional (!(pkgs ? repparw-neovim)) pkgs.neovim;
+        environment.systemPackages = [
+          pkgs.openssh-askpass
+        ]
+        ++ lib.optional (!(pkgs ? repparw-neovim)) pkgs.neovim;
         environment.variables = {
           SUDO_ASKPASS = "${pkgs.openssh-askpass}/libexec/gtk-ssh-askpass";
           NIXOS_OZONE_WL = "1";
