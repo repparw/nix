@@ -14,7 +14,7 @@
         awDataDir = "${config.xdg.dataHome}/activitywatch";
         syncDir = "${awDataDir}/sync-outbox";
         lockFile = "${awDataDir}/.sync-outbox.lock";
-        remote = "${config.home.username}@${osConfig.modules.services.hostSshAddresses.epsilon}";
+        remote = "${config.home.username}@${osConfig.modules.services.hostAddresses.epsilon}";
         remoteStaging = "${remote}:.local/share/activitywatch/sync-${hostName}.staging/";
         sync = pkgs.writeShellApplication {
           name = "activitywatch-sync";
@@ -31,7 +31,9 @@
             # The basic 0.13 sync command omits browser buckets.
             ${pkgs.aw-server-rust}/bin/aw-sync --sync-dir ${lib.escapeShellArg syncDir} sync-advanced --mode push
             export RSYNC_RSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
-            rsync -rt --delete --chmod=D700,F600 --mkpath ${lib.escapeShellArg (syncDir + "/")} ${lib.escapeShellArg remoteStaging}
+            rsync -rt --delete --chmod=D700,F600 --mkpath ${
+              lib.escapeShellArg (syncDir + "/")
+            } ${lib.escapeShellArg remoteStaging}
             ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 ${lib.escapeShellArg remote} activitywatch-import ${lib.escapeShellArg hostName}
           '';
         };
