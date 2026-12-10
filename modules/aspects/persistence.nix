@@ -39,8 +39,11 @@ in
           cfg.enable && config.fileSystems."/".device != config.fileSystems."/persist".device;
       in
       {
+        # schemaModule is applied fleet-wide via den.aspects.persistence._.schema
+        # in defaults; importing it here too would redeclare its options.
+        # Direct consumers of this aspect outside den must import
+        # provides.schema.nixos themselves.
         imports = [
-          schemaModule
           (inputs.impermanence + "/nixos.nix")
         ];
 

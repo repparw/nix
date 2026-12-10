@@ -4,7 +4,8 @@ let
   health =
     (import ../aspects/monitoring-health.nix { den = null; }).den.aspects.monitoring.provides.health;
   persistenceSchema =
-    (import ../aspects/persistence.nix { inherit inputs; }).den.aspects.persistence.provides.schema.nixos;
+    (import ../aspects/persistence.nix { inherit inputs; })
+    .den.aspects.persistence.provides.schema.nixos;
   password = pkgs.writeText "cloud-fixture-password" "vm-test-credential";
   users = pkgs.runCommand "cloud-fixture-users" { nativeBuildInputs = [ pkgs.mkpasswd ]; } ''
     hash=$(mkpasswd --method=bcrypt --rounds=4 --stdin < ${password})

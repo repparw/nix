@@ -49,18 +49,17 @@
           TZ = "UTC";
           WF_MCP_ENABLED = "true";
         };
-        modules.persistence.directories = [
-          {
-            directory = "/var/lib/private/wealthfolio";
-            mode = "0700";
-          }
-        ];
-
         # Snapshot every profile SQLite database online (VACUUM INTO + quick_check)
         # alongside the profile registry, secrets vault, and encryption key.
         # Publish the complete archive atomically.
         modules = {
           fleet-unit-state.retainedJobs = [ "wealthfolio-backup" ];
+          persistence.directories = [
+            {
+              directory = "/var/lib/private/wealthfolio";
+              mode = "0700";
+            }
+          ];
         }
         // lib.optionalAttrs (options ? modules.backup.paths && options ? modules.backup.exports) {
           backup = {

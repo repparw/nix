@@ -4,7 +4,9 @@
 }:
 let
   backup = (import ../aspects/backup.nix { den = null; }).den.aspects.backup.nixos;
-  persistence = (import ../aspects/persistence.nix { inherit inputs; }).den.aspects.persistence.nixos;
+  persistenceAspect = (import ../aspects/persistence.nix { inherit inputs; }).den.aspects.persistence;
+  persistence = persistenceAspect.nixos;
+  persistenceSchema = persistenceAspect.provides.schema.nixos;
   fixture =
     pkgs.runCommand "persistence-test-credentials"
       {
@@ -26,6 +28,7 @@ let
   common = { config, lib, ... }: {
     imports = [
       persistence
+      persistenceSchema
       backup
       inputs.sops-nix.nixosModules.sops
     ];
