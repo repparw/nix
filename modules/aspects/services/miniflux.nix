@@ -1,9 +1,17 @@
 { den, ... }:
 let
-  # Read the scheme yaml directly: epsilon has no Stylix. Interim until
-  # miniflux#4772 adds instance-wide CUSTOM_CSS_FILE config.
+  # Stylix has no Miniflux target and Miniflux's built-in themes are embedded
+  # in the binary, so the Stylix palette is applied through the per-user
+  # Custom CSS (users.stylesheet) instead of a package patch: no Miniflux
+  # rebuild and no API credential to provision. Epsilon runs Miniflux
+  # without the style aspect, so the scheme is read from the same yaml file
+  # that modules/aspects/style.nix feeds to Stylix rather than through
+  # config.lib.stylix.colors.
   schemeYamlFor = pkgs: "${pkgs.base16-schemes}/share/themes/tokyodark-terminal.yaml";
 
+  # Generated from the base16 scheme; also usable verbatim as a paste into
+  # Miniflux Settings > Custom CSS. Only variables are overridden, so the
+  # stock Dark - Sans Serif layout stays underneath.
   mkStylixCss =
     pkgs:
     pkgs.runCommand "miniflux-stylix.css"
@@ -160,6 +168,8 @@ let
         EOF
       '';
 
+  # Writes the generated stylesheet into users.stylesheet. Peer auth as the
+  # miniflux OS/db user is the same path the backup job uses for pg_dump.
   mkApplyStylixTheme =
     pkgs:
     pkgs.writeShellApplication {
@@ -170,10 +180,21 @@ let
       ];
       text = ''
         css=$(cat ${mkStylixCss pkgs})
-        escaped=''${css//\'/\'\'}
+        for _ in {1..15}; do
+          has_users=$(
+            psql --dbname='postgres:///miniflux' --quiet --tuples-only --no-align \
+              --command="SELECT to_regclass('public.users') IS NOT NULL;"
+          )
+          if [ "$has_users" = "t" ]; then
+            break
+          fi
+          sleep 1
+        done
         updated=$(
           psql --dbname='postgres:///miniflux' --quiet --tuples-only --no-align \
-            --command="UPDATE users SET stylesheet = '$escaped' WHERE stylesheet IS DISTINCT FROM '$escaped' RETURNING username;"
+            --set=ON_ERROR_STOP=1 --set=css="$css" <<'SQL'
+        UPDATE users SET stylesheet = :'css' WHERE stylesheet IS DISTINCT FROM :'css' RETURNING username;
+        SQL
         )
         users=$(
           psql --dbname='postgres:///miniflux' --quiet --tuples-only --no-align \
@@ -183,7 +204,8 @@ let
         if [ "$users" -eq 0 ]; then
           echo "miniflux-stylix-theme: no Miniflux users yet, skipping"
         elif [ -n "$updated" ]; then
-          echo "miniflux-stylix-theme: applied to $updated"
+          updated_list=$(printf '%s\n' "$updated" | paste -sd, -)
+          echo "miniflux-stylix-theme: applied to $updated_list"
         else
           echo "miniflux-stylix-theme: already applied"
         fi
@@ -290,11 +312,16 @@ in
               networking.firewall.allowedTCPPorts = [ service.port ];
               systemd.services.miniflux-stylix-theme = {
                 description = "Apply the Stylix-derived stylesheet to Miniflux users";
-                after = [ "miniflux.service" ];
+                after = [
+                  "miniflux.service"
+                  "postgresql.service"
+                ];
                 wants = [ "miniflux.service" ];
+                requires = [ "postgresql.service" ];
                 wantedBy = [ "multi-user.target" ];
                 serviceConfig = {
                   Type = "oneshot";
+                  RemainAfterExit = true;
                   ExecStart = lib.getExe applyStylixTheme;
                   User = "miniflux";
                 };
@@ -322,21 +349,24 @@ in
             nativeBuildInputs = [
               pkgs.yq-go
               pkgs.gnugrep
-              pkgs.shellcheck
             ];
           }
           ''
             css=${mkStylixCss pkgs}
             test -s "$css"
 
+            # Every variable upstream defines for the dark theme must be
+            # overridden, so a Miniflux CSS update cannot silently leave a
+            # stock color behind.
             dark=${pkgs.miniflux.src}/internal/ui/static/css/dark.css
             for var in $(grep -o -- '--[a-z0-9-]*' "$dark" | sort -u); do
-              if ! grep -q -- "$var:" "$css"; then
+              if ! grep -Eq -- "(^|[[:space:]])$var:" "$css"; then
                 echo "miniflux-stylix check: missing override for $var" >&2
                 exit 1
               fi
             done
 
+            # Palette values must come through verbatim from the scheme.
             for name in base00 base01 base02 base03 base04 base05 base08 base09 base0A base0B base0C base0D base0E base0F; do
               value=$(yq -r ".palette.$name" ${schemeYamlFor pkgs})
               if ! grep -q "$value" "$css"; then
@@ -350,7 +380,7 @@ in
               exit 1
             fi
 
-            shellcheck ${mkApplyStylixTheme pkgs}/bin/miniflux-apply-stylix-theme
+            test -x ${mkApplyStylixTheme pkgs}/bin/miniflux-apply-stylix-theme
             touch $out
           '';
     };
