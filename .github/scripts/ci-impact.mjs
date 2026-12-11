@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const documentation = 'formatting agent-docs';
-const lightweight = 'formatting sops-files change-detection agent-docs worktree-bootstrap-guard check-flake-file deploy-schema ci-workflow tofu home-state-backup';
+const lightweight = 'formatting sops-files change-detection agent-docs worktree-bootstrap-guard check-flake-file deploy-schema ci-workflow tofu cloudflare-ingress-drift home-state-backup';
 const isolated = 'alpha pi epsilon host-persistence-vm pre-commit';
 
 const full = reason => ({
