@@ -173,132 +173,12 @@ in
             ];
           };
         };
-
-        services.udev.extraRules = ''
-          ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="1", ATTRS{idVendor}=="2dc8", ATTRS{idProduct}=="310a", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="8bitdo-tv-moonlight.service"
-        '';
       };
     };
 
   den.aspects.streaming.provides.to-users.homeManager =
     { osConfig, pkgs, ... }:
     let
-      moonlightAppId = "com.limelight.webos";
-      moonshineHostUuid = "dd0f9f90-97b2-4959-84fe-c4676ffce110";
-      steamAppId = 594305089;
-      launchPayload = builtins.toJSON {
-        id = moonlightAppId;
-        params = {
-          host_uuid = moonshineHostUuid;
-          host_app_id = steamAppId;
-        };
-      };
-      launchRemote = "luna-send -n 1 -w 3000 -f luna://com.webos.applicationManager/launch '${launchPayload}'";
-      closeRemote = "luna-send -n 1 -f luna://com.webos.service.applicationmanager/closeByAppId '{\"id\":\"${moonlightAppId}\"}'";
-      launch = pkgs.writeShellApplication {
-        name = "8bitdo-tv-moonlight";
-        runtimeInputs = [
-          pkgs.coreutils
-          pkgs.evtest
-          pkgs.gawk
-          pkgs.gnugrep
-          pkgs.jq
-          pkgs.openssh
-          pkgs.systemd
-        ];
-        text = ''
-          ssh_tv() {
-            ssh -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR -o RequestTTY=force tv "$@"
-          }
-
-          start_ts=$(date +%s.%N)
-          log() {
-            awk -v a="$start_ts" -v b="$(date +%s.%N)" -v m="$*" \
-              'BEGIN { printf "[%7.3fs] %s\n", b - a, m }' >&2
-          }
-
-          joystick_node() {
-            local node event
-            for node in /dev/input/by-id/*event-joystick; do
-              [ -e "$node" ] || continue
-              event="$(basename "$(readlink -f "$node")")"
-              if [ "$(cat "/sys/class/input/$event/device/id/vendor" 2>/dev/null)" = 2dc8 ] &&
-                [ "$(cat "/sys/class/input/$event/device/id/product" 2>/dev/null)" = 310a ]; then
-                printf '%s\n' "$node"
-                return 0
-              fi
-            done
-            return 1
-          }
-
-          wait_button() {
-            local node deadline
-            deadline=$((SECONDS + $1))
-            while :; do
-              node="$(joystick_node)" && break
-              [ "$SECONDS" -lt "$deadline" ] || { log "no 2dc8:310a joystick node appeared"; return 1; }
-              sleep 0.2
-            done
-            log "joystick node resolved: $node"
-            local status=1 event_fd reader line remaining
-            local press='type 1 \(EV_KEY\), code [0-9]+ \([^)]*\), value 1$'
-            remaining=$((deadline - SECONDS))
-            [ "$remaining" -gt 0 ] || return 1
-            # Stop the reader explicitly: exiting grep does not unblock evtest's
-            # next device read, and Bash waits for every process in a pipeline.
-            exec {event_fd}< <(exec timeout "$remaining" stdbuf -oL evtest "$node" 2>&1)
-            reader=$!
-            while IFS= read -r -u "$event_fd" line; do
-              if [[ "$line" =~ $press ]]; then
-                status=0
-                break
-              fi
-            done
-            kill "$reader" 2>/dev/null || true
-            wait "$reader" 2>/dev/null || true
-            exec {event_fd}<&-
-            if [ "$status" = 0 ]; then
-              log "button press seen"
-            else
-              log "no button press within ''${1}s"
-            fi
-            return "$status"
-          }
-
-          wait_button 30 || { log "no press; exiting without action"; exit 0; }
-
-          ${moonshineStreaming}
-
-          if moonshine_streaming; then
-            log "live stream detected; leaving the session alone"
-            exit 0
-          fi
-
-          tv_on=0
-          if power="$(ssh_tv 'luna-send -n 1 -w 3000 -f luna://com.webos.service.tvpower/power/getPowerState "{}"' 2>/dev/null)"; then
-            if jq -e '.state == "Active"' >/dev/null <<<"$power"; then
-              tv_on=1
-            fi
-          fi
-          log "tv power: $([ "$tv_on" -eq 1 ] && echo on || echo off)"
-
-          if [ "$tv_on" -ne 1 ]; then
-            log "tv is off; exiting without action"
-            exit 0
-          fi
-
-          # webOS only delivers launch params on a cold start: a lingering
-          # Moonlight is re-foregrounded via webOSRelaunch with params
-          # dropped, landing on the app picker instead of Steam. Close first
-          # (a failed close just means it was not running), then launch.
-          log "branch: tv (cold-launch Moonlight)"
-          ssh_tv ${lib.escapeShellArg closeRemote} >/dev/null 2>&1 || true
-          sleep 1
-          ssh_tv ${lib.escapeShellArg launchRemote} >/dev/null
-          log "branch: tv done"
-        '';
-      };
-
       steam-tray-launch = pkgs.writeShellApplication {
         name = "steam-tray-launch";
         runtimeInputs = [
@@ -332,22 +212,6 @@ in
       };
     in
     {
-      home.packages = [ launch ];
-
-      systemd.user.services."8bitdo-tv-moonlight" = {
-        Unit = {
-          Description = "Start Steam via TV Moonlight when the 8BitDo connects and a button is pressed";
-          After = [
-            "network-online.target"
-            "graphical-session.target"
-          ];
-        };
-        Service = {
-          Type = "exec";
-          ExecStart = lib.getExe launch;
-        };
-      };
-
       systemd.user.services.steam-tray = {
         Unit = {
           Description = "Desktop Steam (tray)";
