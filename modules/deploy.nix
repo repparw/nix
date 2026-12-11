@@ -161,10 +161,12 @@ let
 
         unit="fleet-worktree-deploy-$(date +%s%N)-$$"
         echo "Controller-owned deployment: $unit (logs: journalctl -u $unit)" >&2
-        # Absolute paths: the transient unit inherits the system manager's
-        # PATH, which lacks /run/current-system/sw/bin, so bare nix fails.
+        # Absolute paths plus a PATH with nix: the transient unit inherits
+        # the system manager's PATH, which lacks /run/current-system/sw/bin,
+        # so bare nix fails both under flock and inside deploy-rs.
         remote=(systemd-run --wait --collect --unit="$unit"
           --property=Type=exec --property=RuntimeMaxSec=360min
+          --setenv=PATH=/run/current-system/sw/bin:/nix/profile/bin:/usr/bin:/bin
           /run/current-system/sw/bin/flock -w 10800 /run/fleet-update.lock
           /run/current-system/sw/bin/nix run "$source#packages.$controller_system.deploy-rs" --
           "''${targets[@]}")
