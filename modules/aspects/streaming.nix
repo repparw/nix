@@ -14,12 +14,12 @@ let
     fi
   '';
 
-  moonshineStreaming = ''
+  moonshineStreaming = unit: ''
     moonshine_streaming() {
       local since last
-      systemctl is-active --quiet moonshine || return 1
-      since=$(date -d "$(systemctl show moonshine -p ActiveEnterTimestamp --value 2>/dev/null)" +%s 2>/dev/null) || return 1
-      last=$(journalctl -u moonshine --no-pager -o short-unix --since "@$since" \
+      systemctl is-active --quiet ${unit} || return 1
+      since=$(date -d "$(systemctl show ${unit} -p ActiveEnterTimestamp --value 2>/dev/null)" +%s 2>/dev/null) || return 1
+      last=$(journalctl -u ${unit} --no-pager -o short-unix --since "@$since" \
         --grep "session::manager: (Starting session streams|Session stopped (by user|unexpectedly))" -n 1 2>/dev/null |
         awk -v s="$since" '$1 >= s' |
         tail -n 1) || return 1
@@ -153,6 +153,7 @@ in
                 title = "Desktop";
                 boxart = "${moonshine-boxart}/desktop.png";
                 command = [ "${moonshine-desktop}/bin/moonshine-desktop" ];
+                host_gamepads = true;
                 stdout = "journal";
                 stderr = "journal";
               }
@@ -164,6 +165,7 @@ in
                   "steam://open/bigpicture"
                 ];
                 steam_integration = true;
+                host_gamepads = true;
                 pre_command = [ [ (lib.getExe steam-stop-desktop) ] ];
                 post_command = [ [ "${steam-restore-trigger}/bin/steam-restore-trigger" ] ];
                 env.XDG_DATA_DIRS = "${config.services.moonshine.package}/share:/run/current-system/sw/share";
@@ -267,7 +269,7 @@ in
 
           wait_button 30 || { log "no press; exiting without action"; exit 0; }
 
-          ${moonshineStreaming}
+          ${moonshineStreaming "moonshine@${osConfig.services.moonshine.user}"}
 
           if moonshine_streaming; then
             log "live stream detected; leaving the session alone"
@@ -314,7 +316,7 @@ in
             printf 'steam-tray: %s\n' "$*" >&2
           }
 
-          ${moonshineStreaming}
+          ${moonshineStreaming "moonshine@${osConfig.services.moonshine.user}"}
 
           sleep 10
 
