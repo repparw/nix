@@ -8,7 +8,6 @@
       den.aspects.locations._.home
       den.aspects.server
       den.aspects.monitoring
-      den.aspects.monitoring._.persist
       den.aspects.notifications
       den.aspects.persistence
       den.aspects.repparw._.interactive
@@ -145,7 +144,7 @@
           "/var/lib/systemd/rfkill"
         ];
 
-        environment.persistence."/persist".directories = [
+        modules.persistence.directories = [
           "/home/containers/config"
           "/var/lib/fleet-health"
           "/var/lib/systemd/rfkill"

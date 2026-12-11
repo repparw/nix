@@ -5,7 +5,6 @@
       config,
       lib,
       pkgs,
-      options,
       ...
     }:
     let
@@ -47,29 +46,23 @@
         readOnly = true;
         description = "Completion hook that retains a unit's last failed result";
       };
-      config = lib.mkMerge [
-        {
-          modules.fleet-unit-state.snapshot = snapshot;
-          modules.fleet-unit-state.record = record;
-          environment.systemPackages = [ snapshot ];
-          systemd.tmpfiles.rules = [ "d ${stateDir} 0700 root root -" ];
-          systemd.services = lib.genAttrs trackedJobs (_: {
-            serviceConfig = {
-              ExecStopPost = [ "+${lib.getExe record} %n" ];
-              ReadWritePaths = [ stateDir ];
-            };
-          });
-        }
-        (lib.optionalAttrs (options ? environment.persistence) {
-          environment.persistence = {
-            "/persist".directories = [
-              {
-                directory = stateDir;
-                mode = "0700";
-              }
-            ];
+      config = {
+        modules.fleet-unit-state.snapshot = snapshot;
+        modules.fleet-unit-state.record = record;
+        environment.systemPackages = [ snapshot ];
+        systemd.tmpfiles.rules = [ "d ${stateDir} 0700 root root -" ];
+        systemd.services = lib.genAttrs trackedJobs (_: {
+          serviceConfig = {
+            ExecStopPost = [ "+${lib.getExe record} %n" ];
+            ReadWritePaths = [ stateDir ];
           };
-        })
-      ];
+        });
+        modules.persistence.directories = [
+          {
+            directory = stateDir;
+            mode = "0700";
+          }
+        ];
+      };
     };
 }
