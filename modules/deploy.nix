@@ -161,10 +161,12 @@ let
 
         unit="fleet-worktree-deploy-$(date +%s%N)-$$"
         echo "Controller-owned deployment: $unit (logs: journalctl -u $unit)" >&2
+        # Absolute paths: the transient unit inherits the system manager's
+        # PATH, which lacks /run/current-system/sw/bin, so bare nix fails.
         remote=(systemd-run --wait --collect --unit="$unit"
           --property=Type=exec --property=RuntimeMaxSec=360min
-          flock -w 10800 /run/fleet-update.lock
-          nix run "$source#packages.$controller_system.deploy-rs" --
+          /run/current-system/sw/bin/flock -w 10800 /run/fleet-update.lock
+          /run/current-system/sw/bin/nix run "$source#packages.$controller_system.deploy-rs" --
           "''${targets[@]}")
         # OpenSSH joins arguments into a remote shell command. Quote each one
         # to preserve the flake paths and optional deploy-rs arguments.
