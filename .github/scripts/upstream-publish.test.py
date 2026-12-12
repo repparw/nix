@@ -73,22 +73,6 @@ class Publication(unittest.TestCase):
     def publish(self):
         return publisher.publish("fixture", self.contract, "fixture/repo")
 
-    def test_fsr_candidates_notify_once_without_claiming_pin_readiness(self):
-        registry = {"fsr4-rdna2": {"mode": "notify-only"}}
-        readiness = {"fsr4-rdna2": "upstream-review-required:GE-Proton11-12"}
-        first, failed = publisher.sweep(registry, readiness, "fixture/repo")
-        self.assertFalse(failed)
-        self.assertEqual(first["fsr4-rdna2"]["status"], "notified")
-        self.assertIn("not confirmed support", self.posts[0])
-        self.assertNotIn("pin contains the upstream fix", self.posts[0])
-        second, failed = publisher.sweep(registry, readiness, "fixture/repo")
-        self.assertFalse(failed)
-        self.assertEqual(second["fsr4-rdna2"]["status"], "already-notified")
-        self.assertEqual(len(self.posts), 1)
-        publisher.sweep(registry, {"fsr4-rdna2": "upstream-review-required:GE-Proton11-13"}, "fixture/repo")
-        self.assertEqual(len(self.posts), 2)
-        self.assertEqual(self.prs, [])
-
     def test_create_and_reuse_candidate(self):
         first = self.publish()
         self.assertEqual(first["pr"], 42)

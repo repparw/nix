@@ -3,12 +3,6 @@
     "mode": "notify-only",
     "input": "modules/_packages/free-games-claimer.nix"
   },
-  "fsr4-rdna2": {
-    "mode": "notify-only",
-    "input": "nixpkgs",
-    "baseline_release": "GE-Proton11-11",
-    "support_commit": null
-  },
   "tridactyl-reader": {
     "mode": "notify-only",
     "input": "firefox-addons"

@@ -22,9 +22,12 @@ default DLL from the upstream upscaler manifest. The managed runner stays
 
 Compatible games that use their FSR 3.1 integration can use the automatic
 upgrade. The flag does not select an in-game upscaler, convert arbitrary FSR2
-integrations, or guarantee that the selected model supports the GPU. FSR 4.1 on
-Alpha's RX 6700 XT still needs runtime verification, tracked in
-[issue #323](https://github.com/repparw/nix/issues/323).
+integrations, or guarantee that the selected model supports the GPU. FSR 4.1.1
+INT8 (`FSR4-I8`) is verified on Alpha's RX 6700 XT with the default GE-Proton
+RDNA2 path ([issue #323](https://github.com/repparw/nix/issues/323)); leave
+`FSR4_MODEL` unset while the upstream upscaler manifest serves `4.1.1`, because
+`FSR4_MODEL=int8_rdna2` spoofs Navi2 (`0x8f`) and falls back to FSR 3 until
+`4.1.2+` lands.
 
 To disable the upgrade for one Steam game, set its launch options to
 `PROTON_FSR4_UPGRADE=0 %command%`. For a Heroic game, add `PROTON_FSR4_UPGRADE`

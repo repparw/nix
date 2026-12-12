@@ -216,17 +216,7 @@ def notify(name, spec, repo, status):
     previous, state = notify_state()
     if state.get(name) == status:
         return {"status": "already-notified"}
-    if name == "fsr4-rdna2" and status.startswith("upstream-review-required:"):
-        tag = status.split(":", 1)[1]
-        if not re.fullmatch(r"GE-Proton[0-9]+-[0-9]+", tag):
-            raise ValueError("invalid GE candidate release")
-        content = (f"GE-Proton has relevant FSR4/RDNA2 release changes: "
-                   f"https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/{tag}\n\n"
-                   "Review the runner, AMD model and RADV requirements and test on Alpha's RX 6700 XT. "
-                   "This is a candidate, not confirmed support or pinned readiness. "
-                   "Record the tested upstream support commit in watchers.json to arm exact-ancestry "
-                   "tracking through the channel and root pin. No global FSR setting was changed.")
-    elif name == "free-games-claimer" and status.startswith("upstream-review-required:"):
+    if name == "free-games-claimer" and status.startswith("upstream-review-required:"):
         tag = status.split(":", 1)[1]
         if not re.fullmatch(r"v[0-9]+(?:\.[0-9]+)*", tag):
             raise ValueError("invalid claimer release")
@@ -255,7 +245,7 @@ def sweep(registry, readiness, repo):
                 results[name] = publish(name, spec, repo)
             elif status == "PINNED-READY" and spec["mode"] == "notify-only":
                 results[name] = notify(name, spec, repo, status)
-            elif (name in ("fsr4-rdna2", "free-games-claimer") and spec["mode"] == "notify-only"
+            elif (name == "free-games-claimer" and spec["mode"] == "notify-only"
                   and status.startswith("upstream-review-required:")):
                 results[name] = notify(name, spec, repo, status)
             else:
