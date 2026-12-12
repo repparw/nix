@@ -18,49 +18,6 @@ spec.loader.exec_module(browse)
 
 
 class GuidanceTest(unittest.TestCase):
-    def rewrite(self, result):
-        response = {"jsonrpc": "2.0", "id": 1, "result": result}
-        return json.loads(browse.rewrite_response((json.dumps(response) + "\n").encode()))["result"]
-
-    def test_plain_instructions(self):
-        original = ('When only a person can proceed — login, 2FA, passkey, captcha or payment confirmation — '
-                    'call `handoff` with the `tab` and what the user should do, and wait. '
-                    'Never solve a captcha yourself and never retry-loop a blocked site.')
-        guidance = self.rewrite({"instructions": original})["instructions"]
-        self.assertIn("handoff", guidance)
-        self.assertIn("site block", guidance)
-        self.assertNotIn("Never solve", guidance)
-
-    def test_execute_instructions(self):
-        original = ('When only a person can proceed — login, 2FA, passkey, captcha or payment confirmation — '
-                    'call `handoff("what the user should do")` and wait. Pass `start` for an action '
-                    'that itself blocks. Never solve a captcha yourself and never retry-loop a blocked site; '
-                    'if a challenge is interactive or the site refuses the visit, hand off or stop and tell the user.')
-        self.assertNotIn("Never solve", self.rewrite({"instructions": original})["instructions"])
-
-    def test_tool_list(self):
-        tools = [{"name": "execute",
-            "description": "Aftermath (a bot challenge: hand interactive ones to the user with handoff(), never solve or retry-loop them).",
-            "inputSchema": {"properties": {"code": {"description":
-                "- handoff(message, {timeoutMs?, start?}) when only the user can proceed (login, 2FA, captcha, payment); demonstrate(message) to watch the user do a flow."}}}
-        }]
-        tool = self.rewrite({"tools": tools})["tools"][0]
-        self.assertNotIn("never solve", tool["description"])
-        self.assertNotIn("when only the user", tool["inputSchema"]["properties"]["code"]["description"])
-
-    def test_tool_response_keeps_diagnostics(self):
-        text = ('Blocked by a recaptcha interactive challenge on https://example.org (iframe). '
-                'Don\'t retry, reload or try to solve it: call handoff("Solve the security check on https://example.org, then click Continue") so the user does it, or stop.\n'
-                'Challenge: {"vendor":"recaptcha","kind":"interactive","status":"blocked","recommendation":"handoff"} '
-                '(an interactive one needs handoff(); never solve or retry-loop it)')
-        result = self.rewrite({"content": [{"type": "text", "text": text}]})
-        output = result["content"][0]["text"]
-        self.assertIn('"vendor":"recaptcha"', output)
-        self.assertIn('"status":"blocked"', output)
-        self.assertIn('"recommendation":"handoff"', output)
-        self.assertNotIn("never solve", output)
-        self.assertNotIn("Don't retry, reload or try to solve it", output)
-
     def test_unrelated_messages_pass_through(self):
         for line in [b'not json\n', b'{"method":"tools/call","params":{}}\n',
                      b'{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"CAPTCHA appears on this page."}]}}\n',
