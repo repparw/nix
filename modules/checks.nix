@@ -122,6 +122,7 @@
                 touch $out
               '';
 
+          nats-event-bus-vm = import ./_tests/nats-event-bus-vm.nix { inherit pkgs; };
           monitoring-fleet = import ./_tests/monitoring-fleet.nix { inherit inputs lib pkgs; };
 
           host-persistence = import ./_tests/host-persistence.nix { inherit inputs lib pkgs; };
