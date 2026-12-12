@@ -1,13 +1,14 @@
-# Epsilon's compute instance and the public IP addresses on its primary VNIC.
+# OCI compute instances and the public IP addresses on Epsilon's primary VNIC.
 #
-# The instance must never be recreated: Always Free A1 capacity is scarce and
-# the boot volume holds the NixOS installation.
+# Epsilon must never be recreated: Always Free A1 capacity is scarce and
+# its boot volume holds the NixOS installation.
 
-# The Ubuntu 24.04 image the instance was launched from (then converted in
+# The Ubuntu images the instances were launched from (then converted in
 # place with nixos-infect). Pinned by OCID on purpose: following Oracle's
 # image list would surface new images as forced replacements.
 locals {
   epsilon_source_image_id = "ocid1.image.oc1.sa-santiago-1.aaaaaaaagnsi2dl2vkmgvo2qc3rh2i2plsw72evc6c5qwfecieti4mdqwyka"
+  micro_source_image_id   = "ocid1.image.oc1.sa-santiago-1.aaaaaaaalpyzxfrgg57igq6ciepyejva3nh5cujcjbdrtpgxcy6jsoqtosaq"
 }
 
 data "oci_core_vnic_attachments" "epsilon" {
@@ -49,7 +50,7 @@ resource "oci_core_instance" "epsilon" {
   source_details {
     source_type                     = "image"
     source_id                       = local.epsilon_source_image_id
-    boot_volume_size_in_gbs         = "200"
+    boot_volume_size_in_gbs         = "100"
     boot_volume_vpus_per_gb         = "10"
     kms_key_id                      = ""
     is_preserve_boot_volume_enabled = false
@@ -93,6 +94,88 @@ resource "oci_core_instance" "epsilon" {
   lifecycle {
     # The boot volume holds the only NixOS install; a replacement is not
     # recoverable while Always Free A1 capacity is unavailable.
+    prevent_destroy = true
+  }
+}
+
+resource "oci_core_instance" "mu" {
+  availability_domain = "rTqj:SA-SANTIAGO-1-AD-1"
+  compartment_id      = var.compartment_id
+  display_name        = "mu"
+  shape               = "VM.Standard.E2.1.Micro"
+  fault_domain        = "FAULT-DOMAIN-3"
+  state               = "RUNNING"
+
+  source_details {
+    source_type                     = "image"
+    source_id                       = local.micro_source_image_id
+    boot_volume_size_in_gbs         = "50"
+    boot_volume_vpus_per_gb         = "10"
+    is_preserve_boot_volume_enabled = false
+  }
+
+  create_vnic_details {
+    subnet_id                 = oci_core_subnet.main.id
+    assign_public_ip          = "true"
+    display_name              = "mu"
+    hostname_label            = "mu"
+    private_ip                = "10.0.0.158"
+    skip_source_dest_check    = false
+    assign_private_dns_record = false
+    assign_ipv6ip             = false
+  }
+
+  launch_options {
+    boot_volume_type                    = "PARAVIRTUALIZED"
+    firmware                            = "UEFI_64"
+    network_type                        = "PARAVIRTUALIZED"
+    remote_data_volume_type             = "PARAVIRTUALIZED"
+    is_consistent_volume_naming_enabled = true
+    is_pv_encryption_in_transit_enabled = false
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "oci_core_instance" "iota" {
+  availability_domain = "rTqj:SA-SANTIAGO-1-AD-1"
+  compartment_id      = var.compartment_id
+  display_name        = "iota"
+  shape               = "VM.Standard.E2.1.Micro"
+  fault_domain        = "FAULT-DOMAIN-3"
+  state               = "RUNNING"
+
+  source_details {
+    source_type                     = "image"
+    source_id                       = local.micro_source_image_id
+    boot_volume_size_in_gbs         = "50"
+    boot_volume_vpus_per_gb         = "10"
+    is_preserve_boot_volume_enabled = false
+  }
+
+  create_vnic_details {
+    subnet_id                 = oci_core_subnet.main.id
+    assign_public_ip          = "true"
+    display_name              = "iota"
+    hostname_label            = "iota"
+    private_ip                = "10.0.0.145"
+    skip_source_dest_check    = false
+    assign_private_dns_record = false
+    assign_ipv6ip             = false
+  }
+
+  launch_options {
+    boot_volume_type                    = "PARAVIRTUALIZED"
+    firmware                            = "UEFI_64"
+    network_type                        = "PARAVIRTUALIZED"
+    remote_data_volume_type             = "PARAVIRTUALIZED"
+    is_consistent_volume_naming_enabled = true
+    is_pv_encryption_in_transit_enabled = false
+  }
+
+  lifecycle {
     prevent_destroy = true
   }
 }
