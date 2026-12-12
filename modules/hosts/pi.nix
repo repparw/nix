@@ -89,6 +89,23 @@
           };
         };
 
+        # Tailscale exit-node throughput (tailscale.com/kb/1320): UDP GRO
+        # forwarding lets the kernel pass GRO superframes through instead of
+        # dropping them. Best-effort (`-` prefix): the RP1 macb driver may
+        # not expose these features, and that must not fail boot.
+        systemd.services.eth0-udp-gro-forwarding = {
+          description = "Enable UDP GRO forwarding on eth0 (Tailscale exit node)";
+          after = [ "network-pre.target" ];
+          before = [ "network.target" ];
+          wantedBy = [ "network.target" ];
+          unitConfig.ConditionPathExists = "/sys/class/net/eth0";
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = "-${pkgs.ethtool}/bin/ethtool -K eth0 rx-udp-gro-forwarding on rx-gro-list off";
+          };
+        };
+
         systemd.services.eth0-rp1-recovery = {
           description = "Bounce eth0 when it stops passing traffic (RP1 macb TX stall recovery)";
           path = [
@@ -289,10 +306,28 @@
 
         nixpkgs.hostPlatform = lib.mkDefault "aarch64-linux";
 
+        # Advertise pi as a Tailscale exit node: tailnet clients opt in with
+        # --exit-node=pi to egress via this host's residential connection.
+        # "server" enables IP forwarding (v4 and v6) without touching
+        # checkReversePath, which networking.nix already disables
+        # fleet-wide; tailscaled-set applies --advertise-exit-node on every
+        # boot via extraSetFlags. The 0.0.0.0/0 and ::/0 routes still need
+        # approval in the Tailscale admin console before clients can
+        # select pi.
+        services.tailscale = {
+          useRoutingFeatures = "server";
+          extraSetFlags = [ "--advertise-exit-node" ];
+        };
+
         networking = {
           nat = {
             enable = true;
+            # Exit-node SNAT (v4) and NAT66 (v6) for traffic arriving on
+            # tailscale0, plus the matching forward-allow rule under
+            # filterForward below. Container SNAT stays in container-nat.
+            enableIPv6 = true;
             externalInterface = "eth0";
+            internalInterfaces = [ "tailscale0" ];
           };
 
           nftables.tables.container-nat = {
@@ -305,9 +340,25 @@
             '';
           };
 
-          firewall.extraInputRules = ''
-            iifname "ve-*" ip daddr ${config.modules.services.bridgePrefix}.1 meta l4proto { tcp, udp } th dport 53 accept comment "container DNS"
-          '';
+          firewall = {
+            # Pi's forward chain was previously unfiltered (containers
+            # relied on DNAT plus container-nat). Filtering it now makes
+            # exit-node forwarding explicit; the container rules keep the
+            # existing egress flows, and DNAT port forwards are covered by
+            # the firewall's built-in ct-status-dnat accept.
+            filterForward = true;
+            extraForwardRules = ''
+              iifname "ve-*" oifname "eth0" accept comment "container internet egress"
+              iifname "eth0" oifname "ve-*" ct state established,related accept comment "container internet replies"
+              iifname "ve-*" oifname "tailscale0" ip daddr { ${config.modules.services.hostAddresses.alpha}, ${config.modules.services.hostAddresses.epsilon} } accept comment "container egress to home hosts via tailscale"
+              iifname "tailscale0" oifname { "ve-*" } ct state established,related accept comment "container tailscale replies"
+              iifname "tailscale0" oifname "eth0" accept comment "tailscale exit node egress"
+              iifname "eth0" oifname "tailscale0" ct state established,related accept comment "tailscale exit node replies"
+            '';
+            extraInputRules = ''
+              iifname "ve-*" ip daddr ${config.modules.services.bridgePrefix}.1 meta l4proto { tcp, udp } th dport 53 accept comment "container DNS"
+            '';
+          };
         };
 
         services.resolved.settings.Resolve.DNSStubListenerExtra = "0.0.0.0";

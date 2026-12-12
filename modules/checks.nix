@@ -748,6 +748,32 @@
               echo "service definitions: valid derivation and invalid combination verified" > $out
               echo "matchers: ${matcherReport}" >> $out
             '';
+
+          # Pi advertises a Tailscale exit node; epsilon must never select
+          # pi (or advertise its own) as a routing feature.
+          pi-tailscale-exit-node =
+            let
+              pi = inputs.self.nixosConfigurations.pi.config;
+              epsilon = inputs.self.nixosConfigurations.epsilon.config;
+              piAdvertisesExitNode =
+                pi.services.tailscale.useRoutingFeatures == "server"
+                && lib.elem "--advertise-exit-node" pi.services.tailscale.extraSetFlags
+                && lib.elem "tailscale0" pi.networking.nat.internalInterfaces
+                && pi.networking.firewall.filterForward
+                && lib.hasInfix "tailscale0" pi.networking.firewall.extraForwardRules
+                && pi.boot.kernel.sysctl ? "net.ipv6.conf.all.forwarding";
+              epsilonDoesNotUseExitNode =
+                epsilon.services.tailscale.useRoutingFeatures == "none"
+                && !(lib.elem "--advertise-exit-node" epsilon.services.tailscale.extraSetFlags)
+                && !(lib.any (flag: lib.hasPrefix "--exit-node" flag) epsilon.services.tailscale.extraSetFlags);
+            in
+            assert piAdvertisesExitNode && epsilonDoesNotUseExitNode;
+            pkgs.writeText "pi-tailscale-exit-node.json" (
+              builtins.toJSON {
+                piUseRoutingFeatures = pi.services.tailscale.useRoutingFeatures;
+                epsilonUseRoutingFeatures = epsilon.services.tailscale.useRoutingFeatures;
+              }
+            );
         }
         // lib.genAttrs hosts evalHost;
     };
