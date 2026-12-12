@@ -5,25 +5,12 @@
 #   .          -> models.dev catalog (or {} if offline)
 #   $caches    -> { "<instance>": [...slugs], ... } from ~/.t3/caches/*.json
 #   $drivers   -> { "<instance>": "<driver>", ... } from providerInstances
-#
-# Three primitives:
-#   allowlist: hide every known model for the provider/driver except `keep`
-#   latest:    keep only the newest version per configured family template
-#              (see `slug_family`), hide older versions of those families and
-#              everything else; new releases are kept automatically
-#   free:      keep only free models (matching `suffix` or `extra_free` when
-#              configured, or latest non-deprecated per family otherwise),
-#              plus explicit `keep` overrides; hide everything else
-#
-# Drivers `codex` and `antigravity` use `latest` over their cache slugs with
-# family predicates in `driver_latest_keeps`.
 
 def is_free:
   (.cost == null) or ((.cost.input // 0) == 0 and (.cost.output // 0) == 0);
 
 def is_deprecated: .status == "deprecated";
 
-# Latest non-deprecated model(s) per family (plus family-less non-deprecated).
 def latest_ids:
   to_entries
   | map(select(.value | is_deprecated | not) | .value + { __id: .key }) as $live
@@ -39,11 +26,6 @@ def latest_ids:
     ) | add // []) as $family_keeps
   | ($nofamily + $family_keeps) | unique;
 
-# Parse a slug into {template, version} by replacing its first numeric run
-# with "{v}". Handles dotted (6.2), dashed (5-5), single (4) and
-# letter-prefixed (m3.1) versions; following pure-numeric components belong
-# to the version (claude-opus-5-5 -> [5, 5], template "claude-opus-{v}").
-# Slugs without digits are their own family with version [].
 def slug_family:
   split("-") as $parts
   | ([range(0; $parts | length)
@@ -63,9 +45,6 @@ def slug_family:
         }
     end;
 
-# Input: [{slug, template, version}]. Output: slug(s) at the maximum numeric
-# version per template (jq compares version arrays numerically element-wise,
-# so [6, 10] > [6, 2] and [6, 1] > [6]).
 def latest_per_family:
   sort_by(.template)
   | group_by(.template)
@@ -75,7 +54,6 @@ def latest_per_family:
 def with_family:
   slug_family as $f | { slug: ., template: $f.template, version: $f.version };
 
-# Newest slug(s) per exact family template among $slugs.
 def latest_families($slugs; $templates):
   ($slugs | map(with_family)
    | map(select(.template as $t | $templates | index($t) != null))
@@ -96,9 +74,6 @@ def opencode_rules:
     openrouter:              { mode: "free", suffix: ":free", extra_free: [ "openrouter/free" ], keep: [ "meta/muse-ember" ] }
   };
 
-# Drivers whose caches use latest-per-family keeps. The predicate selects
-# the intended families; `latest_per_family` then keeps only the newest
-# version of each and hides superseded versions automatically.
 def driver_latest:
   { codex: true, antigravity: true };
 
@@ -106,8 +81,6 @@ def driver_latest_keeps($driver; $slugs):
   ($slugs | map(with_family)
    | map(select(
        if $driver == "codex" then
-         # Versioned GPT families only (sol/astra/terra/luna/...): unversioned
-         # slugs such as gpt-reserve or codex-auto-review stay hidden.
          (.version | length) > 0 and (.template | test("^gpt-\\{v\\}-[a-z][a-z0-9-]*$"))
        elif $driver == "antigravity" then
          .template as $t
