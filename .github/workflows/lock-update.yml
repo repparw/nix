@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
+          fetch-depth: 0
           # Main pushes continue using GITHUB_TOKEN; candidate pushes use App.
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
@@ -191,3 +192,6 @@ jobs:
             echo 'Atomic lock fast-forward succeeded but main does not point at the validated revision.' >&2
             exit 1
           fi
+
+          # GITHUB_TOKEN pushes to main do not trigger ci.yml.
+          git push origin "$revision:refs/heads/deploy"

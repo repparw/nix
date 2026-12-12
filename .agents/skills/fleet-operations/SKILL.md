@@ -85,7 +85,7 @@ prefer isolated restore rehearsal over overwriting live state.
 ## Upgrade only with explicit approval
 
 Each host upgrades itself via `nixos-upgrade.service` (configured in
-`modules/aspects/auto-upgrade.nix`), gated on exact-SHA CI for `main` with
+`modules/aspects/auto-upgrade.nix`), from the CI-promoted `deploy` branch with
 live-switch rollback. Application health is monitored independently. On the
 target host, the authorized operation to trigger an immediate upgrade is:
 

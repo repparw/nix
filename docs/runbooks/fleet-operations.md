@@ -49,10 +49,13 @@ Use [host recovery](host-recovery.md) and
 
 ## Host auto-upgrade
 
-Each host runs `nixos-upgrade.timer` with an exact-SHA `ci.yml` gate and
-`system.autoUpgrade.rollback` (live-switch rollback on failed activation or
-`sshd`/`tailscaled` health check). Application failures are monitored
-independently and investigated, not automatically rolled back.
+Hosts trust the `deploy` branch. Only CI should advance it to a validated
+commit on `main`. Promotion does not wait for Cachix because `main-packages`
+filters pushes by path and starts after lock updates finish. A cache miss
+can make a host build locally.
+
+A failed activation or `sshd`/`tailscaled` health check triggers live-switch
+rollback. Investigate application failures separately.
 
 Inspect a host's upgrade log after a failure:
 

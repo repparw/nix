@@ -179,11 +179,30 @@ class LockUpdate(unittest.TestCase):
     def branch_sha(self):
         return self.git("--git-dir", str(self.remote), "rev-parse", "automation/flake-lock")
 
+    def deploy_sha(self):
+        return self.git("--git-dir", str(self.remote), "rev-parse", "deploy")
+
+    def test_late_main_run_cannot_regress_lock_promotion(self):
+        ci = WORKFLOW_PATH.with_name("ci.yml").read_text()
+        promote = ci.split("      - name: Promote validated main\n        run: |\n", 1)[1]
+
+        def promote_main():
+            subprocess.run(["bash", "-e", "-c", promote], cwd=self.checkout,
+                           env=os.environ | {"GITHUB_SHA": self.main}, check=True, capture_output=True)
+
+        promote_main()
+        self.assertEqual(self.main, self.deploy_sha())
+        result = self.update()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        promote_main()
+        self.assertEqual(self.branch_sha(), self.deploy_sha())
+
     def test_creates_validates_and_fast_forwards_main_to_same_sha(self):
         result = self.update()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.git("--git-dir", str(self.remote), "show", "main:flake.lock"), lock_fixture("new"))
         self.assertEqual(self.main_sha(), self.branch_sha())
+        self.assertEqual(self.main_sha(), self.deploy_sha())
         self.assertFalse(any(r[:2] == ["workflow", "run"] for r in self.requests),
                          "App-authored PR checks should run without redundant dispatches")
         self.assertTrue(any(r[:2] == ["pr", "create"] for r in self.requests))
@@ -208,9 +227,11 @@ class LockUpdate(unittest.TestCase):
         self.assertEqual(self.main_sha(), self.main)
 
     def test_scheduled_primary_change_validates_and_publishes(self):
+        self.git("push", "origin", "main:refs/heads/deploy", cwd=self.checkout)
         result = self.update(event="schedule")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.main_sha(), self.branch_sha())
+        self.assertEqual(self.main_sha(), self.deploy_sha())
         self.assertNotEqual(self.main_sha(), self.main)
 
     def test_no_change_closes_obsolete_pr_without_merge(self):
@@ -220,10 +241,12 @@ class LockUpdate(unittest.TestCase):
         self.assertEqual(self.main_sha(), self.main)
 
     def test_candidate_failure_does_not_merge(self):
+        self.git("push", "origin", "main:refs/heads/deploy", cwd=self.checkout)
         result = self.update(pr_ci="failure")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("concluded failure", result.stderr)
         self.assertEqual(self.main_sha(), self.main)
+        self.assertEqual(self.main, self.deploy_sha())
 
     def test_title_failure_does_not_publish_validated_lock(self):
         result = self.update(title_ci="failure")
