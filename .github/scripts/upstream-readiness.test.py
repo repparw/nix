@@ -124,6 +124,17 @@ class Readiness(unittest.TestCase):
         with patch.object(watch, "api", return_value={"merged": True, "merge_commit_sha": "fix"}), patch.object(watch, "contains", return_value=False):
             self.assertEqual(watch.detect("tasks-org", LOCK), "merged-not-pinned")
 
+    def test_glance_reddit_proxy_requires_pinned_source_ancestry(self):
+        with patch.object(watch, "api", return_value={"merged": False}) as api:
+            self.assertEqual(watch.detect("glance-reddit-proxy", LOCK), "waiting-upstream")
+            api.assert_called_once_with("repos/glanceapp/glance/pulls/1142")
+        for fixed, expected in ((False, "merged-not-pinned"), (True, "PINNED-READY")):
+            with self.subTest(fixed=fixed), \
+                    patch.object(watch, "api", return_value={"merged": True, "merge_commit_sha": "fix"}), \
+                    patch.object(watch, "package_contains", return_value=fixed) as package_contains:
+                self.assertEqual(watch.detect("glance-reddit-proxy", LOCK), expected)
+                package_contains.assert_called_once_with("glance", "glanceapp/glance", "fix", "nix-pin")
+
     def test_packages_require_source_ancestry_not_release_date(self):
         with patch.object(watch, "source", return_value='version = "5.9.0"; tag = "release-${finalAttrs.version}";'), patch.object(watch, "contains", return_value=False) as contains:
             self.assertFalse(watch.package_contains("qbittorrent", "qbittorrent/qBittorrent", "fix", "pin"))

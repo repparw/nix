@@ -132,34 +132,27 @@ in
                           type = "group";
                           widgets = [
                             {
-                              type = "rss";
-                              title = "r/selfhosted";
-                              # reddit rate-limits .rss per IP, and two widgets
-                              # with the same cache interval expire on the same
-                              # cycle and hit reddit together. staggered
-                              # intervals keep the two fetches apart.
-                              cache = "2h";
-                              feeds = [
-                                {
-                                  url = "https://www.reddit.com/r/selfhosted/.rss";
-                                  # reddit fingerprint-blocks non-browser clients
-                                  # and rate-limits concurrent .rss per IP, so a
-                                  # browser UA is required and two subreddits may
-                                  # not both load on the same fetch cycle.
-                                  headers."User-Agent" = "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0";
-                                }
-                              ];
+                              type = "reddit";
+                              subreddit = "selfhosted";
+                              # Reddit blocks unauthenticated API access
+                              # from Epsilon's datacenter IP and shut down
+                              # public .rss feeds (2026-11-17), so route
+                              # through the reddit-only CONNECT proxy on
+                              # Pi (residential egress, Tailscale-only).
+                              # Needs the guest-token challenge to honor
+                              # `proxy`: glanceapp/glance#1142, applied
+                              # temporarily by
+                              # modules/aspects/upstream/glance-reddit-proxy.nix
+                              # until nixpkgs pins a fixed release. The
+                              # guest-token flow itself is expected to
+                              # break when Reddit closes public API
+                              # access (2027-01-12 / 2027-03).
+                              proxy = "http://${cfg.hostAddresses.pi}:${toString cfg.definitions.reddit-proxy.port}";
                             }
                             {
-                              type = "rss";
-                              title = "r/homelab";
-                              cache = "3h";
-                              feeds = [
-                                {
-                                  url = "https://www.reddit.com/r/homelab/.rss";
-                                  headers."User-Agent" = "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0";
-                                }
-                              ];
+                              type = "reddit";
+                              subreddit = "homelab";
+                              proxy = "http://${cfg.hostAddresses.pi}:${toString cfg.definitions.reddit-proxy.port}";
                             }
                           ];
                         }

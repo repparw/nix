@@ -92,6 +92,14 @@
             touch "$out"
           '';
           lan-presence-vm = import ./_tests/lan-presence-vm.nix { inherit pkgs; };
+          reddit-connect-proxy =
+            pkgs.runCommand "check-reddit-connect-proxy" { nativeBuildInputs = [ pkgs.python3 ]; }
+              ''
+                cp -r ${./aspects/services/reddit-proxy} source
+                chmod -R u+w source
+                python3 -B -m unittest discover -s source -v
+                touch $out
+              '';
           coredump-collector =
             pkgs.runCommand "check-coredump-collector" { nativeBuildInputs = [ pkgs.python3 ]; }
               ''

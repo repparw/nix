@@ -18,6 +18,7 @@
       den.aspects.nixos-services._.homeassistant
       den.aspects.nixos-services._.fleet-health
       den.aspects.nixos-services._.fleet-readiness
+      den.aspects.nixos-services._.reddit-proxy
       den.aspects.fleet-controller
       den.aspects.pi-generation-retention
       den.aspects.lan-edge
@@ -38,6 +39,7 @@
         };
 
         modules.fleet-readiness.enable = true;
+        modules.reddit-proxy.enable = true;
         modules.monitoring.health.disks = [
           {
             mount = "/persist";
