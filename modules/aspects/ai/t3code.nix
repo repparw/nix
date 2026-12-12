@@ -27,12 +27,72 @@
       let
         json5 = pkgs.python3Packages.toPythonApplication pkgs.python3Packages.json5;
 
+        # T3 Code gives each Antigravity instance a private profile directory
+        # and deliberately does not link ~/.gemini/config/mcp_config.json into
+        # it (pingdotgg/t3code discussion #13117), so install the shared fleet
+        # MCP servers into the active profile before launching `agy acp`. The
+        # file must be a regular file: the text-generation gate rejects
+        # symlinks, and any configured server disables Antigravity-backed
+        # background text generation such as thread titles and commit messages
+        # (pingdotgg/t3code issue #42608) — those helpers need another system
+        # model once this config is present.
+        fleetMcpServers = lib.filterAttrs (_: server: server.command != null) config.programs.mcp.servers;
+
+        antigravityMcpConfig =
+          if fleetMcpServers == { } then
+            null
+          else
+            (pkgs.formats.json { }).generate "antigravity-profile-mcp-config.json" {
+              mcpServers = lib.mapAttrs (_: server: {
+                command = server.command;
+                args = server.args;
+                env = server.env;
+              }) fleetMcpServers;
+            };
+
+        antigravityCli =
+          if antigravityMcpConfig == null then
+            lib.getExe pkgs.antigravity-cli
+          else
+            lib.getExe (
+              pkgs.writeShellApplication {
+                name = "agy";
+                runtimeInputs = [ pkgs.coreutils ];
+                text = ''
+                  if [ "''${1:-}" = "acp" ]; then
+                    profile="''${GEMINI_HOME:-}"
+                    prev=""
+                    for arg in "''${@:2}"; do
+                      if [ "$prev" = "--gemini-dir" ]; then
+                        profile="$arg"
+                        break
+                      fi
+                      case "$arg" in
+                        --gemini-dir=*)
+                          profile="''${arg#--gemini-dir=}"
+                          break
+                          ;;
+                      esac
+                      prev="$arg"
+                    done
+
+                    if [ -n "$profile" ]; then
+                      mkdir -p "$profile/config"
+                      install -m 600 ${antigravityMcpConfig} "$profile/config/mcp_config.json"
+                    fi
+                  fi
+
+                  exec ${lib.getExe pkgs.antigravity-cli} "$@"
+                '';
+              }
+            );
+
         antigravity = {
           driver = "antigravity";
           enabled = true;
           config = {
             enabled = true;
-            binaryPath = lib.getExe pkgs.antigravity-cli;
+            binaryPath = antigravityCli;
           };
         };
 
@@ -135,9 +195,25 @@
 
           server = {
             enable = true;
-            environmentFile = pkgs.writeText "t3code-environment" ''
-              CODEX_HOME=${config.xdg.configHome}/codex
-            '';
+            # The headless unit launches `opencode serve` children, and
+            # home.sessionVariables only reach login sessions. Without this
+            # file, OPENCODE_CONFIG reached the unit only when an interactive
+            # session leaked it into the systemd user manager, so opencode
+            # started without the declarative MCP layer after a reboot.
+            environmentFile = pkgs.writeText "t3code-environment" (
+              lib.concatStringsSep "\n" (
+                [
+                  "CODEX_HOME=${config.xdg.configHome}/codex"
+                ]
+                ++ lib.optional (
+                  config.programs.opencode.enable && config.programs.opencode.mutableSettings
+                ) "OPENCODE_CONFIG=${config.xdg.configHome}/opencode/home-manager.json"
+                ++ lib.optional (
+                  config.programs.opencode.tui != { }
+                ) "OPENCODE_TUI_CONFIG=${config.xdg.configHome}/opencode/home-manager-tui.json"
+              )
+              + "\n"
+            );
           };
         };
       };
