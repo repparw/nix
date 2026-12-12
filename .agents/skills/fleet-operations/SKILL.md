@@ -73,9 +73,9 @@ does not establish a **complete** application backup: stale or failed
 producers can mark the report incomplete and prevent pruning. A successful
 unit status is not a substitute for checking export coverage and freshness.
 
-After an authorized OpenTofu state change on Alpha, run the backup
-units in the documented order for offsite staging and upload. Use the [state recovery reference](../../../docs/runbooks/host-recovery.md#restore-the-opentofu-state);
-do not attach backups as hooks to `tofu apply`.
+After an authorized OpenTofu state change on Alpha, follow the
+[state backup procedure](../../../docs/runbooks/host-recovery.md#restore-the-opentofu-state).
+Keep backups separate from `tofu apply` hooks.
 
 Restoring host or service data is a separate, higher-risk workflow. Read
 [host recovery](../../../docs/runbooks/host-recovery.md) or

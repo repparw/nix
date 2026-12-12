@@ -271,162 +271,82 @@
 
           home-state-backup =
             let
-              prepareHomeState = import ./_scripts/prepare-home-state.nix { inherit pkgs lib; };
-              fakeRestic = pkgs.writeShellScriptBin "restic" ''
-                for arg in "$@"; do
-                  if [ "$arg" = backup ]; then
-                    touch "$RESTIC_FAKE_STARTED"
-                    while [ ! -e "$RESTIC_FAKE_RELEASE" ]; do
-                      ${pkgs.coreutils}/bin/sleep 0.1
-                    done
-                    break
-                  fi
-                done
-              '';
-              lockedRestic = import ./_scripts/stage-locked-restic.nix { inherit pkgs lib; } {
-                lockFile = "/tmp/home-state-fixture-root/.stage.lock";
-                restic = fakeRestic;
-              };
-              staging = prepareHomeState {
-                home = "/tmp/home-state-fixture-home";
-                stateRoot = "/tmp/home-state-fixture-root";
-                persistentStateDir = "/tmp/home-state-fixture-persistent";
-                paths = [
-                  ".config/vesktop/settings.json"
-                  ".config/net.imput.helium/Default/Bookmarks"
-                  ".local/share/opencode/"
-                  "Projects/nix/infra/terraform.tfstate"
-                ];
-                excludes = [
-                  "/.local/share/opencode/log/"
-                  "/.local/share/opencode/tool-output/"
-                ];
-                criticalPaths = [ "Projects/nix/infra/terraform.tfstate" ];
-              };
-              # Inspect the evaluated production selection without depending
-              # on the entire Alpha host closure.
               alpha = inputs.self.nixosConfigurations.alpha.config;
-              alphaHomeState = map builtins.unsafeDiscardStringContext alpha.modules.backup.homeState;
-              alphaHomeStateExcludes = map builtins.unsafeDiscardStringContext alpha.modules.backup.homeStateExcludes;
+              backups = alpha.services.restic.backups;
               rsyncJobs = builtins.attrNames alpha.services.rsync.jobs;
               resticPaths = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.offsite.paths;
-              offsiteExcludes = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.offsite.exclude;
-              claroExcludes = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.claro.exclude;
-              offsiteArgs = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.offsite.extraBackupArgs;
-              claroArgs = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.claro.extraBackupArgs;
+              snapshotRoot = "/persist/.restic-home-snapshots";
+              home = job: "${snapshotRoot}/${job}/repparw";
+              checkJob =
+                job:
+                let
+                  backup = backups.${job};
+                  sourceHome = builtins.unsafeDiscardStringContext (home job);
+                  fixture = "$TMPDIR/${job}/repparw";
+                  filesFrom = pkgs.writeScript "check-${job}-home-files" (
+                    lib.replaceStrings [ sourceHome ] [ fixture ] backup.dynamicFilesFrom
+                  );
+                  excludes = pkgs.writeText "check-${job}-excludes" (
+                    lib.concatLines (map (lib.replaceStrings [ snapshotRoot ] [ "$TMPDIR" ]) backup.exclude)
+                  );
+                in
+                ''
+                  bash -n ${pkgs.writeScript "prepare-${job}" backup.backupPrepareCommand}
+                  bash -n ${pkgs.writeScript "cleanup-${job}" backup.backupCleanupCommand}
+                  home="${fixture}"
+                  mkdir -p "$home/Pictures" "$home/Documents/Memorias" \
+                    "$home/.config/net.imput.helium/Default" \
+                    "$home/.config/Moonlight Game Streaming Project" \
+                    "$home/.local/share/opencode"/{log,tool-output} "$home/Projects/nix/infra" \
+                    "$home/Projects/work/ecoportal/sandbox/tickets"
+                  touch "$home/Pictures/keep" "$home/Documents/keep" "$home/Documents/Memorias/omit" \
+                    "$home/.config/net.imput.helium/Default/"{Bookmarks,DIPS} \
+                    "$home/.config/Moonlight Game Streaming Project/keep" \
+                    "$home/.local/share/opencode/"{opencode.db,opencode.db-wal,opencode.db-shm,log/omit,tool-output/omit} \
+                    "$home/Projects/nix/infra/terraform.tfstate" \
+                    "$home/Projects/work/ecoportal/keep" \
+                    "$home/Projects/work/ecoportal/dump.raw.txt" \
+                    "$home/Projects/work/ecoportal/my-vault.json" \
+                    "$home/Projects/work/ecoportal/sandbox/tickets/omit"
+                  ${lib.getExe pkgs.bash} <(substituteStream < ${filesFrom}) > includes
+                  substituteStream < ${excludes} > excludes
+                  restic backup --files-from=includes --exclude-file=excludes
+                  restic ls latest --json | jq -r 'select(.type == "file") | .path' > archived
+                  for path in Pictures/keep Documents/keep \
+                    ".config/Moonlight Game Streaming Project/keep" \
+                    .config/net.imput.helium/Default/Bookmarks \
+                    .local/share/opencode/opencode.db{,-wal} Projects/nix/infra/terraform.tfstate \
+                    Projects/work/ecoportal/keep; do
+                    grep -Fx "$home/$path" archived
+                  done
+                  if grep -E '/(DIPS|[^/]*-shm|omit)$|\.raw\.[^/]*$|vault[^/]*\.json$' archived; then
+                    exit 1
+                  fi
+                '';
             in
             pkgs.runCommand "check-home-state-backup"
               {
                 nativeBuildInputs = [
-                  pkgs.coreutils
+                  pkgs.restic
                   pkgs.jq
-                  pkgs.util-linux
-                  pkgs.python3
-                  pkgs.sqlite
                 ];
               }
               ''
-                                home=/tmp/home-state-fixture-home
-                                state_root=/tmp/home-state-fixture-root
-                                rm -rf /tmp/home-state-fixture-*
-                                mkdir -p "$home/.config/vesktop" \
-                                  "$home/.config/net.imput.helium/Default" \
-                                  "$home/.local/share/opencode/log" \
-                                  "$home/Projects/nix/infra" "$state_root"
-                                printf '{}' > "$home/.config/vesktop/settings.json"
-                                printf '{"roots":{}}\n' > "$home/.config/net.imput.helium/Default/Bookmarks"
-                                printf '{"version":4,"serial":1,"resources":[]}\n' > "$home/Projects/nix/infra/terraform.tfstate"
-                                printf 'log' > "$home/.local/share/opencode/log/current.log"
-                                printf 'secret' > "$home/.local/share/opencode/auth.json"
-                                sqlite3 "$home/.local/share/opencode/opencode.db" \
-                                  "CREATE TABLE session(value TEXT); INSERT INTO session VALUES('saved');"
-                                sqlite3 "$home/.config/net.imput.helium/Default/DIPS" 'CREATE TABLE test(x)'
-
-                                home_state='${builtins.toJSON alphaHomeState}'
-                                printf '%s' "$home_state" | jq -e '
-                                  index(".config/net.imput.helium/") == null and
-                                  index(".config/net.imput.helium/Default/Bookmarks") != null and
-                                  index(".config/net.imput.helium/Default/Preferences") != null and
-                                  index(".config/net.imput.helium/Default/Sessions/") != null and
-                                  index(".config/net.imput.helium/Local State") != null and
-                                  index("Projects/nix/infra/terraform.tfstate") != null and
-                                  index("Projects/work/ecoportal/") != null
-                                ' >/dev/null
-                                home_state_excludes='${builtins.toJSON alphaHomeStateExcludes}'
-                                printf '%s' "$home_state_excludes" | jq -e '
-                                  index("/Projects/work/ecoportal/sandbox/tickets/") != null
-                                ' >/dev/null
-                                for excludes in '${builtins.toJSON offsiteExcludes}' '${builtins.toJSON claroExcludes}'; do
-                                  printf '%s' "$excludes" | jq -e '
-                                    index("/home/repparw/Projects/work/*/sandbox/tickets/**") != null and
-                                    index("/home/repparw/Projects/work/**/*.raw.*") != null and
-                                    index("/home/repparw/Projects/work/**/*vault*.json") != null
-                                  ' >/dev/null
-                                done
-                                jobs='${builtins.toJSON rsyncJobs}'
-                                printf '%s' "$jobs" | jq -e '(index("bupstate") == null) and (index("buptohdd") == null)' >/dev/null
-                                paths='${builtins.toJSON resticPaths}'
-                                printf '%s' "$paths" | jq -e 'index("/run/home-state-backup/offsite")' >/dev/null
-                                for args in '${builtins.toJSON offsiteArgs}' '${builtins.toJSON claroArgs}'; do
-                                  printf '%s' "$args" | jq -e \
-                                    'index("--files-from-raw=/run/home-state-backup/offsite/.home-files") != null and index("--exclude-file=/run/home-state-backup/offsite/.home-excludes") != null' >/dev/null
-                                done
-
-                                ${staging}
-                                staged="$state_root/offsite"
-                                test -f "$staged/.export-complete"
-                                jq -e '.status == "complete"' "$staged/.export-status.json" >/dev/null
-                                test ! -e "$staged/.config/vesktop/settings.json"
-                                test ! -e "$staged/Projects/nix/infra/terraform.tfstate"
-                                test ! -e "$staged/.config/net.imput.helium/Default/Bookmarks"
-                                test ! -e "$staged/.config/net.imput.helium/Default/DIPS"
-                                test ! -e "$staged/.local/share/opencode/log"
-                                test "$(sqlite3 "$staged/.local/share/opencode/opencode.db" \
-                                  'SELECT value FROM session')" = saved
-
-                                python3 - "$home" "$staged/.home-files" "$staged/.home-excludes" <<'PY'
-                import os
-                from pathlib import Path
-                import sys
-                home = Path(sys.argv[1])
-                paths = set(Path(os.fsdecode(part)) for part in
-                            Path(sys.argv[2]).read_bytes().split(b"\0") if part)
-                expected = {
-                    home / ".config/vesktop/settings.json",
-                    home / ".config/net.imput.helium/Default/Bookmarks",
-                    home / "Projects/nix/infra/terraform.tfstate",
-                    home / ".local/share/opencode",
+                export RESTIC_REPOSITORY="$TMPDIR/repo" RESTIC_PASSWORD=fixture
+                export RESTIC_CACHE_DIR="$TMPDIR/cache"
+                jobs='${builtins.toJSON rsyncJobs}'
+                printf '%s' "$jobs" | jq -e '(index("bupstate") == null) and (index("buptohdd") == null)' >/dev/null
+                paths='${builtins.toJSON resticPaths}'
+                printf '%s' "$paths" | jq -e 'index("/home/containers/backup") != null and (index("/run/home-state-backup/offsite") == null) and (index("/home/repparw/Pictures") == null)' >/dev/null
+                restic init
+                substituteStream() {
+                  sed "s|\\\$TMPDIR|$TMPDIR|g"
                 }
-                assert paths == expected, (paths, expected)
-                excludes = set(Path(sys.argv[3]).read_text().splitlines())
-                for required in (
-                    str(home / ".local/share/opencode/log"),
-                    str(home / ".local/share/opencode/tool-output"),
-                    str(home / ".local/share/opencode/opencode.db"),
-                    str(home / ".local/share/opencode/opencode.db-wal"),
-                ):
-                    assert required in excludes, (required, excludes)
-                PY
-
-                                export RESTIC_FAKE_STARTED="$state_root/restic-started"
-                                export RESTIC_FAKE_RELEASE="$state_root/restic-release"
-                                ${lib.getExe lockedRestic} -o rclone.connections=2 backup fixture &
-                                restic_pid=$!
-                                for attempt in $(seq 1 100); do
-                                  test -f "$RESTIC_FAKE_STARTED" && break
-                                  sleep 0.1
-                                done
-                                test -f "$RESTIC_FAKE_STARTED"
-                                if flock -x -n "$state_root/.stage.lock" true; then
-                                  echo 'Restic did not retain the SQLite export lock' >&2
-                                  exit 1
-                                fi
-                                touch "$RESTIC_FAKE_RELEASE"
-                                wait "$restic_pid"
-                                flock -x -n "$state_root/.stage.lock" true
-
-                                PYTHONDONTWRITEBYTECODE=1 python3 ${./_tests/home-state-sqlite.test.py} ${./scripts/home-state-sqlite.py}
-                                touch $out
+                ${lib.concatMapStrings checkJob [
+                  "offsite"
+                  "claro"
+                ]}
+                touch "$out"
               '';
 
           tofu =
