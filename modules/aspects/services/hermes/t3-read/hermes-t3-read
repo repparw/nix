@@ -1,0 +1,20 @@
+#!/run/current-system/sw/bin/bash
+set -euo pipefail
+export HOME=/home/repparw
+export T3CODE_HOME=/home/repparw/.t3
+export PATH=/etc/profiles/per-user/repparw/bin:/run/current-system/sw/bin
+T3=/etc/profiles/per-user/repparw/bin/t3
+request=${SSH_ORIGINAL_COMMAND-}
+case "$request" in
+  version) exec timeout 30 "$T3" --version ;;
+  list) exec timeout 30 "$T3" thread list --project /home/repparw/Projects/nix --json ;;
+esac
+if [[ "$request" =~ ^show\ ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\ ([0-9]{1,3})$ ]]; then
+  thread=${BASH_REMATCH[1]}
+  count=$((10#${BASH_REMATCH[2]}))
+  if (( count >= 1 && count <= 100 )); then
+    exec timeout 30 "$T3" thread show "$thread" --messages "$count" --json
+  fi
+fi
+printf '%s\n' 'Allowed: version | list | show THREAD_UUID MESSAGE_COUNT (1..100)' >&2
+exit 64
