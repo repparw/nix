@@ -9,6 +9,7 @@
         auth = "one_factor";
         container = true;
         monitor = true;
+        healthcheck = "/accounts/login/";
         backupRelativePath = "paper/export";
       };
     };
