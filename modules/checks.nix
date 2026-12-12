@@ -499,13 +499,18 @@
             touch $out
           '';
 
-          change-detection =
-            pkgs.runCommand "check-change-detection"
+          automations =
+            pkgs.runCommand "check-automations"
               {
-                nativeBuildInputs = [ pkgs.nodejs ];
+                nativeBuildInputs = [
+                  (pkgs.python3.withPackages (ps: [ ps.lxml ]))
+                  (import ./aspects/services/automations/_package.nix { inherit pkgs; })
+                ];
               }
               ''
-                node ${./aspects/services/automations}/change-detection.test.mjs
+                export PYTHONDONTWRITEBYTECODE=1
+                python3 ${./aspects/services/automations}/test_extractors.py
+                python3 ${./aspects/services/automations}/test_urlwatch.py
                 touch $out
               '';
 

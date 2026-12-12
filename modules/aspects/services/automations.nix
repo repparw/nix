@@ -1,8 +1,4 @@
-{
-  den,
-  lib,
-  ...
-}:
+{ den, lib, ... }:
 {
   den.aspects.nixos-services.provides.automations = {
     service-registry = {
@@ -17,98 +13,22 @@
       { config, pkgs, ... }:
       let
         cfg = config.modules.services;
-        serviceName = "automations";
-        stateDir = "${cfg.configDir}/${serviceName}";
-        watchersFile = "${stateDir}/change-watchers.json";
-        mkExtractorWatcher =
-          {
-            slug,
-            label,
-            url,
-            fetchUrl,
-            extractor,
-            displayTemplate,
-            message,
-          }:
-          {
-            inherit
-              slug
-              label
-              url
-              fetchUrl
-              extractor
-              displayTemplate
-              message
-              ;
-            mode = "extractor";
-          };
-        defaultWatchers = [
-          (mkExtractorWatcher {
-            slug = "8bitdo-ultimate-2c-firmware";
-            label = "8BitDo Ultimate 2C firmware";
-            url = "https://support.8bitdo.com/#ultimate-2c-wireless";
-            fetchUrl = "https://support.8bitdo.com/";
-            extractor = "eightBitdoUltimate2cFirmware";
-            displayTemplate = "8bitdoFirmware";
-            message = "8BitDo Ultimate 2C firmware changed: {{previous}} -> {{current}}\n{{url}}";
-          })
-          (
-            mkExtractorWatcher {
-              slug = "nixos-latest-release-notes";
-              label = "NixOS latest release notes";
-              url = "https://nixos.org/manual/nixos/unstable/release-notes";
-              fetchUrl = "https://nixos.org/manual/nixos/unstable/release-notes";
-              extractor = "nixosReleaseChanges";
-              displayTemplate = "nixosReleaseChanges";
-              message = "**NixOS {{version}} release notes updated**\n{{url}}\n\n**New modules:**\n{{newModules}}\n\n**Breaking changes:**\n{{breakingChanges}}\n\n**Other notable changes:**\n{{otherChanges}}";
-            }
-            // {
-              maxResponseBytes = 16 * 1024 * 1024;
-            }
-          )
-        ];
-        defaultWatchersFile = pkgs.writeText "change-detection-default-watchers.json" (
-          builtins.toJSON defaultWatchers
-        );
-        changeDetectionScript = pkgs.writeText "change-detection.mjs" (
-          builtins.readFile ./automations/change-detection.mjs
-        );
-        changeDetection = pkgs.writeShellApplication {
-          name = "change-detection";
-          runtimeInputs = [
-            pkgs.nodejs_24
-            pkgs.curl
-          ];
-          text = ''
-            node ${changeDetectionScript} ${watchersFile} ${stateDir}/change-detection-state.json ${defaultWatchersFile}
-          '';
-        };
+        stateDir = "${cfg.configDir}/automations";
+        servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
+        discord = servicesLib.mkDiscordNotify pkgs cfg.discordChannelId;
+        watcher = import ./automations/_package.nix { inherit pkgs; };
       in
       {
-        systemd.tmpfiles.rules = [
-          "d ${stateDir} 0750 root root - -"
-        ];
-
-        systemd.services.change-detection = {
-          description = "Check watched pages and notify Discord when values change";
-          preStart = ''
-            if [ ! -s ${watchersFile} ]; then
-              echo "missing watcher config: ${watchersFile}" >&2
-              exit 1
-            fi
-          '';
-          serviceConfig.Type = "oneshot";
-          path = [ pkgs.nodejs_24 ];
-          script = ''
-            # shellcheck disable=SC1091
-            source /run/secrets/hermes-env
-            export DISCORD_BOT_TOKEN DISCORD_CHANNEL_ID=${config.modules.services.discordChannelId}
-            ${lib.getExe changeDetection}
-          '';
+        systemd.tmpfiles.rules = [ "d ${stateDir} 0750 root root - -" ];
+        systemd.services.urlwatch = {
+          description = "Check watched pages and deliver pending Discord reports";
+          serviceConfig = {
+            Type = "oneshot";
+            UMask = "0077";
+            ExecStart = "${lib.getExe watcher} ${stateDir} ${lib.getExe discord}";
+          };
         };
-
-        systemd.timers.change-detection = {
-          description = "Run change detection every six hours";
+        systemd.timers.urlwatch = {
           wantedBy = [ "timers.target" ];
           timerConfig = {
             OnCalendar = "*-*-* 00/6:13:00";
