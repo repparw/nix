@@ -126,6 +126,7 @@
 
           host-persistence = import ./_tests/host-persistence.nix { inherit inputs lib pkgs; };
           host-persistence-vm = import ./_tests/host-persistence-vm.nix { inherit inputs pkgs; };
+          native-age-vm = import ./_tests/native-age-vm.nix { inherit inputs pkgs; };
 
           # Every host must see the same topology, including machines that
           # publish no services and LAN addresses only where configured.
