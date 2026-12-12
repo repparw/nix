@@ -179,11 +179,82 @@ class LockUpdate(unittest.TestCase):
     def branch_sha(self):
         return self.git("--git-dir", str(self.remote), "rev-parse", "automation/flake-lock")
 
+    def deploy_sha(self):
+        return self.git("--git-dir", str(self.remote), "rev-parse", "deploy")
+
+    def promote_main(self, sha):
+        ci = WORKFLOW_PATH.with_name("ci.yml").read_text()
+        promote = ci.split("      - name: Promote validated main\n        run: |\n", 1)[1]
+        return subprocess.run(["bash", "-e", "-c", promote], cwd=self.checkout,
+                              env=os.environ | {"GITHUB_SHA": sha}, text=True, capture_output=True)
+
+    def assert_no_deploy(self):
+        self.assertEqual(self.git("ls-remote", "origin", "refs/heads/deploy", cwd=self.checkout), "")
+
+    def test_late_main_run_cannot_regress_lock_promotion(self):
+        self.assertEqual(self.promote_main(self.main).returncode, 0)
+        self.assertEqual(self.main, self.deploy_sha())
+        result = self.update()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.promote_main(self.main).returncode, 0)
+        self.assertEqual(self.branch_sha(), self.deploy_sha())
+
+    def test_only_current_main_can_bootstrap_and_retry(self):
+        self.git("commit", "--allow-empty", "-m", "next", cwd=self.checkout)
+        new = self.git("rev-parse", "HEAD", cwd=self.checkout)
+        self.assertNotEqual(self.promote_main(new).returncode, 0)
+        self.assert_no_deploy()
+        self.git("push", "origin", "main", cwd=self.checkout)
+        self.assertEqual(self.promote_main(self.main).returncode, 0)
+        self.assert_no_deploy()
+        for _ in range(2):
+            result = self.promote_main(new)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.deploy_sha(), new)
+
+    def test_newer_push_wins_during_bootstrap(self):
+        self.git("commit", "--allow-empty", "-m", "newer", cwd=self.checkout)
+        newer = self.git("rev-parse", "HEAD", cwd=self.checkout)
+        hook = self.checkout / ".git/hooks/pre-push"
+        hook.write_text(f"#!{shutil.which('bash')}\n"
+                        f"git push --no-verify origin {newer}:refs/heads/main {newer}:refs/heads/deploy\n")
+        hook.chmod(0o755)
+        self.assertNotEqual(self.promote_main(self.main).returncode, 0)
+        self.assertEqual(self.main_sha(), newer)
+        self.assertEqual(self.deploy_sha(), newer)
+
+    def test_unverified_descendant_is_not_proof_of_promotion(self):
+        self.git("commit", "--allow-empty", "-m", "other", cwd=self.checkout)
+        other = self.git("rev-parse", "HEAD", cwd=self.checkout)
+        self.git("push", "origin", "HEAD:refs/heads/deploy", cwd=self.checkout)
+        self.git("switch", "--detach", self.main, cwd=self.checkout)
+        self.assertNotEqual(self.promote_main(self.main).returncode, 0)
+        self.assertNotEqual(self.update().returncode, 0)
+        self.assertEqual(self.main_sha(), self.main)
+        self.assertEqual(self.deploy_sha(), other)
+
+    def test_rejected_deploy_leaves_lock_candidate_retryable(self):
+        hook = self.remote / "hooks/update"
+        hook.write_text(f"#!{shutil.which('bash')}\n[ \"$1\" != refs/heads/deploy ]\n")
+        hook.chmod(0o755)
+        result = self.update()
+        self.assertNotEqual(result.returncode, 0)
+        candidate = self.branch_sha()
+        self.assertEqual(self.main_sha(), self.main)
+        self.assert_no_deploy()
+        hook.unlink()
+        self.git("switch", "main", cwd=self.checkout)
+        result = self.update(pr="123")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.main_sha(), candidate)
+        self.assertEqual(self.deploy_sha(), candidate)
+
     def test_creates_validates_and_fast_forwards_main_to_same_sha(self):
         result = self.update()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.git("--git-dir", str(self.remote), "show", "main:flake.lock"), lock_fixture("new"))
         self.assertEqual(self.main_sha(), self.branch_sha())
+        self.assertEqual(self.main_sha(), self.deploy_sha())
         self.assertFalse(any(r[:2] == ["workflow", "run"] for r in self.requests),
                          "App-authored PR checks should run without redundant dispatches")
         self.assertTrue(any(r[:2] == ["pr", "create"] for r in self.requests))
@@ -208,9 +279,11 @@ class LockUpdate(unittest.TestCase):
         self.assertEqual(self.main_sha(), self.main)
 
     def test_scheduled_primary_change_validates_and_publishes(self):
+        self.git("push", "origin", "main:refs/heads/deploy", cwd=self.checkout)
         result = self.update(event="schedule")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.main_sha(), self.branch_sha())
+        self.assertEqual(self.main_sha(), self.deploy_sha())
         self.assertNotEqual(self.main_sha(), self.main)
 
     def test_no_change_closes_obsolete_pr_without_merge(self):
@@ -220,10 +293,12 @@ class LockUpdate(unittest.TestCase):
         self.assertEqual(self.main_sha(), self.main)
 
     def test_candidate_failure_does_not_merge(self):
+        self.git("push", "origin", "main:refs/heads/deploy", cwd=self.checkout)
         result = self.update(pr_ci="failure")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("concluded failure", result.stderr)
         self.assertEqual(self.main_sha(), self.main)
+        self.assertEqual(self.main, self.deploy_sha())
 
     def test_title_failure_does_not_publish_validated_lock(self):
         result = self.update(title_ci="failure")
@@ -248,6 +323,7 @@ class LockUpdate(unittest.TestCase):
         self.assertTrue((self.root / "main-raced").exists())
         self.assertIn("Atomic lock fast-forward was rejected", result.stderr)
 
+        self.assert_no_deploy()
         raced_main = self.main_sha()
         self.assertNotEqual(raced_main, self.main)
         self.assertEqual(self.git("--git-dir", str(self.remote), "show", "main:flake.lock"), lock_fixture("old"))

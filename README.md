@@ -8,8 +8,8 @@ documentation.
 ## What this demonstrates
 
 - **Infrastructure as code:** NixOS flakes, Home Manager, reusable modules,
-  and [deploy-rs](https://github.com/serokell/deploy-rs) for reproducible host
-  configuration and deployment.
+  and pull-based `system.autoUpgrade` with automatic rollback for reproducible
+  host configuration and updates.
 - **Service operations:** systemd services, systemd-nspawn containers, HTTPS
   ingress, and [Authelia](https://www.authelia.com/) authentication.
 - **Observability and recovery:** fleet monitoring in Grafana Cloud, documented
@@ -37,14 +37,13 @@ The configuration itself is the reference for current behavior:
 - Fleet topology: [entities.nix](modules/entities.nix)
 - Shared host composition: [defaults.nix](modules/defaults.nix)
 - Service definitions: [services](modules/aspects/services/)
-- Deployment controller: [deploy.nix](modules/deploy.nix) and [fleet-update.sh](modules/scripts/fleet-update.sh)
+- Automatic upgrades: [auto-upgrade.nix](modules/aspects/auto-upgrade.nix) and [auto-upgrade-rollback.nix](modules/aspects/upstream/auto-upgrade-rollback.nix)
 
 Procedures that cannot be recovered by reading the configuration:
 
 - [Fleet operations and deployment recovery](.agents/skills/fleet-operations/SKILL.md)
 - [Offsite host recovery](docs/runbooks/host-recovery.md)
 - [Changing persistent storage](docs/runbooks/host-persistence.md)
-- [Manual update rollback](docs/runbooks/update-rollback.md)
 
 The configuration started from the upstream `vic/den` template and has since
 been adapted for this fleet.

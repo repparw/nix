@@ -37,3 +37,26 @@ jobs:
       expected_sha: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_sha || '' }}
       upstream_watcher: ${{ github.event_name == 'workflow_dispatch' && inputs.upstream_watcher || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'automation/upstream-') && github.head_ref) || '' }}
       hermes_update: ${{ (github.event_name == 'workflow_dispatch' && inputs.hermes_update) || (github.event_name == 'pull_request' && github.head_ref == 'automation/hermes-stable') }}
+
+  promote:
+    needs: validate
+    if: >-
+      needs.validate.result == 'success' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && github.event.deleted == false &&
+      github.event.after == github.sha
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Promote validated main
+        run: |
+          git fetch --no-tags origin refs/heads/main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
+          if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then
+            echo "Skipping superseded main push $GITHUB_SHA"
+            exit 0
+          fi
+          git push origin "$GITHUB_SHA:refs/heads/deploy"

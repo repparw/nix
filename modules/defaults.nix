@@ -13,9 +13,9 @@
       den.aspects.networking
       den.aspects.secrets
       den.aspects.fleet-cli
-      # Every host participates in deploy, unit state, and service discovery.
+      # Every host participates in auto-upgrade, unit state, and service discovery.
       den.aspects.fleet-unit-state
-      den.aspects.deploy-target
+      den.aspects.auto-upgrade
       den.aspects.service-host
     ];
 

@@ -21,7 +21,7 @@
           text =
             builtins.replaceStrings
               [ "@FLEET_ALPHA_ADDRESS@" ]
-              [ (lib.escapeShellArg config.modules.fleet-update.targetAddresses.alpha) ]
+              [ (lib.escapeShellArg config.modules.services.hostAddresses.alpha) ]
               (builtins.readFile ../../scripts/fleet-readiness-probe.sh);
         };
         deliver = pkgs.writeShellApplication {
@@ -41,7 +41,7 @@
           default = false;
           description = ''
             Whether this host runs the fleet readiness probe and deliverer.
-            Only the deployment controller (Pi) needs it.
+            Only Pi needs it.
           '';
         };
 

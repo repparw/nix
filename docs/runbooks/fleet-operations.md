@@ -3,14 +3,14 @@ type: Runbook
 title: Fleet failure and recovery constraints
 description: Safety rules for interpreting fleet failures, backups, deployments and storage cleanup.
 when: Read when investigating a deployment failure, an incomplete backup, or a risky maintenance action. Use the fleet-operations skill for normal commands.
-resource: modules/deploy.nix
+resource: modules/aspects/auto-upgrade.nix
 tags: [runbook, recovery, backups, deployments, pi, alpha, epsilon]
 ---
 
 # Fleet failure and recovery constraints
 
 Normal operations belong in the [fleet-operations skill](../../.agents/skills/fleet-operations/SKILL.md).
-Implementation belongs in [fleet-update.sh](../../modules/scripts/fleet-update.sh)
+Implementation belongs in [auto-upgrade.nix](../../modules/aspects/auto-upgrade.nix)
 and the owning Nix modules. This page records failure semantics that cannot
 safely be inferred from a successful exit code or a Nix generation.
 
@@ -47,42 +47,23 @@ The Nix configuration and export scripts define backup selection and behavior.
 Use [host recovery](host-recovery.md) and
 [service restoration](restore-service-backups.md) to recover data.
 
-## Controller deployment and recovery
+## Host auto-upgrade
 
-Pi's 05:30 timer resolves the current GitHub `main` revision through Nix
-and checks that the exact SHA passed CI. Unchanged revisions are attempted
-only once by the unattended timer, even after failure; a new commit is
-eligible for the next run. Use `fleet-update deploy --force` for an
-authorized retry of the same revision.
+Hosts trust the `deploy` branch. Only CI should advance it to a validated
+commit on `main`. Promotion does not wait for Cachix because `main-packages`
+filters pushes by path and starts after lock updates finish. A cache miss
+can make a host build locally.
 
-deploy-rs builds selected hosts, activates their system profiles, and
-handles activation/SSH rollback. There are no custom per-service health
-gates or fallback rollbacks. Application failures are monitored
-independently and investigated, not automatically rolled back.
+A failed activation or `sshd`/`tailscaled` health check triggers live-switch
+rollback. Investigate application failures separately.
 
-The controller and headless reboot service share a lock so deployments
-and reboots cannot overlap. Local worktree commands (`nix run .#deploy` and
-`nix run .#deploy-rs`) archive the worktree to the controller and launch a
-transient systemd deployment under that same lock. If the SSH connection
-drops, the controller-owned job continues; inspect its named
-`fleet-worktree-deploy-*.service` journal before retrying. After a successful
-scheduled deployment, the existing headless reboot service may reboot
-Epsilon or Pi for new kernel/initrd generations when backups permit. Alpha
-remains manual; the nightly 03:00 reboot timer is the fallback.
-
-Inspect the controller log after a failure:
+Inspect a host's upgrade log after a failure:
 
 ```sh
-journalctl -u fleet-deploy-run --no-pager
-fleet debug pi
+journalctl -u nixos-upgrade -b --no-pager
+fleet debug alpha
 ```
 
-If deploy-rs cannot restore an earlier generation, follow
-[manual rollback](update-rollback.md). The last automatic attempt SHA
-is kept in `/var/lib/auto-update/last-attempted-revision`. Its paired
-`last-attempt-status` is 2 while running, 1 on failure, and 0 on success;
-Grafana Cloud uses these durable facts to report failures and stalled runs. Direct deploy-rs and
-`--dry-activate` are separate authorized live operations, not PR checks.
 The [verification skill](../../.agents/skills/verify-fleet-change/SKILL.md)
 does not change live hosts.
 
