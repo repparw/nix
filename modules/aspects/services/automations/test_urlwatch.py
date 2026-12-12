@@ -52,10 +52,13 @@ class ServiceTest(unittest.TestCase):
         self.release = {
             "slug": "nixos-latest-release-notes", "enabled": False,
         }
+        self.cve = {
+            "slug": "cve-now-fleet-critical", "enabled": False,
+        }
 
     def run_service(self, *extra, success=True):
         (self.state / "change-watchers.json").write_text(
-            json.dumps([self.firmware, self.release, *extra])
+            json.dumps([self.firmware, self.release, self.cve, *extra])
         )
         # urlwatch orders cached versions by whole seconds.
         time.sleep(1.01)
@@ -104,6 +107,36 @@ class ServiceTest(unittest.TestCase):
         report, = self.run_service(extra)
         self.assertIn("CHANGED: other", report)
         self.assertIn("+2", report)
+
+    def test_cve_now_extractor_reports_new_fleet_matches(self):
+        self.cve.update(
+            enabled=True,
+            label="cve.now: fleet-relevant critical and KEV vulnerabilities",
+            url=self.url + "/vulnerabilities",
+            fetchUrl=self.url + "/feed",
+            mode="extractor",
+            extractor="cveNowFleetVulnerabilities",
+        )
+        feed = json.loads(json.dumps(test_extractors.CveNowTest.FEED))
+        self.pages["/feed"] = json.dumps(feed)
+        self.assertEqual(self.run_service(), [])
+        self.assertEqual(self.requests, ["/feed"])
+
+        feed["items"].insert(
+            0,
+            {
+                "id": "CVE-2026-4000",
+                "title": "CVE-2026-4000: Miniflux denial of service",
+                "url": "https://cve.now/CVE-2026-4000",
+                "content_text": "Miniflux before 2.2.16 is affected.",
+            },
+        )
+        self.pages["/feed"] = json.dumps(feed)
+        report, = self.run_service()
+        self.assertIn("CHANGED: cve.now", report)
+        self.assertIn("+CVE-2026-4000 — Miniflux denial of service", report)
+        self.assertNotIn("Cisco", report)
+        self.assertNotIn("Anonymizer", report)
 
     def test_malformed_pages_report_on_third_failure_and_preserve_baselines(self):
         self.firmware.update(enabled=True, mode="extractor", extractor="eightBitdoUltimate2cFirmware",

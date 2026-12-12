@@ -2,6 +2,7 @@
 """Tests for the urlwatch shellpipe extractors in this directory."""
 
 import importlib.util
+import json
 import subprocess
 import sys
 import unittest
@@ -21,6 +22,7 @@ def load(name: str):
 
 eightbitdo = load("extract-8bitdo")
 nixos_release = load("extract-nixos-release")
+cve_now = load("extract-cve-now")
 
 
 class EightBitdoTest(unittest.TestCase):
@@ -124,6 +126,101 @@ class NixosReleaseTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.startswith("NixOS 25.11 release notes"))
+
+
+class CveNowTest(unittest.TestCase):
+    FEED = {
+        "version": "https://jsonfeed.org/version/1.1",
+        "items": [
+            {
+                # cve.now appends a modification timestamp to updated entries.
+                "id": "CVE-2026-2000#2026-12-12T15:41:00.211Z",
+                "title": "CVE-2026-2000: Jellyfin authentication bypass",
+                "url": "https://cve.now/CVE-2026-2000",
+                "content_text": "Jellyfin before 10.11 is affected.",
+                "_cve_now": {"id": "CVE-2026-2000", "kind": "update"},
+            },
+            {
+                "id": "CVE-2026-1000",
+                "title": "CVE-2026-1000: Authelia policy bypass",
+                "url": "https://cve.now/CVE-2026-1000",
+                "content_text": "",
+            },
+            {
+                "id": "CVE-2026-3000",
+                "title": "CVE-2026-3000: Cisco Secure Email Gateway file write",
+                "url": "https://cve.now/CVE-2026-3000",
+                "content_text": "Not used by this fleet.",
+            },
+            {
+                "id": "CVE-2026-4000",
+                "title": "CVE-2026-4000: Dalibo PostgreSQL Anonymizer privilege escalation",
+                "url": "https://cve.now/CVE-2026-4000",
+                "content_text": "The PostgreSQL Anonymizer extension replaces values.",
+            },
+        ],
+    }
+
+    def test_keeps_only_fleet_matches_in_stable_order(self):
+        output = cve_now.extract(json.dumps(self.FEED))
+        self.assertEqual(
+            output.splitlines(),
+            [
+                "CVE-2026-1000 — Authelia policy bypass — https://cve.now/CVE-2026-1000",
+                "CVE-2026-2000 — Jellyfin authentication bypass — https://cve.now/CVE-2026-2000",
+            ],
+        )
+
+    def test_ignores_keywords_in_non_fleet_products(self):
+        output = cve_now.extract(json.dumps(self.FEED))
+        self.assertNotIn("Anonymizer", output)
+        self.assertNotIn("Cisco", output)
+
+    def test_no_matches_is_an_empty_success(self):
+        feed = {"items": [self.FEED["items"][2]]}
+        self.assertEqual(cve_now.extract(json.dumps(feed)), "")
+
+    def test_malformed_input_fails_closed(self):
+        for body in (
+            "<html>not json</html>",
+            json.dumps({"items": {}}),
+            json.dumps({"items": [{"id": "CVE-2026-1", "title": "x"}]}),
+            json.dumps(
+                {
+                    "items": [
+                        {
+                            "id": "CVE-2026-1",
+                            "title": "Jellyfin",
+                            "url": "file:///etc/passwd",
+                        }
+                    ]
+                }
+            ),
+            json.dumps({"items": [{"id": "CVE-2026-1", "title": "x", "url": "https://x", "_cve_now": "bad"}]}),
+        ):
+            with self.subTest(body=body):
+                result = subprocess.run(
+                    [sys.executable, str(HERE / "extract-cve-now.py")],
+                    input=body,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("extract-cve-now:", result.stderr)
+
+    def test_cli_prints_matches(self):
+        result = subprocess.run(
+            [sys.executable, str(HERE / "extract-cve-now.py")],
+            input=json.dumps(self.FEED),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("CVE-2026-2000", result.stdout)
+        self.assertNotIn("Anonymizer", result.stdout)
 
 
 if __name__ == "__main__":

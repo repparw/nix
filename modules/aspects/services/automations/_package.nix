@@ -17,6 +17,14 @@ let
         mode = "extractor";
         extractor = "nixosReleaseChanges";
       }
+      {
+        slug = "cve-now-fleet-critical";
+        label = "cve.now: critical and KEV vulnerabilities in fleet software";
+        url = "https://cve.now/critical";
+        fetchUrl = "https://cve.now/feed?filter=critical%2Ckev&format=json";
+        mode = "extractor";
+        extractor = "cveNowFleetVulnerabilities";
+      }
     ]
   );
   config = pkgs.writeText "urlwatch.yaml" ''

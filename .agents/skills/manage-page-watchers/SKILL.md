@@ -27,6 +27,18 @@ loopback pages and stub Discord through the flake check.
 nix build --no-link --no-update-lock-file -L .#checks.x86_64-linux.automations
 ```
 
+## cve.now watcher
+
+`cve-now-fleet-critical` polls cve.now's `critical,kev` JSON feed through
+`extract-cve-now.py`. cve.now does not map nixpkgs versions, so a match is a
+disclosure hint, not a version-impact verdict. Keep `FLEET_PATTERNS` limited to
+software actually deployed; the unfiltered feed is dominated by unrelated
+kernel, browser, and enterprise entries. Add products that share a fleet
+keyword but are not deployed to `NON_FLEET_PATTERNS`. cve.now appends a
+modification timestamp to updated feed ids, so the extractor keys on
+`_cve_now.id`. The feed is capped at 200 entries sorted by modification time,
+so an old match aging out can appear as a removal in a later report.
+
 ## Diagnose delivery
 
 The first successful observation of a new location is silent. The old

@@ -17,6 +17,7 @@ HERE = Path(__file__).parent
 EXTRACTORS = {
     "eightBitdoUltimate2cFirmware": "extract-8bitdo.py",
     "nixosReleaseChanges": "extract-nixos-release.py",
+    "cveNowFleetVulnerabilities": "extract-cve-now.py",
 }
 
 
