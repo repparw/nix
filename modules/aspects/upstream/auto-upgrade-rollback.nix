@@ -6,8 +6,8 @@ let
   # Once merged and pinned, delete this file and move the `system.autoUpgrade.rollback`
   # settings block below into `modules/aspects/auto-upgrade.nix`.
   autoUpgradeModule = builtins.fetchurl {
-    url = "https://raw.githubusercontent.com/NixOS/nixpkgs/0431898d6588110bacfe90a50d6d23189ffc4765/nixos/modules/tasks/auto-upgrade.nix";
-    sha256 = "sha256-005hIQMqHaywMZygNdWUsdYgRPlfwyZx0x4I1cceerk=";
+    url = "https://raw.githubusercontent.com/NixOS/nixpkgs/2f331058f3dc4cb7028f13ea1cf053ffbacae3dc/nixos/modules/tasks/auto-upgrade.nix";
+    sha256 = "sha256-BWD96JQd7u0e77EErkLvKdtwvJd0PWGTrpJf4AErIKE=";
   };
 in
 {
