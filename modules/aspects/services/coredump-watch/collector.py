@@ -104,6 +104,7 @@ def deliver(outbox, target, identity):
     for path in sorted(outbox.glob('*.json'))[:128]:
         event = json.loads(path.read_text())
         result = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'IdentityAgent=none',
+                                 '-o', 'StrictHostKeyChecking=yes', '-o', 'IdentitiesOnly=yes',
                                  '-o', 'ConnectTimeout=15', '-i', identity, target,
                                  '/run/current-system/sw/bin/hermes-crash-ingest'],
                                 input=path.read_text(), capture_output=True, text=True, timeout=45)

@@ -187,7 +187,8 @@ in
             }
             ssh \
               -o BatchMode=yes \
-              -o StrictHostKeyChecking=accept-new \
+              -i /home/repparw/.ssh/id_ecdsa -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes \
               -o ConnectTimeout=10 \
               "root@$address" "$@"
           }
@@ -323,7 +324,8 @@ in
             fi
             exec ssh \
               -o BatchMode=yes \
-              -o StrictHostKeyChecking=accept-new \
+              -i /home/repparw/.ssh/id_ecdsa -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes \
               -o ConnectTimeout=10 \
               "root@$controller_address" fleet-health-probe "$@"
           }

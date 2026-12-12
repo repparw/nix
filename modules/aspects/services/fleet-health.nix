@@ -97,9 +97,9 @@ in
                   return
                 fi
               elif ! current=$(timeout 30 ssh \
-                -i /home/repparw/.ssh/id_ed25519 \
+                -i /home/repparw/.ssh/id_ecdsa \
                 -o BatchMode=yes -o IdentitiesOnly=yes \
-                -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
+                -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
                 "root@$address" fleet-unit-snapshot); then
                 fail "$host" "failed-unit snapshot unavailable"
                 return
@@ -138,9 +138,9 @@ in
               local address="$1" name="$2" port="$3" fqdn="$4" code
               [ "$local_only" = 1 ] && return 0
               if ! code=$(timeout 20 ssh \
-                -i /home/repparw/.ssh/id_ed25519 \
+                -i /home/repparw/.ssh/id_ecdsa \
                 -o BatchMode=yes -o IdentitiesOnly=yes \
-                -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
+                -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
                 "root@$address" bash -s -- "$name" "$port" "$fqdn" <<'PROBE'
             set -eu
             address=$(nixos-container show-ip "$1")
@@ -237,7 +237,7 @@ in
               HOSTNAME = config.networking.hostName;
               MUTE_JSON = builtins.toJSON cfg.mute;
               HERMES_TARGET = "root@${config.modules.services.hostAddresses.epsilon}";
-              HERMES_SSH_IDENTITY = "/home/repparw/.ssh/id_ed25519";
+              HERMES_SSH_IDENTITY = "/home/repparw/.ssh/id_ecdsa";
             };
             serviceConfig = {
               Type = "oneshot";

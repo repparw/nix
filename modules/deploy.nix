@@ -56,13 +56,13 @@ let
     sshUser = "root";
     sshOpts = [
       "-i"
-      "/home/repparw/.ssh/id_ed25519"
+      "/home/repparw/.ssh/id_ecdsa"
       "-o"
       "BatchMode=yes"
       "-o"
       "IdentitiesOnly=yes"
       "-o"
-      "StrictHostKeyChecking=accept-new"
+      "StrictHostKeyChecking=yes"
     ];
     nodes = lib.mapAttrs (_: deployNode) serviceAddresses;
   };
@@ -135,9 +135,9 @@ let
       text = ''
         controller=${lib.escapeShellArg serviceAddresses.${controllerHost}}
         controller_system=${lib.escapeShellArg hostSystems.${controllerHost}}
-        ssh_options=(-i /home/repparw/.ssh/id_ed25519
+        ssh_options=(-i /home/repparw/.ssh/id_ecdsa
           -o BatchMode=yes -o IdentitiesOnly=yes
-          -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10
+          -o StrictHostKeyChecking=yes -o ConnectTimeout=10
           -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
 
         # Transfer the exact local source and locked inputs to Pi first.

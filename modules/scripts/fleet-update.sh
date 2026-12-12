@@ -154,9 +154,9 @@ done
 # reporting and never controls deployment or rollback. Reporting and the
 # Hermes consumer can be revised independently.
 declare -A before_generation=()
-deploy_key="${FLEET_DEPLOY_KEY:-/home/repparw/.ssh/id_ed25519}"
+deploy_key="${FLEET_DEPLOY_KEY:-/home/repparw/.ssh/id_ecdsa}"
 ssh_options=(-i "$deploy_key" -o BatchMode=yes -o IdentitiesOnly=yes
-  -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10)
+  -o StrictHostKeyChecking=yes -o ConnectTimeout=10)
 remote() {
   local host="$1"
   shift

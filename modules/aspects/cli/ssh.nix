@@ -31,6 +31,9 @@ in
         settings =
           lib.genAttrs hostNames (_: {
             User = config.home.username;
+            IdentityFile = "~/.ssh/id_ecdsa";
+            IdentitiesOnly = true;
+            StrictHostKeyChecking = "yes";
           })
           // {
             tv = {

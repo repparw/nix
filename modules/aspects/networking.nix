@@ -1,4 +1,4 @@
-_: {
+{ den, ... }: {
   den.aspects.networking = {
     provides.wireless.nixos =
       { lib, ... }:
@@ -16,6 +16,24 @@ _: {
     nixos =
       { lib, ... }:
       {
+        programs.ssh.knownHosts = lib.concatMapAttrs (
+          name: host:
+          let
+            hostNames = [
+              name
+              host.serviceAddress
+            ]
+            ++ lib.optional (host ? lanAddress) host.lanAddress;
+          in
+          lib.genAttrs' [ "p384" "hybrid" ] (
+            kind:
+            lib.nameValuePair "fleet-${name}-${kind}" {
+              inherit hostNames;
+              publicKeyFile = ./ssh-hosts/${name}-${kind}.pub;
+            }
+          )
+        ) (lib.concatMapAttrs (_: hosts: hosts) den.hosts);
+
         programs.mosh = {
           enable = true;
           openFirewall = false;

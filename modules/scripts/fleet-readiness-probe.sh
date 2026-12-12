@@ -3,7 +3,7 @@ usage="usage: fleet-readiness-probe [--state DIR] [--watcher moonshine-pr227-run
 
 state="${FLEET_UPDATE_STATE:-/var/lib/auto-update}"
 alpha="@FLEET_ALPHA_ADDRESS@"
-deploy_key="${FLEET_DEPLOY_KEY:-/home/repparw/.ssh/id_ed25519}"
+deploy_key="${FLEET_DEPLOY_KEY:-/home/repparw/.ssh/id_ecdsa}"
 selected="all"
 
 while [ "$#" -gt 0 ]; do
@@ -68,7 +68,7 @@ moonshine_status() {
 collect() {
   local raw line key value evidence
   raw=$(timeout 30 ssh -i "$deploy_key" -o BatchMode=yes -o IdentitiesOnly=yes \
-    -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
+    -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
     "root@$alpha" bash -s <<'REMOTE'
 [ -e /run/systemd/system/moonshine.service.d/91-pr227-test.conf ] && runtime=true || runtime=false
 [ -e /etc/systemd/system.control/moonshine.service.d/91-pr227-test.conf ] && persistent=true || persistent=false

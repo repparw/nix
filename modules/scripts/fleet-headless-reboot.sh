@@ -10,7 +10,7 @@
 #
 # Exit codes: 0 = converged, deferred, or another fleet operation held the
 # lock; 1 = the sequence failed and needs attention.
-deploy_key="${FLEET_DEPLOY_KEY:-/home/repparw/.ssh/id_ed25519}"
+deploy_key="${FLEET_DEPLOY_KEY:-/home/repparw/.ssh/id_ecdsa}"
 if [ ! -r "$deploy_key" ]; then
   echo "deployment key is not readable: $deploy_key" >&2
   exit 1
@@ -27,7 +27,7 @@ ssh_options=(
   -i "$deploy_key"
   -o BatchMode=yes
   -o IdentitiesOnly=yes
-  -o StrictHostKeyChecking=accept-new
+  -o StrictHostKeyChecking=yes
   -o ConnectTimeout=10
 )
 
