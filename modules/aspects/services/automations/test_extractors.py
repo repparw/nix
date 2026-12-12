@@ -49,6 +49,14 @@ class EightBitdoTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "adapter"):
             eightbitdo.extract(body)
 
+    def test_missing_or_invalid_controller_cannot_borrow_adapter_version(self):
+        for version in ("", "<h5>Firmware vunknown</h5>"):
+            with self.assertRaises(ValueError):
+                eightbitdo.extract(
+                    '<div id="ultimate-2c-wireless"><!-- Controller firmware -->'
+                    + version + "<!-- Adapter firmware --><h5>Firmware v4.5</h5>"
+                )
+
     def test_cli_fails_closed_without_a_value(self):
         result = subprocess.run(
             [sys.executable, str(HERE / "extract-8bitdo.py")],
@@ -70,6 +78,8 @@ class NixosReleaseTest(unittest.TestCase):
     added &amp; documented</p></li></ul>
     <h3 id="sec-release-25.11-incompatibilities">Breaking changes</h3>
     <ul><li class="listitem"><p>Option <code>bar</code> removed</p></li></ul>
+    <h3 id="sec-release-25.11-notable-changes">Other notable changes</h3>
+    <ul><li class="listitem"><p>Nested list</p><ul><li><p>Nested item</p></li></ul></li></ul>
     <h2 id="sec-release-25.05">NixOS 25.05</h2>
     <h3 id="sec-release-25.05-new-modules">New Modules</h3>
     <ul><li class="listitem"><p>Old module must not appear</p></li></ul>
@@ -87,6 +97,22 @@ class NixosReleaseTest(unittest.TestCase):
     def test_missing_release_section_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "Could not find"):
             nixos_release.extract("<p>no release here</p>")
+
+    def test_rejects_partial_release_without_emitting_a_value(self):
+        for body in (
+            self.BODY.split("<h3")[0],
+            self.BODY.replace("25.11-incompatibilities", "25.05-incompatibilities"),
+            self.BODY.replace("</li>", "", 1),
+            self.BODY.split("Nested item")[0],
+            self.BODY.replace("Option <code>bar</code> removed", ""),
+        ):
+            with self.subTest(body=body):
+                result = subprocess.run(
+                    [sys.executable, nixos_release.__file__], input=body,
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
 
     def test_cli_prints_extracted_text(self):
         result = subprocess.run(

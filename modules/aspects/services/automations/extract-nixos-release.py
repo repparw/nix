@@ -1,81 +1,53 @@
-#!/usr/bin/env python3
-"""Extract the latest NixOS release-notes lists from manual HTML on stdin.
-
-Prints the release version followed by the new-module, breaking-change,
-and notable-change items as plain text, one item per line. Exits nonzero
-without printing a value when the release section is missing, so urlwatch
-reports an ERROR instead of diffing a made-up value.
-"""
+"""Emit only complete lists for the latest NixOS release."""
 
 import re
 import sys
+from lxml import html
 
-RELEASE_SECTION = re.compile(
-    r'<h2[^>]*id="sec-release-\d{2}\.\d{2}"[^>]*>([\s\S]*?)(?=<h2[^>]*id="sec-release-|$)',
-)
-RELEASE_VERSION = re.compile(r'<h2[^>]*id="sec-release-(\d{2}\.\d{2})"[^>]*>')
+RELEASE = re.compile(r'<h2\b[^>]*\bid="sec-release-(\d{2}\.\d{2})"[^>]*>')
 SECTIONS = (
     ("new modules", "new-modules"),
     ("breaking changes", "incompatibilities"),
     ("other notable changes", "notable-changes"),
 )
-ITEM = re.compile(r'<li class="listitem"><p>([\s\S]*?)</p>(?:\s*</li>|</li>)')
-LINK = re.compile(r"""<a\s+[^>]*href=["']([^"']+)["'][^>]*>([^<]+)</a>""")
-TAG = re.compile(r"<[^>]+>")
-WHITESPACE = re.compile(r"\s+")
-ENTITIES = (
-    ("&amp;", "&"),
-    ("&lt;", "<"),
-    ("&gt;", ">"),
-    ("&quot;", '"'),
-    ("&#39;", "'"),
-    ("&#x201[cd];", '"'),
-    ("&#x201[34];", "'"),
-    ("&ndash;", "\u2013"),
-    ("&mdash;", "\u2014"),
-)
-
-
-def clean_html(html: str) -> str:
-    cleaned = LINK.sub(r"[\2](\1)", html)
-    cleaned = TAG.sub("", cleaned)
-    for entity, replacement in ENTITIES:
-        cleaned = re.sub(entity, replacement, cleaned)
-    return WHITESPACE.sub(" ", cleaned).strip()
-
-
-def extract_items(section: re.Match[str] | None) -> list[str]:
-    if section is None:
-        return []
-    return [clean_html(match.group(1)) for match in ITEM.finditer(section.group(1))]
 
 
 def extract(body: str) -> str:
-    release = RELEASE_SECTION.search(body)
-    if release is None:
+    release = RELEASE.search(body)
+    if not release or '<h3 id="sec-release-' in body[:release.start()]:
         raise ValueError("Could not find NixOS release section")
-    version_match = RELEASE_VERSION.search(body)
-    version = version_match.group(1) if version_match else "unknown"
-    content = release.group(1)
+    version = release[1]
+    content = body[release.end():].split("<h2", 1)[0]
     lines = [f"NixOS {version} release notes"]
     for label, suffix in SECTIONS:
-        section = re.search(
-            rf'<h3[^>]*id="sec-release-\d{{2}}\.\d{{2}}-{suffix}"[^>]*>([\s\S]*?)(?=<h3|$)',
-            content,
-        )
+        marker = f'id="sec-release-{version}-{suffix}"'
+        blocks = [part for part in content.split("<h3")[1:] if marker in part.split(">", 1)[0]]
+        if len(blocks) != 1:
+            raise ValueError(f"Missing or ambiguous {label} section")
+        fragment = "<h3" + blocks[0]
+        # HTML parsers silently repair a truncated response. Check boundaries first.
+        for tag in ("h3", "ul", "li", "p"):
+            count = len(re.findall(rf"<{tag}\b", fragment))
+            if not count or count != fragment.count(f"</{tag}>"):
+                raise ValueError(f"Incomplete {label} list")
+        tree = html.fragment_fromstring(fragment, create_parent=True)
+        items = tree.xpath(".//ul[not(ancestor::li)]/li")
+        if not items:
+            raise ValueError(f"Empty {label} list")
         lines.append(f"[{label}]")
-        lines.extend(f"- {item}" for item in extract_items(section))
+        for item in items:
+            for link in item.xpath(".//a[@href]"):
+                link.text = f"[{link.text_content()}]({link.get('href')})"
+                del link[:]
+            value = " ".join(item.text_content().split())
+            if not value or not item.xpath("./p"):
+                raise ValueError(f"Malformed {label} item")
+            lines.append(f"- {value}")
     return "\n".join(lines)
 
 
-def main() -> int:
+if __name__ == "__main__":
     try:
         print(extract(sys.stdin.read()))
     except ValueError as error:
-        print(f"extract-nixos-release: {error}", file=sys.stderr)
-        return 1
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+        sys.exit(f"extract-nixos-release: {error}")

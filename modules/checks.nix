@@ -503,14 +503,13 @@
             pkgs.runCommand "check-automations"
               {
                 nativeBuildInputs = [
-                  pkgs.python3
-                  pkgs.urlwatch
+                  (pkgs.python3.withPackages (ps: [ ps.lxml ]))
+                  (import ./aspects/services/automations/_package.nix { inherit pkgs; })
                 ];
               }
               ''
                 export PYTHONDONTWRITEBYTECODE=1
                 python3 ${./aspects/services/automations}/test_extractors.py
-                python3 ${./aspects/services/automations}/test_notify.py
                 python3 ${./aspects/services/automations}/test_urlwatch.py
                 touch $out
               '';

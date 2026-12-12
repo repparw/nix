@@ -14,16 +14,8 @@ NEXT_UPDATE_LOG = re.compile(
     r"""<div\b[^>]*\bclass=["'][^"']*\bupdate-log\b[^"']*["'][^>]*>""",
     re.IGNORECASE,
 )
-VERSION_PATTERNS = {
-    "controller": re.compile(
-        r"<!--\s*Controller firmware\s*-->[\s\S]*?<h5>\s*Firmware\s+v([^<\s]+)\s*</h5>",
-        re.IGNORECASE,
-    ),
-    "adapter": re.compile(
-        r"<!--\s*Adapter firmware\s*-->[\s\S]*?<h5>\s*Firmware\s+v([^<\s]+)\s*</h5>",
-        re.IGNORECASE,
-    ),
-}
+FIRMWARE = re.compile(r"<!--\s*(Controller|Adapter) firmware\s*-->", re.I)
+VERSION = re.compile(r"<h5>\s*Firmware\s+v([0-9]+(?:\.[0-9]+)*)\s*</h5>", re.I)
 
 
 def extract(body: str) -> tuple[str, str]:
@@ -34,12 +26,18 @@ def extract(body: str) -> tuple[str, str]:
     next_log = NEXT_UPDATE_LOG.search(section)
     if next_log is not None:
         section = section[: next_log.start()]
+    parts = FIRMWARE.split(section)
     versions = {}
-    for label, pattern in VERSION_PATTERNS.items():
-        match = pattern.search(section)
-        if match is None:
+    for label, block in zip(parts[1::2], parts[2::2]):
+        label = label.lower()
+        heading = block.find("<h5>")
+        match = VERSION.match(block, heading) if heading >= 0 else None
+        if match is None or label in versions:
+            raise ValueError(f"Invalid Ultimate 2C {label} firmware block")
+        versions[label] = match[1]
+    for label in ("controller", "adapter"):
+        if label not in versions:
             raise ValueError(f"Could not extract Ultimate 2C {label} firmware version")
-        versions[label] = match.group(1).strip()
     return versions["controller"], versions["adapter"]
 
 
