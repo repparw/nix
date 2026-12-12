@@ -8,6 +8,7 @@
         port = 18089;
         auth = "two_factor";
         monitor = true;
+        healthcheck = "/api/v1/auth/status";
       };
     };
 

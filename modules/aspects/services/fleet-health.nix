@@ -46,7 +46,9 @@ in
                   lib.escapeShellArg cfg.hostAddresses.${service.host}
                 } ${lib.escapeShellArg name} ${toString service.port} ${lib.escapeShellArg fqdn}"
               else
-                "            remote ${service.host} ${name} ${servicesLib.serviceUrl cfg config name}/ \"\""
+                "host_http ${
+                  lib.escapeShellArg cfg.hostAddresses.${service.host}
+                } ${lib.escapeShellArg name} ${toString service.port} ${lib.escapeShellArg fqdn}"
             )
             (
               lib.sort (a: b: a < b) (
@@ -153,6 +155,26 @@ in
               case "$code" in
                 200 | 301 | 302 | 303 | 307 | 308 | 401 | 403) ;;
                 *) fail "$name" "private backend returned $code" ;;
+              esac
+            }
+            host_http() {
+              local address="$1" name="$2" port="$3" fqdn="$4" code
+              [ "$local_only" = 1 ] && return 0
+              if ! code=$(timeout 20 ssh \
+                -i /home/repparw/.ssh/id_ed25519 \
+                -o BatchMode=yes -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
+                "root@$address" bash -s -- "$name" "$port" "$fqdn" <<'PROBE'
+            set -eu
+            curl -s --max-time 6 -o /dev/null -w '%{http_code}' -H "Host: $3" "http://127.0.0.1:$2/"
+            PROBE
+              ); then
+                fail "$name" "backend probe failed"
+                return 0
+              fi
+              case "$code" in
+                200 | 301 | 302 | 303 | 307 | 308 | 401 | 403) ;;
+                *) fail "$name" "backend returned $code" ;;
               esac
             }
             ${vhostProbes}
