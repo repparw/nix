@@ -40,7 +40,10 @@ jobs:
 
   promote:
     needs: validate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      needs.validate.result == 'success' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && github.event.deleted == false &&
+      github.event.after == github.sha
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -50,8 +53,10 @@ jobs:
           fetch-depth: 0
       - name: Promote validated main
         run: |
-          if ! git push origin "$GITHUB_SHA:refs/heads/deploy"; then
-            # A newer run may already have promoted a descendant.
-            git fetch --no-tags origin refs/heads/deploy
-            git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
+          git fetch --no-tags origin refs/heads/main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
+          if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then
+            echo "Skipping superseded main push $GITHUB_SHA"
+            exit 0
           fi
+          git push origin "$GITHUB_SHA:refs/heads/deploy"

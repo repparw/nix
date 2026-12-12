@@ -18,6 +18,10 @@ on:
 permissions:
   contents: read
 
+# The lock updater fast-forwards the PR head itself, not GitHub's merge commit.
+env:
+  VALIDATION_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'automation/flake-lock' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   changes:
     runs-on: ubuntu-24.04
@@ -35,7 +39,7 @@ jobs:
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.VALIDATION_SHA }}
       - name: Detect affected validation
         id: impact
         env:
@@ -58,7 +62,7 @@ jobs:
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.VALIDATION_SHA }}
       - uses: ./.github/actions/nix-setup
       - name: Cache flake inputs
         if: matrix.group == 'configuration'
@@ -105,7 +109,7 @@ jobs:
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.VALIDATION_SHA }}
       - uses: ./.github/actions/nix-setup
       - name: Cache flake inputs
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -142,7 +146,7 @@ jobs:
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.VALIDATION_SHA }}
       - uses: ./.github/actions/nix-setup
       - name: Exercise persistence in disposable VMs
         env:

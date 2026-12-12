@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   update:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -167,6 +168,7 @@ jobs:
           # Only the PR's required checks authorize publication.
           verify_lock_pr
           require_lock_checks
+          verify_lock_pr
 
           if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$main_sha" ]; then
             echo 'main changed while lock CI was running; leaving the validated PR for the next refresh.' >&2
@@ -181,17 +183,10 @@ jobs:
             exit 1
           fi
 
-          # Publish the exact CI-validated commit with a compare-and-swap.
-          # Because revision is a direct child of main_sha, this is a fast-forward
-          # when main is unchanged. The lease rejects any concurrent main movement.
-          if ! git push "--force-with-lease=refs/heads/main:$main_sha" origin "$revision:refs/heads/main"; then
-            echo 'Atomic lock fast-forward was rejected by branch protection or concurrent main movement; leaving the PR open.' >&2
+          # GITHUB_TOKEN does not trigger push CI. Publish both refs or neither.
+          # Only main has a lease. Deploy must fast-forward or be absent.
+          if ! git push --atomic "--force-with-lease=refs/heads/main:$main_sha" origin \
+            "$revision:refs/heads/main" "$revision:refs/heads/deploy"; then
+            echo 'Atomic lock fast-forward was rejected. Check main and deploy before retrying the open PR.' >&2
             exit 1
           fi
-          if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$revision" ]; then
-            echo 'Atomic lock fast-forward succeeded but main does not point at the validated revision.' >&2
-            exit 1
-          fi
-
-          # GITHUB_TOKEN pushes to main do not trigger ci.yml.
-          git push origin "$revision:refs/heads/deploy"
