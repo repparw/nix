@@ -54,7 +54,6 @@ _: {
             extraSetFlags = [
               "--accept-dns=true"
               "--accept-routes=false"
-              "--netfilter-mode=off"
             ];
           };
         };
