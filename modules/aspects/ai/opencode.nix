@@ -50,7 +50,8 @@
         '';
         programs.opencode = {
           enable = true;
-          enableMcpIntegration = true;
+          # T3's MCP gateway serves the shared MCPs from ~/.config/mcp/mcp.json.
+          enableMcpIntegration = false;
           mutableSettings = true;
           settings = {
             disabled_providers = [ "opencode-go" ];
