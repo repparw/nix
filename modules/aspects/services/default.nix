@@ -81,6 +81,7 @@
   den.aspects.media-stack = {
     includes = with den.aspects.nixos-services._; [
       arr
+      dmdl
       jellyfin
     ];
 
