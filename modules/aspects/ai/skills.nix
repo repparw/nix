@@ -78,8 +78,6 @@
           programs.codex = {
             enable = true;
             package = null;
-            # T3's MCP gateway serves the shared MCPs from ~/.config/mcp/mcp.json.
-            enableMcpIntegration = false;
             mutableSettings = true;
           };
 
