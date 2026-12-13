@@ -10,7 +10,8 @@
     { lib, ... }:
     {
       nixpkgs.overlays = lib.mkBefore [
-        (final: prev:
+        (
+          final: prev:
           let
             prHead = prev.fetchFromGitHub {
               owner = "NixOS";
@@ -26,8 +27,7 @@
           # the by-name package fixed point.
           if prev ? t3code && !(prev ? t3code-cli) then
             {
-              t3code =
-                if lib.versionOlder prev.t3code.version "0.1.16" then t3codePr else prev.t3code;
+              t3code = if lib.versionOlder prev.t3code.version "0.1.16" then t3codePr else prev.t3code;
             }
           else
             { }
