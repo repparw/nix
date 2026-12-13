@@ -121,6 +121,13 @@ def detect(name, lock):
                 not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)):
             raise ValueError("unexpected Tridactyl release metadata")
         return "PINNED-READY" if contains("tridactyl/tridactyl", pr["merge_commit_sha"], version) else "merged-not-pinned"
+    if name == "glance-reddit-proxy":
+        pr = api("repos/glanceapp/glance/pulls/1142")
+        if not pr.get("merged"):
+            return "waiting-upstream"
+        revision = pin(lock, "nixpkgs")
+        fixed = package_contains("glance", "glanceapp/glance", pr["merge_commit_sha"], revision)
+        return "PINNED-READY" if fixed else "merged-not-pinned"
     spec = load_registry().get(name, {})
     if "pr" in spec:
         repo = spec["repo"]
