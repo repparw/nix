@@ -64,6 +64,11 @@
         modules.bna-bills = {
           enable = true;
           environmentFile = config.sops.secrets.bnaBillsEnv.path;
+          paperlessMail = {
+            afterUid = 75995;
+            uidValidity = 2;
+            deliver = false;
+          };
         };
 
         modules.services.bridgePrefix = "10.231.137";
