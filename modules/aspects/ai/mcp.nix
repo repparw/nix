@@ -88,8 +88,6 @@
                     and ($tools | index("execute") == null)
                 ))
               ' "$TMPDIR/response.json"
-              # Codex and other non-OpenCode clients receive the execute tool,
-              # whose native guidance tries solving captchas before handoff.
               {
                 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"codex","version":"1"}}}'
                 printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
