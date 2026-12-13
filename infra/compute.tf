@@ -35,10 +35,6 @@ resource "oci_core_instance" "epsilon" {
   fault_domain        = "FAULT-DOMAIN-2"
   state               = "RUNNING"
 
-  metadata = {
-    ssh_authorized_keys = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPFzKXBKbNZ+jr06UNKj0MHIzYw54CMP6suD8iTd7CxH\n"
-  }
-
   shape_config {
     ocpus         = 2
     memory_in_gbs = 12
