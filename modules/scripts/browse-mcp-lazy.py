@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Launch Helium only when a Browse MCP tool needs the browser.
+"""Launch Helium only when a Browse MCP tool is called.
 
-This shim sits between the MCP client and `browse mcp`. Read-only calls
-(initialize, tools/list, status) never launch Helium, but a `status`
-response reporting `paired-offline` is annotated so agents read it as
-"Helium is asleep", not as broken or unpaired: the next browser-action
-call (execute, tabs, navigate, ...) launches Helium and waits for its
-extension to reconnect before the request is forwarded.
+This shim sits between the MCP client and `browse mcp`. Protocol handshakes
+and discovery (`initialize`, `tools/list`, `ping`, notifications) pass straight
+through without launching Helium. Any `tools/call` (including `status` and
+`tabs`) runs `ensure_browser()` first so the relay and Helium's browse profile
+are up before the request is forwarded.
 """
 import fcntl
 import json
@@ -15,18 +14,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
-from threading import Lock, Thread
 import time
-
-
-ASLEEP_MARKER = "Helium is asleep"
-ASLEEP_NOTE = (
-    f"{ASLEEP_MARKER} (paired-offline), not broken or unpaired. autoLaunch is "
-    "available: the next browser-action call (execute, tabs, navigate, "
-    "snapshot, ...) through this wrapper launches Helium and waits for its "
-    "extension to reconnect, so make that call instead of stopping. "
-    "`status` alone never launches Helium."
-)
 
 
 def needs_browser(line):
@@ -37,98 +25,7 @@ def needs_browser(line):
     if not isinstance(request, dict) or request.get("method") != "tools/call":
         return False
     params = request.get("params")
-    if not isinstance(params, dict):
-        return False
-    name = params.get("name")
-    return isinstance(name, str) and name != "status"
-
-
-def _annotate_payload(payload):
-    """Append the asleep/autoLaunch note to a paired-offline status payload."""
-    if not isinstance(payload, dict):
-        return False
-    if payload.get("pairingState") != "paired-offline" or payload.get("connected") is True:
-        return False
-    changed = False
-    for owner in (payload, payload.get("extension")):
-        if not isinstance(owner, dict):
-            continue
-        next_step = owner.get("nextStep")
-        if isinstance(next_step, str) and ASLEEP_MARKER not in next_step:
-            owner["nextStep"] = f"{next_step} {ASLEEP_NOTE}" if next_step else ASLEEP_NOTE
-            changed = True
-    if "autoLaunch" not in payload:
-        payload["autoLaunch"] = ASLEEP_NOTE
-        changed = True
-    return changed
-
-
-def annotate_status_response(line, is_status):
-    """Annotate a paired-offline `status` result; pass everything else through."""
-    if not is_status:
-        return line
-    try:
-        message = json.loads(line)
-    except (UnicodeDecodeError, ValueError):
-        return line
-    if not isinstance(message, dict) or not isinstance(message.get("result"), dict):
-        return line
-    result = message["result"]
-    changed = _annotate_payload(result.get("structuredContent"))
-    content = result.get("content")
-    if isinstance(content, list):
-        for item in content:
-            if not isinstance(item, dict) or not isinstance(item.get("text"), str):
-                continue
-            try:
-                payload = json.loads(item["text"])
-            except ValueError:
-                continue
-            if _annotate_payload(payload):
-                item["text"] = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-                changed = True
-    if not changed:
-        return line
-    return (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
-
-
-def track_status(line, pending, lock):
-    try:
-        request = json.loads(line)
-    except (ValueError, UnicodeDecodeError):
-        return
-    if not isinstance(request, dict) or request.get("method") != "tools/call":
-        return
-    params = request.get("params")
-    if not isinstance(params, dict) or params.get("name") != "status" or "id" not in request:
-        return
-    try:
-        with lock:
-            pending.add(request["id"])
-    except TypeError:
-        return
-
-
-def pop_status(line, pending, lock):
-    try:
-        message = json.loads(line)
-    except (UnicodeDecodeError, ValueError):
-        return False
-    if not isinstance(message, dict) or "id" not in message:
-        return False
-    try:
-        with lock:
-            was_pending = message["id"] in pending
-            pending.discard(message["id"])
-    except TypeError:
-        return False
-    return was_pending
-
-
-def forward_output(stream, pending, lock):
-    for line in stream:
-        sys.stdout.buffer.write(annotate_status_response(line, pop_status(line, pending, lock)))
-        sys.stdout.buffer.flush()
+    return isinstance(params, dict) and isinstance(params.get("name"), str)
 
 
 def connected(browse):
@@ -199,14 +96,9 @@ def ensure_browser(browse, helium, profile_dir):
 def main():
     browse, helium, profile_dir = sys.argv[1:]
     child = subprocess.Popen([browse, "mcp"], stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE, stderr=sys.stderr.buffer)
-    pending_status = set()
-    pending_lock = Lock()
-    pump = Thread(target=forward_output, args=(child.stdout, pending_status, pending_lock), daemon=True)
-    pump.start()
+                             stdout=sys.stdout.buffer, stderr=sys.stderr.buffer)
     try:
         for line in sys.stdin.buffer:
-            track_status(line, pending_status, pending_lock)
             if needs_browser(line):
                 ensure_browser(browse, helium, profile_dir)
             try:
@@ -216,7 +108,6 @@ def main():
                 break
     finally:
         child.stdin.close()
-    pump.join()
     return child.wait()
 
 

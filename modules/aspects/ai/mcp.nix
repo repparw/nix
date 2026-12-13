@@ -76,7 +76,6 @@
               {
                 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"opencode","version":"1"}}}'
                 printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
-                printf '%s\n' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{}}}'
               } | timeout 15 ${lib.getExe pkgs.python3} ${../../scripts/browse-mcp-lazy.py} \
                 ${lib.getExe browse} /missing-helium "$HOME/.config/net.imput.helium" \
                 > "$TMPDIR/response.json"
@@ -87,12 +86,6 @@
                   | ($tools | index("navigate") != null)
                     and ($tools | index("snapshot") != null)
                     and ($tools | index("execute") == null)
-                ))
-                # status never launches Helium; when it reports the paired
-                # browser asleep, the wrapper must say auto-launch is available.
-                and any(.[]; .id == 3 and (
-                  (.result.structuredContent.pairingState != "paired-offline")
-                  or ((.result.structuredContent.nextStep // "") | contains("Helium is asleep"))
                 ))
               ' "$TMPDIR/response.json"
               # Codex and other non-OpenCode clients receive the execute tool,
