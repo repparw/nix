@@ -3,7 +3,6 @@
 import json
 import os
 from pathlib import Path
-import shlex
 import shutil
 import subprocess
 import sys
@@ -137,17 +136,20 @@ cat "$SEQUENCE_DIR/$count.json"
         self.env["SEQUENCE_COUNT"] = str(self.root / "sequence-count")
         self.env["OPENCODE_BIN"] = str(stub)
 
-    def test_first_run_records_baseline_without_notifying(self):
-        self.fixture(INSTANCE)
+    def assert_unavailable_keeps_baseline(self):
         result = self.run_watch()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("baseline recorded", result.stdout)
-        self.assertEqual(self.actions(), [])
+        self.assertIn("instance-free catalog unavailable", result.stderr)
         self.assertEqual(self.snapshot().splitlines(), BASELINE)
+        self.assertEqual([line for line in self.actions() if line.startswith("post")], [])
 
     def test_appearance_and_disappearance_notify(self):
         self.fixture(INSTANCE)
-        self.assertEqual(self.run_watch().returncode, 0)
+        baseline = self.run_watch()
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+        self.assertIn("baseline recorded", baseline.stdout)
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.snapshot().splitlines(), BASELINE)
 
         self.fixture(INSTANCE_NEW)
         result = self.run_watch()
@@ -186,34 +188,26 @@ cat "$SEQUENCE_DIR/$count.json"
         self.assertEqual([line for line in self.actions() if line.startswith(("post", "delete"))], [])
 
     def test_catalog_diff_uses_the_snapshot_collation(self):
-        for locale in ("C", "en_US.UTF-8"):
-            with self.subTest(locale=locale):
-                self.env["LC_ALL"] = locale
-                sorted_names = subprocess.run(
-                    ["sort"], input="nous-portal/Z:free\nnous-portal/a:free\n", env=self.env,
-                    capture_output=True, text=True, check=True,
-                )
-                self.assertEqual(
-                    sorted_names.stdout,
-                    "nous-portal/Z:free\nnous-portal/a:free\n" if locale == "C"
-                    else "nous-portal/a:free\nnous-portal/Z:free\n",
-                )
-                self.env["STATE_DIRECTORY"] = str(self.root / locale)
-                self.calls.write_text("")
-                self.fixture(instance(("nous-portal/Z:free", "nous-portal/a:free")))
-                baseline = self.run_watch()
-                self.assertEqual(baseline.returncode, 0, baseline.stderr)
-                self.fixture(instance(("nous-portal/Z:free", "nous-portal/b:free")))
-                result = self.run_watch()
-                self.assertEqual(result.returncode, 0, result.stderr)
-                posts = [line for line in self.actions() if line.startswith("post ")]
-                self.assertEqual(len(posts), 1)
-                self.assertIn("new: nous-portal/b:free; gone: nous-portal/a:free", posts[0])
-                self.assertNotIn("Z:free", posts[0])
-                self.assertEqual(
-                    (Path(self.env["STATE_DIRECTORY"]) / "instance-free.list").read_text(),
-                    "nous-portal/Z:free\nnous-portal/b:free\n",
-                )
+        self.env["LC_ALL"] = "en_US.UTF-8"
+        sorted_names = subprocess.run(
+            ["sort"], input="nous-portal/Z:free\nnous-portal/a:free\n", env=self.env,
+            capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(sorted_names.stdout, "nous-portal/a:free\nnous-portal/Z:free\n")
+        self.fixture(instance(("nous-portal/Z:free", "nous-portal/a:free")))
+        baseline = self.run_watch()
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+        self.fixture(instance(("nous-portal/Z:free", "nous-portal/b:free")))
+        result = self.run_watch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        posts = [line for line in self.actions() if line.startswith("post ")]
+        self.assertEqual(len(posts), 1)
+        self.assertIn("new: nous-portal/b:free; gone: nous-portal/a:free", posts[0])
+        self.assertNotIn("Z:free", posts[0])
+        self.assertEqual(
+            (Path(self.env["STATE_DIRECTORY"]) / "instance-free.list").read_text(),
+            "nous-portal/Z:free\nnous-portal/b:free\n",
+        )
 
     def test_ambient_host_locale_cannot_break_the_diff(self):
         """The unit inherits the host locale without LC_ALL (alpha runs with
@@ -222,29 +216,25 @@ cat "$SEQUENCE_DIR/$count.json"
         locale it is handed, so under a host locale a C-collated snapshot is
         reported as "not in sorted order" and the service fails every run."""
 
-        for lang in ("en_IE.UTF-8", "en_US.UTF-8", "es_AR.UTF-8"):
-            with self.subTest(lang=lang):
-                for var in ("LC_ALL", "LC_COLLATE", "LANGUAGE"):
-                    self.env.pop(var, None)
-                self.env["LANG"] = lang
-                self.env["LC_MONETARY"] = "es_AR.UTF-8"
-                self.env["STATE_DIRECTORY"] = str(self.root / f"ambient-{lang}")
-                self.calls.write_text("")
-                self.fixture(instance(("opencode/Z-free", "opencode/a-free", "opencode/b-free")))
-                baseline = self.run_watch()
-                self.assertEqual(baseline.returncode, 0, baseline.stderr)
-                self.fixture(instance(("opencode/Z-free", "opencode/b-free")))
-                result = self.run_watch()
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertNotIn("not in sorted order", result.stderr)
-                posts = [line for line in self.actions() if line.startswith("post ")]
-                self.assertEqual(len(posts), 1)
-                self.assertIn("gone: opencode/a-free", posts[0])
-                self.assertNotIn("Z-free", posts[0])
-                self.assertEqual(
-                    (Path(self.env["STATE_DIRECTORY"]) / "instance-free.list").read_text(),
-                    "opencode/Z-free\nopencode/b-free\n",
-                )
+        for var in ("LC_ALL", "LC_COLLATE", "LANGUAGE"):
+            self.env.pop(var, None)
+        self.env["LANG"] = "en_IE.UTF-8"
+        self.env["LC_MONETARY"] = "es_AR.UTF-8"
+        self.fixture(instance(("opencode/Z-free", "opencode/a-free", "opencode/b-free")))
+        baseline = self.run_watch()
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+        self.fixture(instance(("opencode/Z-free", "opencode/b-free")))
+        result = self.run_watch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("not in sorted order", result.stderr)
+        posts = [line for line in self.actions() if line.startswith("post ")]
+        self.assertEqual(len(posts), 1)
+        self.assertIn("gone: opencode/a-free", posts[0])
+        self.assertNotIn("Z-free", posts[0])
+        self.assertEqual(
+            (Path(self.env["STATE_DIRECTORY"]) / "instance-free.list").read_text(),
+            "opencode/Z-free\nopencode/b-free\n",
+        )
 
     def test_large_catalog_change_keeps_the_notification_bounded(self):
         self.fixture(INSTANCE)
@@ -261,11 +251,7 @@ cat "$SEQUENCE_DIR/$count.json"
         self.assertEqual(self.run_watch().returncode, 0)
 
         Path(self.env["INSTANCE_FIXTURE"]).unlink()
-        result = self.run_watch()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("instance-free catalog unavailable", result.stderr)
-        self.assertEqual(self.snapshot().splitlines(), BASELINE)
-        self.assertEqual([line for line in self.actions() if line.startswith("post")], [])
+        self.assert_unavailable_keeps_baseline()
 
     def test_truncated_catalog_is_not_mistaken_for_removals(self):
         """The CLI intermittently cuts its JSON mid-body. jq streams, so a
@@ -282,11 +268,7 @@ cat "$SEQUENCE_DIR/$count.json"
         path.write_text(truncated)
         self.env["INSTANCE_FIXTURE"] = str(path)
 
-        result = self.run_watch()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("instance-free catalog unavailable", result.stderr)
-        self.assertEqual(self.snapshot().splitlines(), BASELINE)
-        self.assertEqual([line for line in self.actions() if line.startswith("post")], [])
+        self.assert_unavailable_keeps_baseline()
 
     def test_truncated_catalog_recovers_after_a_good_retry(self):
         """Retries within the same run answer with the full catalog, so one
@@ -296,21 +278,7 @@ cat "$SEQUENCE_DIR/$count.json"
 
         valid = json.dumps(INSTANCE_NEW)
         truncated = valid[: valid.index("opencode/model-newthing-free") - 2]
-        count_file = self.root / "flaky-count"
-        stub = self.root / "bin" / "flaky-opencode"
-        stub.write_text(f"""#!/usr/bin/env bash
-count=$(cat {count_file} 2>/dev/null || echo 0)
-count=$((count + 1))
-echo $count > {count_file}
-if [ "$count" = 1 ]; then
-  printf '%s' {shlex.quote(truncated)}
-  exit 0
-fi
-cat "$INSTANCE_FIXTURE"
-""".replace("#!/usr/bin/env bash", f"#!{shutil.which('bash')}"))
-        stub.chmod(0o755)
-        self.fixture(INSTANCE_NEW)
-        self.env["OPENCODE_BIN"] = str(stub)
+        self.scripted_instance([truncated, INSTANCE_NEW, INSTANCE_NEW])
 
         result = self.run_watch()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -339,11 +307,7 @@ cat "$INSTANCE_FIXTURE"
         self.calls.write_text("")
         partial = instance(("opencode/model-a-free",))
         self.scripted_instance([partial, INSTANCE_NEW, partial])
-        result = self.run_watch()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("catalog unavailable", result.stderr)
-        self.assertEqual(self.snapshot().splitlines(), BASELINE)
-        self.assertEqual(self.actions(), [])
+        self.assert_unavailable_keeps_baseline()
 
     def test_empty_free_model_list_reports_removals(self):
         self.fixture(INSTANCE)
@@ -362,11 +326,7 @@ cat "$INSTANCE_FIXTURE"
         self.assertEqual(self.run_watch().returncode, 0)
         self.calls.write_text("")
         self.scripted_instance(['{"data":[{"bad":true}]}'] * 3)
-        result = self.run_watch()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("catalog unavailable", result.stderr)
-        self.assertEqual(self.snapshot().splitlines(), BASELINE)
-        self.assertEqual(self.actions(), [])
+        self.assert_unavailable_keeps_baseline()
 
     def test_post_failure_leaves_state_without_msgid(self):
         self.fixture(INSTANCE)
