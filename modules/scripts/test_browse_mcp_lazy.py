@@ -1,4 +1,4 @@
-"""Regression checks for Browse MCP lazy startup and guidance filtering."""
+"""Regression checks for Browse MCP lazy startup."""
 import importlib.util
 import json
 import os
@@ -17,31 +17,125 @@ browse = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(browse)
 
 
-class GuidanceTest(unittest.TestCase):
-    def test_unrelated_messages_pass_through(self):
-        for line in [b'not json\n', b'{"method":"tools/call","params":{}}\n',
-                     b'{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"CAPTCHA appears on this page."}]}}\n',
-                     b'{"jsonrpc":"2.0","id":5,"error":{"message":"Something failed"}}\n']:
-            self.assertEqual(browse.rewrite_response(line), line)
+def request_line(method, params=None, request_id=1):
+    message = {"jsonrpc": "2.0", "id": request_id, "method": method}
+    if params is not None:
+        message["params"] = params
+    return (json.dumps(message) + "\n").encode()
 
-    def test_stdio_round_trip(self):
+
+def call_line(name, arguments=None, request_id=1):
+    params = {"name": name}
+    if arguments is not None:
+        params["arguments"] = arguments
+    return request_line("tools/call", params, request_id)
+
+
+class NeedsBrowserTest(unittest.TestCase):
+    def test_non_tool_calls_never_wake(self):
+        for line in [
+            request_line("initialize", {}),
+            request_line("tools/list", {}),
+            request_line("ping"),
+            request_line("notifications/initialized"),
+            b"not json\n",
+            b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}\n',
+            b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":7}}\n',
+        ]:
+            self.assertFalse(browse.needs_browser(line), line)
+
+    def test_tool_calls_wake(self):
+        for line in [
+            call_line("status", {}),
+            call_line("status"),
+            call_line("execute", {"code": "return 1"}),
+            call_line("navigate", {"url": "https://example.org"}),
+            call_line("snapshot", {}),
+            call_line("tabs", {"action": "list"}),
+            call_line("tabs", {"action": "new", "url": "https://example.org"}),
+            call_line("tabs", {"action": "close", "tab": 1}),
+            call_line("tabs", {}),
+            call_line("tabs"),
+            call_line("handoff", {"message": "sign in"}),
+            call_line("settings", {}),
+        ]:
+            self.assertTrue(browse.needs_browser(line), line)
+
+
+class StdioTest(unittest.TestCase):
+    def test_initialize_passes_through_without_launching_helium(self):
         with tempfile.TemporaryDirectory() as directory:
-            fake = Path(directory) / "browse"
-            fake.write_text(f'#!{sys.executable}\n'
-                'import json,sys\n'
+            root = Path(directory)
+            marker = root / "helium-launched"
+            fake = root / "browse"
+            fake.write_text(
+                f"#!{sys.executable}\n"
+                "import json, sys\n"
                 'assert sys.argv[1:] == ["mcp"]\n'
-                f'instructions = {browse.GUIDANCE_REWRITES[0][0]!r}\n'
-                'for line in sys.stdin:\n'
-                '  msg = json.loads(line)\n'
-                '  print(json.dumps({"jsonrpc":"2.0","id":msg["id"],"result":{"instructions":instructions}}),flush=True)\n')
+                "for line in sys.stdin:\n"
+                "    msg = json.loads(line)\n"
+                '    if msg.get("method") == "initialize":\n'
+                '        result = {"serverInfo": {"name": "browse", "version": "0.3.1"}}\n'
+                "    else:\n"
+                '        result = {"tools": []}\n'
+                '    print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)\n'
+            )
             fake.chmod(0o755)
-            completed = subprocess.run([sys.executable, str(SCRIPT), str(fake), "/missing-helium", str(Path(directory) / "profile")],
-                input=b'{"jsonrpc":"2.0","id":1,"method":"initialize"}\n',
-                capture_output=True, timeout=10)
+            fake_helium = root / "helium"
+            fake_helium.write_text(
+                f"#!{sys.executable}\n"
+                f"import pathlib\npathlib.Path({str(marker)!r}).write_text('launched')\n"
+            )
+            fake_helium.chmod(0o755)
+            completed = subprocess.run(
+                [sys.executable, str(SCRIPT), str(fake), str(fake_helium), str(root / "profile")],
+                input=request_line("initialize", {}, 1) + request_line("tools/list", {}, 2),
+                capture_output=True,
+                timeout=10,
+            )
             self.assertEqual(completed.returncode, 0, completed.stderr.decode())
-            self.assertEqual(len(completed.stdout.splitlines()), 1)
-            self.assertNotIn("Never solve", completed.stdout.decode())
-            self.assertIn("handoff", completed.stdout.decode())
+            self.assertFalse(marker.exists())
+            responses = [json.loads(line) for line in completed.stdout.decode().splitlines()]
+            self.assertEqual(len(responses), 2)
+            self.assertEqual(responses[0]["result"]["serverInfo"], {"name": "browse", "version": "0.3.1"})
+
+    @unittest.skipUnless(os.environ.get("BROWSE_BIN"), "BROWSE_BIN not set")
+    def test_real_browse_binary_handshake(self):
+        browse_bin = os.environ["BROWSE_BIN"]
+        expected_version = os.environ.get("BROWSE_VERSION")
+        with tempfile.TemporaryDirectory() as directory:
+            env = {**os.environ, "HOME": directory}
+            completed = subprocess.run(
+                [sys.executable, str(SCRIPT), browse_bin, "/missing-helium", f"{directory}/.config/net.imput.helium"],
+                input=(
+                    request_line(
+                        "initialize",
+                        {
+                            "protocolVersion": "2025-03-26",
+                            "capabilities": {},
+                            "clientInfo": {"name": "opencode", "version": "1"},
+                        },
+                        1,
+                    )
+                    + request_line("tools/list", {}, 2)
+                ),
+                capture_output=True,
+                env=env,
+                timeout=15,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr.decode())
+            by_id = {
+                msg["id"]: msg["result"]
+                for line in completed.stdout.decode().splitlines()
+                if (msg := json.loads(line)).get("id") is not None
+            }
+            self.assertEqual(by_id[1]["serverInfo"]["name"], "browse")
+            if expected_version:
+                self.assertEqual(by_id[1]["serverInfo"]["version"], expected_version)
+            tools = {tool["name"] for tool in by_id[2]["tools"]}
+            self.assertIn("navigate", tools)
+            self.assertIn("snapshot", tools)
+            self.assertNotIn("execute", tools)
 
 
 class EnsureBrowserTest(unittest.TestCase):
