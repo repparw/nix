@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const documentation = 'formatting agent-docs';
-const lightweight = 'formatting automations agent-docs check-flake-file ci-workflow tofu home-state-backup';
+const lightweight = 'formatting automations agent-docs check-flake-file ci-workflow tofu cloudflare-ingress-drift home-state-backup';
 const isolated = 'host-persistence-vm pre-commit';
 
 const full = reason => ({
