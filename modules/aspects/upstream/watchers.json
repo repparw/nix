@@ -13,9 +13,11 @@
     "repo": "NixOS/nixpkgs",
     "pr": 555921
   },
-  "t3code-0-1-14": {
+  "t3code-bump": {
     "mode": "post-lock",
-    "input": "nixpkgs"
+    "input": "nixpkgs",
+    "repo": "NixOS/nixpkgs",
+    "pr": 589125
   },
   "t3code-browser-libs": {
     "mode": "post-lock",
