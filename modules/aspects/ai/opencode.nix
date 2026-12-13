@@ -50,7 +50,6 @@
         '';
         programs.opencode = {
           enable = true;
-          enableMcpIntegration = true;
           mutableSettings = true;
           settings = {
             disabled_providers = [ "opencode-go" ];
