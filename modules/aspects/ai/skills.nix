@@ -80,6 +80,10 @@
             package = null;
             enableMcpIntegration = true;
             mutableSettings = true;
+            # Local Codex only: the key is the GitHub connector id, not the
+            # `github` slug or the `github@openai-curated-remote` plugin.
+            # Leaves ChatGPT web, Drive, and Gmail connectors untouched.
+            settings.apps."connector_76869538009648d5b282a4bb21c3d157".enabled = false;
           };
 
           home.file =
