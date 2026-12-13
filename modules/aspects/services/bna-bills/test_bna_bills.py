@@ -31,10 +31,6 @@ QPDF = shutil.which("qpdf")
 # historical statements but not the real amounts or account numbers.
 VISA_TEXT = "\n".join(
     [
-        "BRITOS ULISES",
-        "AVENIDA 53 00448 4 1",
-        "1900 PROV BS AIRES",
-        "PROV BS AIRES",
         "CIERRE ACTUAL: 01 Oct 26",
         "VENCIMIENTO",
         "SALDO $",

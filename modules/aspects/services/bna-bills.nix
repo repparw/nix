@@ -10,6 +10,8 @@
     let
       cfg = config.modules.bna-bills;
       bnaBills = import ./bna-bills/_package.nix { inherit pkgs; };
+      mail = cfg.paperlessMail;
+      process = "runuser -u bnabills -- python3 ${./bna-bills/paperless_reminders.py} ${bnaBills.source}";
       reminders = pkgs.writeShellApplication {
         name = "paperless-bill-reminders";
         runtimeInputs = [
@@ -19,13 +21,20 @@
         text = ''
           intake() {
             /run/current-system/sw/bin/nixos-container run paperless -- paperless-manage shell -v 0 -c \
-              "import sys; sys.path.insert(0, '${./bna-bills}'); sys.argv = ['bank-mail', '$1', '${toString cfg.paperlessMail.afterUid}', '${toString cfg.paperlessMail.uidValidity}']; from paperless_mail_intake import main; main()"
+              "import sys; sys.path.insert(0, '${./bna-bills}'); sys.argv = ['bank-mail', '$1', '${toString mail.afterUid}', '${toString mail.uidValidity}']; from paperless_mail_intake import main; main()"
           }
-          intake collect |
-            runuser -u bnabills -- python3 ${./bna-bills/paperless_reminders.py} ${bnaBills.source} \
-              ${lib.optionalString cfg.paperlessMail.deliver "--write"} --archive-ready \
-              --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3 |
-            intake archive
+          ${
+            if mail.deliver then
+              ''
+                intake collect |
+                  ${process} --write --archive-ready --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3 |
+                  intake archive
+              ''
+            else
+              ''
+                intake collect | ${process}
+              ''
+          }
         '';
       };
       port = 3997;
@@ -51,8 +60,8 @@
           );
           default = null;
           description = ''
-            Enable epsilon to handle new bank mail from this Gmail watermark.
-            Coordinate Gmail forwarding and archiving changes at activation.
+            Leave null to omit the service and timer. A watermark alone enables read-only
+            validation. Drain legacy forwarding before opting into delivery.
           '';
         };
         environmentFile = lib.mkOption {
@@ -81,7 +90,7 @@
         };
         users.groups.bnabills = { };
 
-        systemd.services.paperless-bill-reminders = lib.mkIf (cfg.paperlessMail != null) {
+        systemd.services.paperless-bill-reminders = lib.mkIf (mail != null) {
           description = "Create bill reminders after successful Paperless import";
           after = [
             "container@paperless.service"
@@ -91,15 +100,17 @@
             Type = "oneshot";
             User = "bnabills";
             Group = "bnabills";
-            EnvironmentFile = cfg.environmentFile;
-            StateDirectory = "paperless-bill-reminders";
-            StateDirectoryMode = "0700";
             UMask = "0077";
             # The container command needs host root. The writer runs as bnabills.
             ExecStart = "+${lib.getExe reminders}";
+          }
+          // lib.optionalAttrs mail.deliver {
+            EnvironmentFile = cfg.environmentFile;
+            StateDirectory = "paperless-bill-reminders";
+            StateDirectoryMode = "0700";
           };
         };
-        systemd.timers.paperless-bill-reminders = lib.mkIf (cfg.paperlessMail != null) {
+        systemd.timers.paperless-bill-reminders = lib.mkIf (mail != null) {
           wantedBy = [ "timers.target" ];
           timerConfig = {
             OnCalendar = "*:03/10";

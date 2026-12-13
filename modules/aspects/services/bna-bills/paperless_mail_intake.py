@@ -77,10 +77,10 @@ def _check(status_result, operation):
     return result
 
 
-def open_inbox(client, validity):
+def open_inbox(client, validity, *, readonly):
     if "X-GM-EXT-1" not in client.capabilities:
         raise RuntimeError("Gmail label extension unavailable")
-    _check(client.select(ALL_MAIL), "select")
+    _check(client.select(ALL_MAIL, readonly=readonly), "select")
     identity = client.response("UIDVALIDITY")[1][0]
     if identity != str(validity).encode():
         raise RuntimeError("Gmail UIDVALIDITY changed; bank-mail watermark needs review")
@@ -143,7 +143,7 @@ def main():
     with get_mailbox(account.imap_server, account.imap_port, account.imap_security) as mailbox:
         mailbox_login(mailbox, account)
         client = mailbox.client
-        open_inbox(client, int(validity))
+        open_inbox(client, int(validity), readonly=operation == "collect")
         if operation == "collect":
             print(json.dumps(list(collect(client, int(after_uid), dt.datetime.now(dt.timezone.utc), match_statement))))
         elif operation == "archive":

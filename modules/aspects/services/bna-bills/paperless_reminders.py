@@ -85,7 +85,7 @@ def review_task(engine, statement, reason):
     message_id = source[1]
     received = dt.date.fromisoformat(statement["received_date"]).isoformat()
     return task(
-        engine, f"bill-review-{message_id}-{reason}@epsilon",
+        engine, f"bill-review-{message_id}@epsilon",
         "Review bank statement", received,
         f"{REVIEW_REASONS[reason]}\nhttps://mail.google.com/mail/u/0/#all/{message_id}",
     )
@@ -102,20 +102,42 @@ def decide(engine, statement):
         return review_task(engine, statement, "unrecognized-layout"), True
 
 
-def create_missing_reminder(calendar, username, password, reminder, open_url=urlopen):
-    url = f"{calendar.rstrip('/')}/{quote(reminder['uid'], safe='')}.ics"
+def calendar_request(calendar, username, password, uid, method, data=None):
+    url = f"{calendar.rstrip('/')}/{quote(uid, safe='')}.ics"
     auth = base64.b64encode(f"{username}:{password}".encode()).decode()
-    request = Request(
-        url, data=reminder["ics"].encode(), method="PUT",
-        headers={
-            "Authorization": f"Basic {auth}",
-            "Content-Type": "text/calendar; charset=utf-8",
-            "If-None-Match": "*",
-            "User-Agent": "cf-bills-epsilon/1.0",
-        },
-    )
+    return Request(url, data=data, method=method, headers={
+        "Authorization": f"Basic {auth}",
+        "User-Agent": "cf-bills-epsilon/1.0",
+    })
+
+
+def legacy_review_exists(ledger, calendar, username, password, uid):
+    prefix = uid.removesuffix("@epsilon")
+    old_uids = [f"{prefix}-{reason}@epsilon" for reason in REVIEW_REASONS]
+    if any(ledger.execute("SELECT 1 FROM delivered WHERE uid = ?", (uid,)).fetchone()
+           for uid in old_uids):
+        return True
+    for old_uid in old_uids:
+        request = calendar_request(calendar, username, password, old_uid, "HEAD")
+        try:
+            with urlopen(request, timeout=30) as response:
+                if response.status != 200 or response.url != request.full_url:
+                    raise OSError("Unexpected CalDAV review lookup response")
+                return True
+        except HTTPError as error:
+            error.close()
+            if error.code != 404:
+                raise
+    return False
+
+
+def create_missing_reminder(calendar, username, password, reminder):
+    request = calendar_request(calendar, username, password, reminder["uid"],
+                               "PUT", reminder["ics"].encode())
+    request.add_header("Content-Type", "text/calendar; charset=utf-8")
+    request.add_header("If-None-Match", "*")
     try:
-        with open_url(request, timeout=30) as response:
+        with urlopen(request, timeout=30) as response:
             if response.status != 201:
                 raise OSError(f"Unexpected CalDAV create response {response.status}")
     except HTTPError as error:
@@ -126,11 +148,28 @@ def create_missing_reminder(calendar, username, password, reminder, open_url=url
     return True
 
 
+def deliver(ledger, reminder, review):
+    import os
+
+    uid = reminder["uid"]
+    if ledger.execute("SELECT 1 FROM delivered WHERE uid = ?", (uid,)).fetchone():
+        return None
+    calendar = (
+        os.environ["NEXTCLOUD_CALDAV_URL"], os.environ["NEXTCLOUD_USER"],
+        os.environ["NEXTCLOUD_APP_PASSWORD"],
+    )
+    created = False
+    if not review or not legacy_review_exists(ledger, *calendar, uid):
+        created = create_missing_reminder(*calendar, reminder)
+    with ledger:
+        ledger.execute("INSERT OR IGNORE INTO delivered VALUES (?)", (uid,))
+    return "created" if created else "already exists"
+
+
 def main():
     import argparse
     import importlib.util
     import json
-    import os
     import sys
 
     cli = argparse.ArgumentParser()
@@ -141,6 +180,7 @@ def main():
     arguments = cli.parse_args()
     if arguments.write and not arguments.ledger:
         cli.error("--write requires --ledger")
+    statements = json.load(sys.stdin)
     ledger = sqlite3.connect(arguments.ledger) if arguments.write else None
     if ledger is not None:
         ledger.execute("CREATE TABLE IF NOT EXISTS delivered (uid TEXT PRIMARY KEY)")
@@ -149,27 +189,19 @@ def main():
     spec.loader.exec_module(engine)
     failures = 0
     ready = []
-    for statement in json.load(sys.stdin):
+    for statement in statements:
         review = bool(statement.get("reason"))
         try:
             reminder, review = decide(engine, statement)
             if arguments.write:
-                if ledger.execute("SELECT 1 FROM delivered WHERE uid = ?", (reminder["uid"],)).fetchone():
-                    if not review and "mail_uid" in statement:
-                        ready.append({key: statement[key] for key in ("mail_uid", "document_id")})
-                    continue
-                created = create_missing_reminder(
-                    os.environ["NEXTCLOUD_CALDAV_URL"], os.environ["NEXTCLOUD_USER"],
-                    os.environ["NEXTCLOUD_APP_PASSWORD"], reminder,
-                )
-                outcome = "created" if created else "already exists"
-                with ledger:
-                    ledger.execute("INSERT OR IGNORE INTO delivered VALUES (?)", (reminder["uid"],))
+                outcome = deliver(ledger, reminder, review)
                 if not review and "mail_uid" in statement:
                     ready.append({key: statement[key] for key in ("mail_uid", "document_id")})
             else:
                 outcome = "validated"
-            print(f"{statement['id']}: {reminder['uid']} {outcome}", file=sys.stderr if arguments.archive_ready else sys.stdout)
+            if outcome:
+                output = sys.stderr if arguments.archive_ready else sys.stdout
+                print(f"{statement['id']}: {reminder['uid']} {outcome}", file=output)
         except (ValueError, OSError) as error:
             failures += 1
             kind = "Manual review delivery" if review else "Reminder delivery"

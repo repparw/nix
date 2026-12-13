@@ -1,12 +1,16 @@
 import importlib.util
-import io
+import json
+import sqlite3
+import subprocess
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import sys
 import unittest
 import datetime as dt
 import hashlib
 from email.message import EmailMessage
 from pathlib import Path
-from urllib.error import HTTPError
 
 engine_path = Path(sys.argv.pop(1))
 
@@ -57,7 +61,7 @@ class ReminderTests(unittest.TestCase):
         unreadable = next(events)
         task, review = reminders.decide(engine, unreadable)
         self.assertTrue(review)
-        self.assertEqual(task["uid"], "bill-review-ff-unreadable-import@epsilon")
+        self.assertEqual(task["uid"], "bill-review-ff@epsilon")
         self.assertIn("DUE;VALUE=DATE:20261203", task["ics"])
         self.assertIn("https://mail.google.com/mail/u/0/#all/ff", task["ics"].replace("\r\n ", ""))
         self.assertNotIn("13.240", task["ics"])
@@ -66,7 +70,7 @@ class ReminderTests(unittest.TestCase):
 
         unsupported, review = reminders.decide(engine, {**event, "text": "Unsupported layout"})
         self.assertTrue(review)
-        self.assertEqual(unsupported["uid"], "bill-review-ff-unrecognized-layout@epsilon")
+        self.assertEqual(unsupported["uid"], "bill-review-ff@epsilon")
 
     def test_archive_only_acknowledged_imports(self):
         class Inbox:
@@ -89,6 +93,17 @@ class ReminderTests(unittest.TestCase):
         self.assertEqual(client.inbox, {"42"})
         self.assertEqual(cleared, {9})
 
+    def test_failed_archive_keeps_document_inbox(self):
+        class Inbox:
+            def uid(self, method, *args):
+                if method == "SEARCH":
+                    return "OK", [b"41"]
+                assert method == "STORE"
+                return "NO", []
+
+        with self.assertRaisesRegex(RuntimeError, "archive failed"):
+            intake.archive(Inbox(), [{"mail_uid": 41, "document_id": 9}], 40, self.fail)
+
     def test_bank_layouts(self):
         cases = [
             ("bna-mastercard", "Vencimiento actual: 25-Nov-26 Saldo Actual: $ 93.399,12 "
@@ -108,33 +123,161 @@ class ReminderTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     reminders.reminder_from_statement(engine, slug, "")
 
-    def test_repeated_event_preserves_existing_task(self):
-        calendar = {}
+    def test_watermark_and_read_only_selection(self):
+        class Mailbox:
+            capabilities = ("X-GM-EXT-1",)
 
-        class Created:
-            status = 201
+            def select(self, folder, *, readonly):
+                self.selection = (folder, readonly)
+                return "OK", []
 
-            def __enter__(self):
-                return self
+            def response(self, key):
+                return key, [b"17"]
 
-            def __exit__(self, *_):
+            def uid(self, method, *args):
+                raise AssertionError("A stale acknowledgement must not reach the mailbox")
+
+        client = Mailbox()
+        intake.open_inbox(client, 17, readonly=True)
+        self.assertEqual(client.selection, (intake.ALL_MAIL, True))
+        with self.assertRaisesRegex(RuntimeError, "UIDVALIDITY changed"):
+            intake.open_inbox(client, 18, readonly=False)
+        with self.assertRaisesRegex(ValueError, "watermark"):
+            intake.archive(client, [{"mail_uid": 40, "document_id": 9}], 40, self.fail)
+
+
+class DeliveryTests(unittest.TestCase):
+    def setUp(self):
+        self.tasks = {}
+        self.calls = []
+        self.unavailable = False
+        self.fail_after_create = False
+        fixture = self
+
+        class Calendar(BaseHTTPRequestHandler):
+            def do_HEAD(self):
+                fixture.calls.append(self.path)
+                self.send_response(503 if fixture.unavailable else 200 if self.path in fixture.tasks else 404)
+                self.end_headers()
+
+            def do_PUT(self):
+                fixture.calls.append(self.path)
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                if fixture.unavailable:
+                    self.send_response(503)
+                elif self.headers.get("If-None-Match") != "*":
+                    self.send_response(400)
+                elif self.path in fixture.tasks:
+                    self.send_response(412)
+                else:
+                    fixture.tasks[self.path] = body
+                    self.send_response(503 if fixture.fail_after_create else 201)
+                self.end_headers()
+
+            def log_message(self, *_):
                 pass
 
-        def transport(request, *, timeout):
-            self.assertEqual(request.get_method(), "PUT")
-            self.assertEqual(request.get_header("If-none-match"), "*")
-            if request.full_url in calendar:
-                raise HTTPError(request.full_url, 412, "Exists", {}, io.BytesIO())
-            calendar[request.full_url] = request.data
-            return Created()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.ledger = Path(directory.name) / "ledger.sqlite3"
+        server = HTTPServer(("127.0.0.1", 0), Calendar)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.url = f"http://127.0.0.1:{server.server_port}"
 
-        item = {"uid": "bill-example@cf-bills", "ics": "STATUS:NEEDS-ACTION"}
-        arguments = ("https://calendar.example/bills", "test", "fixture", item, transport)
-        self.assertTrue(reminders.create_missing_reminder(*arguments))
-        key = next(iter(calendar))
-        calendar[key] = b"STATUS:COMPLETED"
-        self.assertFalse(reminders.create_missing_reminder(*arguments))
-        self.assertEqual(calendar[key], b"STATUS:COMPLETED")
+    def run_cli(self, event, *, write=True, success=True):
+        command = [sys.executable, reminders.__file__, str(engine_path),
+                   "--ledger", str(self.ledger), "--archive-ready"]
+        env = {}
+        if write:
+            command.append("--write")
+            env = {"NEXTCLOUD_CALDAV_URL": self.url, "NEXTCLOUD_USER": "fixture",
+                   "NEXTCLOUD_APP_PASSWORD": "fixture"}
+        result = subprocess.run(command, env=env, input=json.dumps([event]),
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
+        if not success:
+            self.assertIn(event["id"], result.stderr)
+        return json.loads(result.stdout)
+
+    def test_review_retries_through_cli(self):
+        def deliver(reason, message="ff", success=True):
+            event = {"id": f"mail-{message}", "received_date": "2026-12-03",
+                     "reason": reason, "mail_uid": 41, "document_id": 9}
+            self.assertEqual(self.run_cli(event, success=success), [])
+
+        deliver("import-not-completed")
+        key = "/bill-review-ff%40epsilon.ics"
+        self.assertEqual(list(self.tasks), [key])
+        self.assertIn(b"DUE;VALUE=DATE:20261203", self.tasks[key])
+        self.assertIn(b"Paperless import did not complete", self.tasks[key])
+        completed = self.tasks[key].replace(b"NEEDS-ACTION", b"COMPLETED")
+        self.tasks[key] = completed
+        self.calls.clear()
+        deliver("unreadable-import")
+        self.assertEqual(self.calls, [])
+        self.ledger.unlink()
+        deliver("missing-pdf")
+        self.assertEqual(self.tasks, {key: completed})
+
+        legacy = "/bill-review-ab-missing-pdf%40epsilon.ics"
+        self.tasks[legacy] = b"STATUS:COMPLETED"
+        deliver("unreadable-import", "ab")
+        self.assertEqual(self.tasks, {key: completed, legacy: b"STATUS:COMPLETED"})
+        self.unavailable = True
+        deliver("unreadable-import", "ac", success=False)
+        self.assertEqual(len(self.tasks), 2)
+        self.unavailable = False
+        deliver("unreadable-import", "ac")
+        self.assertEqual(len(self.tasks), 3)
+        with sqlite3.connect(self.ledger) as db:
+            db.execute("INSERT INTO delivered VALUES (?)", ("bill-review-ad-missing-pdf@epsilon",))
+        db.close()
+        self.calls.clear()
+        deliver("unreadable-import", "ad")
+        self.assertEqual(self.calls, [])
+
+    def test_retry_after_calendar_saved_but_response_failed(self):
+        event = {"id": "mail-ff", "received_date": "2026-12-03", "reason": "missing-pdf"}
+        self.fail_after_create = True
+        self.assertEqual(self.run_cli(event, success=False), [])
+        self.assertEqual(len(self.tasks), 1)
+        saved = self.tasks.copy()
+        self.fail_after_create = False
+        self.calls.clear()
+        self.assertEqual(self.run_cli({**event, "reason": "unreadable-import"}), [])
+        self.assertIn("/bill-review-ff%40epsilon.ics", self.calls)
+        self.assertEqual(self.tasks, saved)
+        self.calls.clear()
+        self.assertEqual(self.run_cli(event), [])
+        self.assertEqual(self.calls, [])
+
+    def test_shadow_and_bill_replay_through_cli(self):
+        event = {
+            "id": "mail-ff", "mail_uid": 41, "document_id": 9, "slug": "bapro-mastercard",
+            "received_date": "2026-12-03", "text": "Vencimiento: 14/12/26\nSaldo en Pesos: $ 12,34",
+        }
+        ready = [{"mail_uid": 41, "document_id": 9}]
+        self.unavailable = True
+        self.assertEqual(self.run_cli(event, write=False), [])
+        self.assertFalse(self.ledger.exists())
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.run_cli(event, success=False), [])
+        self.assertEqual(self.tasks, {})
+        self.unavailable = False
+        self.assertEqual(self.run_cli(event), ready)
+        key = "/bill-bapro-mastercard-2026-12%40cf-bills.ics"
+        completed = self.tasks[key].replace(b"NEEDS-ACTION", b"COMPLETED")
+        self.assertIn(b"STATUS:COMPLETED", completed)
+        self.tasks[key] = completed
+        self.calls.clear()
+        self.assertEqual(self.run_cli(event), ready)
+        self.assertEqual(self.calls, [])
+        self.ledger.unlink()
+        self.assertEqual(self.run_cli(event), ready)
+        self.assertEqual(self.calls, [key])
+        self.assertEqual(self.tasks, {key: completed})
 
 
 if __name__ == "__main__":
