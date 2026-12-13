@@ -289,6 +289,11 @@
 
         nixpkgs.hostPlatform = lib.mkDefault "aarch64-linux";
 
+        services.tailscale = {
+          useRoutingFeatures = "server";
+          extraSetFlags = [ "--advertise-exit-node" ];
+        };
+
         networking = {
           nat = {
             enable = true;
