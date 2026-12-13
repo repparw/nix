@@ -1,70 +1,97 @@
 ---
 name: verify-fleet-change
-description: Verify proposed NixOS fleet and Home Manager changes against observable effective configuration, generated files, systemd units, and focused tests. Use after editing modules or aspects and before requesting review or deployment.
+description: Verify proposed NixOS fleet and Home Manager changes with the Nix CLI. Use after editing modules or aspects and before review or deployment to check effective options, generated files and units, package behavior, or focused tests.
 ---
 
 # Verify fleet changes
 
-Verify the behavior the change is meant to produce, not just whether Nix evaluates.
-This skill covers the proposed configuration in the checkout. It does not
-activate a host or establish running-fleet health.
+Work on the proposed configuration in this checkout. Do not deploy, activate,
+use `--dry-activate`, or change remote hosts. For authorized activation and live
+service checks, use [fleet-operations](../fleet-operations/SKILL.md).
 
-## Define the claim
+## Launch
 
-Read the changed source and relevant aspect composition. Before choosing a
-command, identify:
+Start Bash at the repository root. Use the installed Nix CLI with flakes enabled,
+Git, jq, and util-linux `script`. Nix needs store access and may fetch locked
+inputs or build dependencies. No host login or running service is required.
 
-- **Claim:** the specific behavior expected after the change.
-- **Scope:** affected hosts/users, and hosts that should stay unchanged.
-- **Observation:** an effective option, generated unit/file, package output,
-  or existing test whose value would distinguish success from failure.
-- **Boundary:** what that observation cannot prove without a build or runtime check.
+Run this block once per session. Each `fleet_probe` starts a fresh Bash in its
+own PTY and exits with the command's status. Keep this shell for the recipes
+and cleanup. Separate runs can share the Nix store. Keep the checkout stable
+while comparing results.
 
-Choose the narrowest useful observation. For a shared aspect or default,
-cover every affected host, not only the machine running the agent. Discover
-hosts from the flake rather than assuming a copied list.
+```bash
+proof=$(mktemp -d /tmp/verify-fleet-change.XXXXXXXX)
+printf 'Evidence in %s\n' "$proof"
+fleet_state() {
+  git rev-parse HEAD
+  git status --short --untracked-files=all
+  sha256sum flake.lock
+  if test -L result; then readlink result; fi
+}
+fleet_state | tee "$proof/before"
+nix --version
+fleet_probe() {
+  local log body
+  log=$(mktemp "$proof/$1.XXXXXXXX") || return
+  body=$(cat) || return
+  printf 'Transcript in %s\n' "$log"
+  SHELL="$(command -v bash)" script -qefc "set -euxo pipefail
+    git rev-parse HEAD
+    nix eval --no-update-lock-file --json .#nixosConfigurations --apply builtins.attrNames | jq -ce 'select(length > 0)'
+    $body" "$log" </dev/null
+}
+```
 
-## Execute and compare
+## Doctor
 
-Run the selected probe on the actual checkout. Compare the observed value
-with the claimed outcome; a successful exit status or a derivation path alone
-is not evidence of the intended behavior. Check an unaffected host or
-previous value when the change could cause a regression.
+```bash
+fleet_probe doctor </dev/null
+```
 
-For changes not yet committed, verify the working tree locally: CI validates
-a committed revision, not uncommitted edits. Once a PR exists,
-consult CI for its exact head before repeating expensive checks. Use existing
-focused tests in the owning aspect's `perSystem.checks`,
-[modules/checks.nix](../../../modules/checks.nix), or nearby test files; do not
-duplicate the entire CI matrix. Run one-off verification as ad-hoc `nix eval` /
-`nix build` commands; never add a `perSystem.checks` entry just to confirm
-option or package wiring. Add a permanent check only for custom scripts,
-transforms, or recurring regressions, co-located in the owning aspect and wired
-into [ci-impact.mjs](../../../.github/scripts/ci-impact.mjs).
+Require exit zero, the intended revision and a nonempty host list consistent
+with [the fleet definition](../../../modules/entities.nix). Confirm new Nix
+files are tracked. The Git flake omits untracked files. Every probe repeats
+this read-only check before its commands. After a failure, inspect the error,
+diff and aspect composition, then rerun Doctor before retrying.
 
-Apply these rules to each probe:
+## Drive
 
-- Pass `--no-update-lock-file` on every `nix eval` and `nix build` probe.
-- To inspect a generated Home Manager file, build its individual
-  `xdg.configFile.<path>.source` or `home.file.<path>.source`. This avoids
-  building `home.activationPackage` or the full system closure.
-- `nix build` can reuse cached check outputs. Confirm in the build log that
-  the check executed before reporting a fresh run.
-- Git-backed flake evaluation includes only Git-tracked Nix files. Check
-  that new Nix files are tracked and honor host `max-jobs` and `cores`.
+Read the change and its Den composition. State the expected behavior, affected
+hosts and users, and what would disprove it. Choose the narrowest observation
+in the [feature map](features/README.md). Adapt the selector and expected
+result to the change. For a shared aspect, check every affected host. Compare
+an unaffected host or the previous value when a regression is possible.
 
-If evaluation fails, inspect the error, source diff, and aspect composition
-before changing inputs.
+Use `--no-update-lock-file` for every `nix eval` and `nix build`. Build with
+`--no-link` and keep the host's `max-jobs` and `cores` limits. Verify uncommitted
+changes locally. For a PR, check CI at its exact head before repeating expensive
+work. CI's stubbed evaluation cannot establish that a native build succeeds.
+Use one-off probes for option or package wiring. Before adding a permanent
+check, follow the [test selection rules](features/focused-checks.md#gotchas).
 
-## Report
+## Evidence
 
-State the claim, checked revision or working-tree state, affected hosts, exact
-commands, observed values, expectation, and pass/fail result. Identify any
-skipped hosts or unverified effects. CI's stubbed host evaluation is not a
-native system build. Temporary logs are optional for quick evaluations; retain
-build failure output when needed, and don't delete unrelated `result` links
-or store paths.
+Each transcript in `$proof` records the action, combined output and exit code.
+Use only nonsecret arguments and outputs because Bash traces expanded commands.
+Record the claim, revision and working-tree state, hosts, expected and actual
+values, verdict and transcript paths. Include the exact commands and any
+skipped targets or effects that still need a build or runtime check.
 
-Do not deploy, activate, use `--dry-activate`, or mutate remote host state.
-For authorized activation and live service verification use
-[fleet-operations](../fleet-operations/SKILL.md).
+Inspect the generated content or run the built program's local entry point.
+A store path or zero exit alone cannot establish behavior. Use existing test
+fixtures only at the boundary they isolate and report what they replace.
+
+## Cleanup
+
+Each probe closes its PTY on exit, including failures. After the last probe,
+compare the checkout, lock file and existing result link with the baseline.
+Investigate differences without undoing someone else's work. Leave store paths
+and evidence intact.
+
+```bash
+fleet_state >"$proof/after"
+diff -u "$proof/before" "$proof/after"
+unset -f fleet_probe fleet_state
+grep -H 'COMMAND_EXIT_CODE=' "$proof"/*.*
+```
