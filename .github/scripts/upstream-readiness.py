@@ -63,9 +63,6 @@ def package_contains(package, repository, merge, revision):
 
 
 T3CODE_PACKAGE = "pkgs/by-name/t3/t3code/package.nix"
-T3CODE_UNWRAPPED = "pkgs/by-name/t3/t3code/unwrapped.nix"
-# Stable v0.1.14 release commit in pingdotgg/t3code.
-T3CODE_0_1_14_COMMIT = "c0eed7328db2609e5a535be704e90638aef1c111"
 
 
 def t3code_browser_wrapped(revision):
@@ -130,13 +127,6 @@ def detect(name, lock):
         if not pr.get("merged"):
             return "waiting-upstream"
         return "PINNED-READY" if contains(repo, pr["merge_commit_sha"], pin(lock, input_name)) else "merged-not-pinned"
-    if name == "t3code-0-1-14":
-        revision = pin(lock, "nixpkgs")
-        ref = source_ref(source("NixOS/nixpkgs", T3CODE_UNWRAPPED, revision))
-        if contains("pingdotgg/t3code", T3CODE_0_1_14_COMMIT, ref):
-            return "PINNED-READY"
-        pr = api("repos/NixOS/nixpkgs/pulls/589125")
-        return "merged-not-pinned" if pr.get("merged") else "waiting-upstream"
     if name == "t3code-browser-libs":
         pr = api("repos/NixOS/nixpkgs/pulls/575675")
         if not pr.get("merged"):

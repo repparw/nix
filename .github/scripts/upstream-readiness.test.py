@@ -68,28 +68,19 @@ class Readiness(unittest.TestCase):
     def test_version_tag_expression_is_resolved_exactly(self):
         self.assertEqual(watch.source_ref('version = "1.3.0"; tag = finalAttrs.version;'), "1.3.0")
 
-    def test_t3code_0_1_14_requires_source_ancestry_and_distinguishes_pr_state(self):
-        unwrapped_old = 'version = "0.1.8"; tag = "v${finalAttrs.version}";'
-        unwrapped_new = 'version = "0.1.14"; tag = "v${finalAttrs.version}";'
-        with patch.object(watch, "source", return_value=unwrapped_new) as fetched, \
-                patch.object(watch, "contains", return_value=True) as contains, \
-                patch.object(watch, "api") as api:
-            self.assertEqual(watch.detect("t3code-0-1-14", LOCK), "PINNED-READY")
-            fetched.assert_called_once_with("NixOS/nixpkgs", watch.T3CODE_UNWRAPPED, "nix-pin")
-            contains.assert_called_once_with("pingdotgg/t3code", watch.T3CODE_0_1_14_COMMIT, "v0.1.14")
-            api.assert_not_called()
-        for merged, expected in ((False, "waiting-upstream"), (True, "merged-not-pinned")):
-            with self.subTest(merged=merged), \
-                    patch.object(watch, "source", return_value=unwrapped_old), \
-                    patch.object(watch, "contains", return_value=False) as contains, \
-                    patch.object(watch, "api", return_value={"merged": merged}) as api:
-                self.assertEqual(watch.detect("t3code-0-1-14", LOCK), expected)
-                contains.assert_called_once_with("pingdotgg/t3code", watch.T3CODE_0_1_14_COMMIT, "v0.1.8")
-                api.assert_called_once_with("repos/NixOS/nixpkgs/pulls/589125")
-
-    def test_t3code_0_1_14_fails_closed_on_missing_source_metadata(self):
-        with patch.object(watch, "source", return_value='pname = "t3code-unwrapped";'):
-            self.assertEqual(watch.inspect("t3code-0-1-14", LOCK), "unavailable (ValueError)")
+    def test_t3code_bump_is_a_plain_pr_wait(self):
+        merged = {"merged": True, "merge_commit_sha": "merge-sha"}
+        with patch.object(watch, "api", return_value={"merged": False}) as api:
+            self.assertEqual(watch.detect("t3code-0-1-16", LOCK), "waiting-upstream")
+            api.assert_called_once_with("repos/NixOS/nixpkgs/pulls/589125")
+        for included, expected in ((False, "merged-not-pinned"), (True, "PINNED-READY")):
+            with self.subTest(included=included), \
+                    patch.object(watch, "api", return_value=merged), \
+                    patch.object(watch, "contains", return_value=included) as contains, \
+                    patch.object(watch, "source") as source:
+                self.assertEqual(watch.detect("t3code-0-1-16", LOCK), expected)
+                contains.assert_called_once_with("NixOS/nixpkgs", "merge-sha", "nix-pin")
+                source.assert_not_called()
 
     def test_completed_reads_checked_out_tree(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(watch, "ROOT", Path(directory)), patch.object(watch, "detect") as detect:
