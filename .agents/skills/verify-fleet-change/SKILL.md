@@ -5,65 +5,111 @@ description: Verify proposed NixOS fleet and Home Manager changes against observ
 
 # Verify fleet changes
 
-Verify the behavior the change is meant to produce, not just whether Nix evaluates.
-This skill covers the proposed configuration in the checkout. It does not
-activate a host or establish running-fleet health.
+Verify the proposed configuration in the checkout. These probes cannot
+establish the health of running hosts.
 
 ## Define the claim
 
-Read the changed source and relevant aspect composition. Before choosing a
-command, identify:
+Read the changed source and relevant aspect composition. Identify the expected
+behavior, affected hosts and users, and any hosts that should stay unchanged.
+Choose the narrowest observation that would distinguish success from failure.
+State what still requires a build or a runtime check.
 
-- **Claim:** the specific behavior expected after the change.
-- **Scope:** affected hosts/users, and hosts that should stay unchanged.
-- **Observation:** an effective option, generated unit/file, package output,
-  or existing test whose value would distinguish success from failure.
-- **Boundary:** what that observation cannot prove without a build or runtime check.
-
-Choose the narrowest useful observation. For a shared aspect or default,
-cover every affected host, not only the machine running the agent. Discover
-hosts from the flake rather than assuming a copied list.
+For a shared aspect or default, discover hosts from the flake and cover every
+affected host. Include an unaffected host or a previous value for comparison
+when the change could cause a regression.
 
 ## Execute and compare
 
-Run the selected probe on the actual checkout. Compare the observed value
-with the claimed outcome; a successful exit status or a derivation path alone
-is not evidence of the intended behavior. Check an unaffected host or
-previous value when the change could cause a regression.
+Default to an ad hoc `nix eval` or `nix build --no-link` in the checkout.
+Pass `--no-update-lock-file` to both commands. Git-backed flakes ignore
+untracked `.nix` files, so check that Git tracks new files. Honor the host's
+`max-jobs` and `cores` limits.
 
-For changes not yet committed, verify the working tree locally: CI validates
-a committed revision, not uncommitted edits. Once a PR exists,
-consult CI for its exact head before repeating expensive checks. Use existing
-focused tests in the owning aspect's `perSystem.checks`,
-[modules/checks.nix](../../../modules/checks.nix), or nearby test files; do not
-duplicate the entire CI matrix. Run one-off verification as ad-hoc `nix eval` /
-`nix build` commands; never add a `perSystem.checks` entry just to confirm
-option or package wiring. Add a permanent check only for custom scripts,
-transforms, or recurring regressions, co-located in the owning aspect and wired
-into [ci-impact.mjs](../../../.github/scripts/ci-impact.mjs).
+Compare the observed value with the claim. A zero exit status or a derivation
+path alone cannot prove the intended behavior. If evaluation fails, inspect
+the error, source diff and aspect composition before changing inputs.
 
-Apply these rules to each probe:
+Verify uncommitted edits locally. Once a PR exists, consult CI for its exact
+head before repeating expensive checks. Reuse focused tests in the owning
+aspect's `perSystem.checks`, [modules/checks.nix](../../../modules/checks.nix)
+or nearby test files. Avoid duplicating the CI matrix.
 
-- Pass `--no-update-lock-file` on every `nix eval` and `nix build` probe.
-- To inspect a generated Home Manager file, build its individual
-  `xdg.configFile.<path>.source` or `home.file.<path>.source`. This avoids
-  building `home.activationPackage` or the full system closure.
-- `nix build` can reuse cached check outputs. Confirm in the build log that
-  the check executed before reporting a fresh run.
-- Git-backed flake evaluation includes only Git-tracked Nix files. Check
-  that new Nix files are tracked and honor host `max-jobs` and `cores`.
+Keep option and package wiring checks ad hoc. Add permanent checks only for
+custom scripts, transforms or recurring regressions. Co-locate them in the
+owning aspect and wire them into [ci-impact.mjs](../../../.github/scripts/ci-impact.mjs).
 
-If evaluation fails, inspect the error, source diff, and aspect composition
-before changing inputs.
+## Probe patterns
+
+Replace the angle-bracketed placeholders and run the relevant block from the
+repository root.
+
+### Cross-fleet options
+
+Choose a JSON-serializable option available on each host. Compare the values
+by host against the expected scope of the change.
+
+```sh
+nix eval --no-update-lock-file --json .#nixosConfigurations \
+  --apply 'builtins.mapAttrs (_: h: h.config.<option>)'
+```
+
+### Rendered systemd units
+
+Keep the full unit name, including its suffix, inside the inner quotes so Nix
+treats it as one attribute. Inspect every relevant directive. A single `grep`
+match can miss conflicting or missing lines.
+
+```sh
+nix eval --no-update-lock-file --raw \
+  '.#nixosConfigurations.<host>.config.systemd.units."<unit>".text'
+```
+
+### Home Manager files
+
+Some hosts have no Home Manager users. Confirm the user and file key first.
+For a `home.file` entry, replace `xdg.configFile` with `home.file` below.
+Inspect the individual source to avoid building `home.activationPackage`.
+
+```sh
+file=$(nix build --no-update-lock-file --no-link --print-out-paths \
+  '.#nixosConfigurations.<host>.config.home-manager.users.<user>.xdg.configFile."<path>".source') &&
+  cat "$file"
+```
+
+### Built packages and CLIs
+
+Use the package's full flake attribute and a local, read-only invocation that
+exercises the change. Run the built binary directly to avoid an older version
+on `PATH`. For fleet commands, also consider `.#checks.<system>.fleet-cli`.
+
+```sh
+out=$(nix build --no-update-lock-file --no-link --print-out-paths \
+  '.#<package-attribute>') &&
+  "$out/bin/<program>" <arguments>
+```
+
+### Focused checks
+
+```sh
+nix build --no-update-lock-file --no-link --print-out-paths -L \
+  ".#checks.$(nix config show system).<check>"
+```
+
+Confirm in this invocation's build log that the tests ran before reporting a
+fresh run. Report cached results separately. Use `--rebuild` only when the
+output already exists locally and is deterministic. Nix compares the rebuilt
+output with the existing one.
 
 ## Report
 
 State the claim, checked revision or working-tree state, affected hosts, exact
-commands, observed values, expectation, and pass/fail result. Identify any
-skipped hosts or unverified effects. CI's stubbed host evaluation is not a
-native system build. Temporary logs are optional for quick evaluations; retain
-build failure output when needed, and don't delete unrelated `result` links
-or store paths.
+commands, expected and observed values, and pass or fail. Identify skipped
+hosts and unverified effects. CI's stubbed host evaluation cannot prove a
+native system build succeeds.
+
+Logs are optional for quick checks. Retain relevant build failure output.
+Leave unrelated `result` links and store paths intact.
 
 Do not deploy, activate, use `--dry-activate`, or mutate remote host state.
 For authorized activation and live service verification use
