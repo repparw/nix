@@ -60,7 +60,7 @@ def validate(name, architecture):
         package = build("alpha.config.home-manager.users.repparw.programs.t3code.package")
         require(str(package) == evaluate("alpha.pkgs.t3code-desktop.outPath"),
                 "Alpha must select the upstream desktop package")
-    elif name == "t3code-0-1-16":
+    elif name == "t3code-bump":
         split = json.loads(command("nix", "eval", "--json", "--no-update-lock-file",
                                    ".#nixosConfigurations.alpha.pkgs", "--apply", "p: p ? t3code-cli"))
         for host in ("alpha", "pi", "epsilon"):

@@ -3,9 +3,10 @@
   # Temporary T3 Code update until the fleet pin includes the nixpkgs bump
   # PR #589125 (0.1.8 -> 0.1.16). The overlay imports the PR head's own
   # package definitions with the pinned pkgs, so version, hashes, and
-  # patches stay upstream's. Keep rev/hash pointed at the PR head as it
-  # moves; the t3code-0-1-16 watcher retires this file once the pin
-  # contains the PR merge commit.
+  # patches stay upstream's. Rev/hash below track the PR head; when the
+  # head moves, update rev, hash, the version guard, and the validate
+  # floor together. The t3code-bump watcher retires this file once the
+  # pin contains the PR merge commit.
   den.aspects.ai.provides.t3code.provides.to-hosts.nixos =
     { lib, ... }:
     {
