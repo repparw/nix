@@ -1,4 +1,4 @@
-"""Regression checks for Browse MCP lazy startup and guidance filtering."""
+"""Regression checks for Browse MCP lazy startup and status annotation."""
 import importlib.util
 import json
 import os
@@ -17,31 +17,156 @@ browse = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(browse)
 
 
-class GuidanceTest(unittest.TestCase):
-    def test_unrelated_messages_pass_through(self):
-        for line in [b'not json\n', b'{"method":"tools/call","params":{}}\n',
-                     b'{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"CAPTCHA appears on this page."}]}}\n',
-                     b'{"jsonrpc":"2.0","id":5,"error":{"message":"Something failed"}}\n']:
-            self.assertEqual(browse.rewrite_response(line), line)
+def request_line(method, params=None, request_id=1):
+    message = {"jsonrpc": "2.0", "id": request_id, "method": method}
+    if params is not None:
+        message["params"] = params
+    return (json.dumps(message) + "\n").encode()
 
-    def test_stdio_round_trip(self):
+
+def call_line(name, arguments=None, request_id=1):
+    params = {"name": name}
+    if arguments is not None:
+        params["arguments"] = arguments
+    return request_line("tools/call", params, request_id)
+
+
+class NeedsBrowserTest(unittest.TestCase):
+    def test_read_only_calls_never_wake(self):
+        for line in [
+            request_line("initialize", {}),
+            request_line("tools/list", {}),
+            request_line("ping"),
+            request_line("notifications/initialized"),
+            call_line("status", {}),
+            call_line("status"),
+            b"not json\n",
+            b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}\n',
+            b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":7}}\n',
+        ]:
+            self.assertFalse(browse.needs_browser(line), line)
+
+    def test_browser_actions_wake(self):
+        for line in [
+            call_line("execute", {"code": "return 1"}),
+            call_line("navigate", {"url": "https://example.org"}),
+            call_line("snapshot", {}),
+            call_line("tabs", {"action": "list"}),
+            call_line("tabs", {"action": "new", "url": "https://example.org"}),
+            call_line("tabs", {"action": "close", "tab": 1}),
+            call_line("tabs", {}),
+            call_line("tabs"),
+            call_line("handoff", {"message": "sign in"}),
+            call_line("settings", {}),
+        ]:
+            self.assertTrue(browse.needs_browser(line), line)
+
+
+class AnnotateStatusTest(unittest.TestCase):
+    def annotate(self, result, is_status=True):
+        response = {"jsonrpc": "2.0", "id": 1, "result": result}
+        return browse.annotate_status_response((json.dumps(response) + "\n").encode(), is_status)
+
+    def paired_offline_payload(self):
+        return {
+            "connected": False,
+            "pairingState": "paired-offline",
+            "nextStep": "The paired browser is reconnecting; try again in a few seconds.",
+            "extension": {
+                "connected": False,
+                "pairingState": "paired-offline",
+                "nextStep": "The paired browser is reconnecting; try again in a few seconds.",
+            },
+            "tabs": [],
+        }
+
+    def test_paired_offline_status_is_annotated(self):
+        payload = self.paired_offline_payload()
+        result = {
+            "structuredContent": payload,
+            "content": [{"type": "text", "text": json.dumps(payload, separators=(",", ":"))}],
+        }
+        annotated = json.loads(self.annotate(result))["result"]
+        for candidate in (annotated["structuredContent"], json.loads(annotated["content"][0]["text"])):
+            self.assertTrue(candidate["nextStep"].startswith("The paired browser is reconnecting"))
+            self.assertIn("Helium is asleep", candidate["nextStep"])
+            self.assertIn("autoLaunch is available", candidate["nextStep"])
+            self.assertIn("Helium is asleep", candidate["extension"]["nextStep"])
+            self.assertIn("autoLaunch", candidate)
+        self.assertEqual(annotated["structuredContent"]["pairingState"], "paired-offline")
+
+    def test_annotation_is_idempotent(self):
+        payload = self.paired_offline_payload()
+        once = self.annotate({"structuredContent": payload})
+        twice = browse.annotate_status_response(once, True)
+        self.assertEqual(once, twice)
+
+    def test_connected_and_unpaired_status_pass_through(self):
+        for payload in [
+            {"connected": True, "pairingState": "paired", "nextStep": None},
+            {"connected": False, "pairingState": "unpaired", "nextStep": "Pair the browser."},
+            {"connected": False, "nextStep": "No pairing state."},
+        ]:
+            line = self.annotate({"structuredContent": payload})
+            self.assertEqual(json.loads(line)["result"]["structuredContent"], payload)
+            self.assertNotIn(b"Helium is asleep", line)
+
+    def test_non_status_and_malformed_pass_through(self):
+        payload = self.paired_offline_payload()
+        result = {"structuredContent": payload, "content": [{"type": "text", "text": "CAPTCHA appears on this page."}]}
+        line = self.annotate(result, is_status=False)
+        self.assertNotIn(b"Helium is asleep", line)
+        for raw in [b"not json\n", b'{"method":"tools/call","params":{}}\n',
+                    b'{"jsonrpc":"2.0","id":5,"error":{"message":"Something failed"}}\n']:
+            self.assertEqual(browse.annotate_status_response(raw, True), raw)
+
+
+class StdioTest(unittest.TestCase):
+    def test_status_preflight_does_not_launch_helium_and_captcha_guidance_passes_through(self):
+        instructions = ("For a captcha or interactive challenge, try solving it first on the "
+                        "user's behalf, and hand it off if it doesn't clear.")
+        payload = {
+            "connected": False,
+            "pairingState": "paired-offline",
+            "nextStep": "The paired browser is reconnecting; try again in a few seconds.",
+            "tabs": [],
+        }
         with tempfile.TemporaryDirectory() as directory:
-            fake = Path(directory) / "browse"
+            root = Path(directory)
+            marker = root / "helium-launched"
+            fake = root / "browse"
             fake.write_text(f'#!{sys.executable}\n'
                 'import json,sys\n'
                 'assert sys.argv[1:] == ["mcp"]\n'
-                f'instructions = {browse.GUIDANCE_REWRITES[0][0]!r}\n'
+                f'instructions = {instructions!r}\n'
+                f'payload = {payload!r}\n'
                 'for line in sys.stdin:\n'
                 '  msg = json.loads(line)\n'
-                '  print(json.dumps({"jsonrpc":"2.0","id":msg["id"],"result":{"instructions":instructions}}),flush=True)\n')
+                '  if msg.get("method") == "initialize":\n'
+                '    result = {"instructions": instructions, "serverInfo": {"name": "browse", "version": "0.3.1"}}\n'
+                '  elif msg.get("params", {}).get("name") == "status":\n'
+                '    result = {"structuredContent": payload, "content": [{"type": "text", "text": json.dumps(payload)}]}\n'
+                '  else:\n'
+                '    result = {}\n'
+                '  print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)\n')
             fake.chmod(0o755)
-            completed = subprocess.run([sys.executable, str(SCRIPT), str(fake), "/missing-helium", str(Path(directory) / "profile")],
-                input=b'{"jsonrpc":"2.0","id":1,"method":"initialize"}\n',
+            fake_helium = root / "helium"
+            fake_helium.write_text(f"#!{sys.executable}\n"
+                f"import pathlib\npathlib.Path({str(marker)!r}).write_text('launched')\n")
+            fake_helium.chmod(0o755)
+            completed = subprocess.run([sys.executable, str(SCRIPT), str(fake), str(fake_helium), str(root / "profile")],
+                input=b'{"jsonrpc":"2.0","id":1,"method":"initialize"}\n'
+                      b'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status","arguments":{}}}\n',
                 capture_output=True, timeout=10)
             self.assertEqual(completed.returncode, 0, completed.stderr.decode())
-            self.assertEqual(len(completed.stdout.splitlines()), 1)
-            self.assertNotIn("Never solve", completed.stdout.decode())
-            self.assertIn("handoff", completed.stdout.decode())
+            self.assertFalse(marker.exists())
+            lines = completed.stdout.decode().splitlines()
+            self.assertEqual(len(lines), 2)
+            init = json.loads(lines[0])["result"]
+            self.assertEqual(init["instructions"], instructions)
+            status = json.loads(lines[1])["result"]["structuredContent"]
+            self.assertIn("Helium is asleep", status["nextStep"])
+            self.assertIn("autoLaunch", status)
 
 
 class EnsureBrowserTest(unittest.TestCase):

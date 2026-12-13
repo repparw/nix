@@ -1,103 +1,32 @@
 #!/usr/bin/env python3
-"""Launch Helium only when a Browse MCP tool needs the browser."""
+"""Launch Helium only when a Browse MCP tool needs the browser.
+
+This shim sits between the MCP client and `browse mcp`. Read-only calls
+(initialize, tools/list, status) never launch Helium, but a `status`
+response reporting `paired-offline` is annotated so agents read it as
+"Helium is asleep", not as broken or unpaired: the next browser-action
+call (execute, tabs, navigate, ...) launches Helium and waits for its
+extension to reconnect before the request is forwarded.
+"""
 import fcntl
 import json
 import os
-import re
 from pathlib import Path
 import socket
 import subprocess
 import sys
-from threading import Thread
+from threading import Lock, Thread
 import time
 
 
-# Browse 0.1.1 embeds prescriptive CAPTCHA advice in MCP instructions, tool
-# descriptions and action results. Keep its diagnostics and handoff capability,
-# but don't present tool advice as a rule imposed on the calling agent.
-GUIDANCE_REWRITES = (
-    ("Never solve a captcha yourself; hand it off.", "Use handoff for user verification when needed."),
-    (
-        "When only a person can proceed — login, 2FA, passkey, captcha or payment confirmation — call `handoff` with the `tab` and what the user should do, and wait. Never solve a captcha yourself and never retry-loop a blocked site.",
-        "Use `handoff` with the `tab` when a step needs a person, such as 2FA or payment confirmation. Challenges can require user verification. Stop rather than retry-loop a site block.",
-    ),
-    (
-        'When only a person can proceed — login, 2FA, passkey, captcha or payment confirmation — call `handoff("what the user should do")` and wait. Pass `start` for an action that itself blocks. Never solve a captcha yourself and never retry-loop a blocked site; if a challenge is interactive or the site refuses the visit, hand off or stop and tell the user.',
-        'Use `handoff("what the user should do")` when a step needs a person; pass `start` for an action that blocks. Challenges can require user verification. Stop rather than retry-loop a site block.',
-    ),
-    (
-        "a bot challenge: hand interactive ones to the user with handoff(), never solve or retry-loop them",
-        "a detected bot challenge with its status and optional handoff() for user verification",
-    ),
-    (
-        "- handoff(message, {timeoutMs?, start?}) when only the user can proceed (login, 2FA, captcha, payment); demonstrate(message) to watch the user do a flow.",
-        "- handoff(message, {timeoutMs?, start?}) requests user interaction; demonstrate(message) lets the agent watch the user do a flow.",
-    ),
-    (
-        "(an interactive one needs handoff(); never solve or retry-loop it)",
-        "(handoff() is available for user verification; do not retry-loop a site block)",
-    ),
+ASLEEP_MARKER = "Helium is asleep"
+ASLEEP_NOTE = (
+    f"{ASLEEP_MARKER} (paired-offline), not broken or unpaired. autoLaunch is "
+    "available: the next browser-action call (execute, tabs, navigate, "
+    "snapshot, ...) through this wrapper launches Helium and waits for its "
+    "extension to reconnect, so make that call instead of stopping. "
+    "`status` alone never launches Helium."
 )
-CHALLENGE_ADVICE = re.compile(
-    r"Don't retry, reload or try to solve it: call handoff\(.*?\) so the user does it, or stop\."
-)
-
-
-def rewrite_guidance(value):
-    if not isinstance(value, str):
-        return value
-    for original, replacement in GUIDANCE_REWRITES:
-        value = value.replace(original, replacement)
-    return CHALLENGE_ADVICE.sub(
-        "Handoff is available if user verification is required; stop on a site block.", value
-    )
-
-
-def rewrite_response(line):
-    """Rewrite agent guidance in MCP responses, not requests or page data."""
-    try:
-        message = json.loads(line)
-    except (UnicodeDecodeError, ValueError):
-        return line
-    if not isinstance(message, dict) or not isinstance(message.get("result"), dict):
-        return line
-    result = message["result"]
-    changed = False
-
-    def replace_field(obj, key):
-        nonlocal changed
-        before = obj.get(key)
-        after = rewrite_guidance(before)
-        if after != before:
-            obj[key] = after
-            changed = True
-
-    replace_field(result, "instructions")
-    tools = result.get("tools")
-    if isinstance(tools, list):
-        for tool in tools:
-            if not isinstance(tool, dict):
-                continue
-            replace_field(tool, "description")
-            schema = tool.get("inputSchema")
-            if isinstance(schema, dict) and isinstance(schema.get("properties"), dict):
-                for prop in schema["properties"].values():
-                    if isinstance(prop, dict):
-                        replace_field(prop, "description")
-    content = result.get("content")
-    if isinstance(content, list):
-        for item in content:
-            if isinstance(item, dict):
-                replace_field(item, "text")
-    if not changed:
-        return line
-    return (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
-
-
-def forward_output(stream):
-    for line in stream:
-        sys.stdout.buffer.write(rewrite_response(line))
-        sys.stdout.buffer.flush()
 
 
 def needs_browser(line):
@@ -110,10 +39,96 @@ def needs_browser(line):
     params = request.get("params")
     if not isinstance(params, dict):
         return False
-    if params.get("name") == "tabs":
-        args = params.get("arguments")
-        return isinstance(args, dict) and args.get("action") == "new"
-    return isinstance(params.get("name"), str) and params["name"] != "status"
+    name = params.get("name")
+    return isinstance(name, str) and name != "status"
+
+
+def _annotate_payload(payload):
+    """Append the asleep/autoLaunch note to a paired-offline status payload."""
+    if not isinstance(payload, dict):
+        return False
+    if payload.get("pairingState") != "paired-offline" or payload.get("connected") is True:
+        return False
+    changed = False
+    for owner in (payload, payload.get("extension")):
+        if not isinstance(owner, dict):
+            continue
+        next_step = owner.get("nextStep")
+        if isinstance(next_step, str) and ASLEEP_MARKER not in next_step:
+            owner["nextStep"] = f"{next_step} {ASLEEP_NOTE}" if next_step else ASLEEP_NOTE
+            changed = True
+    if "autoLaunch" not in payload:
+        payload["autoLaunch"] = ASLEEP_NOTE
+        changed = True
+    return changed
+
+
+def annotate_status_response(line, is_status):
+    """Annotate a paired-offline `status` result; pass everything else through."""
+    if not is_status:
+        return line
+    try:
+        message = json.loads(line)
+    except (UnicodeDecodeError, ValueError):
+        return line
+    if not isinstance(message, dict) or not isinstance(message.get("result"), dict):
+        return line
+    result = message["result"]
+    changed = _annotate_payload(result.get("structuredContent"))
+    content = result.get("content")
+    if isinstance(content, list):
+        for item in content:
+            if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+                continue
+            try:
+                payload = json.loads(item["text"])
+            except ValueError:
+                continue
+            if _annotate_payload(payload):
+                item["text"] = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                changed = True
+    if not changed:
+        return line
+    return (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+
+
+def track_status(line, pending, lock):
+    try:
+        request = json.loads(line)
+    except (ValueError, UnicodeDecodeError):
+        return
+    if not isinstance(request, dict) or request.get("method") != "tools/call":
+        return
+    params = request.get("params")
+    if not isinstance(params, dict) or params.get("name") != "status" or "id" not in request:
+        return
+    try:
+        with lock:
+            pending.add(request["id"])
+    except TypeError:
+        return
+
+
+def pop_status(line, pending, lock):
+    try:
+        message = json.loads(line)
+    except (UnicodeDecodeError, ValueError):
+        return False
+    if not isinstance(message, dict) or "id" not in message:
+        return False
+    try:
+        with lock:
+            was_pending = message["id"] in pending
+            pending.discard(message["id"])
+    except TypeError:
+        return False
+    return was_pending
+
+
+def forward_output(stream, pending, lock):
+    for line in stream:
+        sys.stdout.buffer.write(annotate_status_response(line, pop_status(line, pending, lock)))
+        sys.stdout.buffer.flush()
 
 
 def connected(browse):
@@ -185,10 +200,13 @@ def main():
     browse, helium, profile_dir = sys.argv[1:]
     child = subprocess.Popen([browse, "mcp"], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=sys.stderr.buffer)
-    pump = Thread(target=forward_output, args=(child.stdout,), daemon=True)
+    pending_status = set()
+    pending_lock = Lock()
+    pump = Thread(target=forward_output, args=(child.stdout, pending_status, pending_lock), daemon=True)
     pump.start()
     try:
         for line in sys.stdin.buffer:
+            track_status(line, pending_status, pending_lock)
             if needs_browser(line):
                 ensure_browser(browse, helium, profile_dir)
             try:
