@@ -79,6 +79,7 @@
             enable = true;
             package = null;
             mutableSettings = true;
+            settings.apps."connector_76869538009648d5b282a4bb21c3d157".enabled = false;
           };
 
           home.file =
