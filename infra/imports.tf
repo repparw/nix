@@ -1,4 +1,4 @@
-# Adoption mappings for Epsilon's pre-existing OCI resources.
+# Adoption mappings for pre-existing OCI resources.
 #
 # These blocks document how the live infrastructure was imported into local
 # state. OpenTofu only acts on an import block when the target address is not
@@ -8,6 +8,16 @@
 import {
   to = oci_core_instance.epsilon
   id = "ocid1.instance.oc1.sa-santiago-1.anzwgljrrfvlrqqc7uwir4tkxbggoerat4q7v2worqd5edufawxibxszcnfq"
+}
+
+import {
+  to = oci_core_instance.mu
+  id = "ocid1.instance.oc1.sa-santiago-1.anzwgljrrfvlrqqcscz53ae642fcuk2angb7j6uzqwoz3athsdzul4x4dqwq"
+}
+
+import {
+  to = oci_core_instance.iota
+  id = "ocid1.instance.oc1.sa-santiago-1.anzwgljrrfvlrqqc2ehm74uyugcn3byguemdt25laqpqckin6lm5r6s3f2ca"
 }
 
 # The boot volume (ocid1.bootvolume.oc1.sa-santiago-1.abzwgljromeycebcjj2nftl5zmo2glsg5akcjl27j4qjgucilwf6jxkjy44q)
