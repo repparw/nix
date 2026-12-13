@@ -34,14 +34,14 @@ def slug_family:
       { template: ., version: [] }
     else
       ($parts[$start] | capture("^(?<pre>[A-Za-z/@]*)(?<ver>[0-9]+(?:\\.[0-9]+)*)(?<suf>[A-Za-z]*)$")) as $cap
-      | (if ($cap.ver | contains(".")) then $start
+      | (if ($cap.ver | contains(".")) or ($cap.suf != "") then $start
          else
            reduce range($start + 1; $parts | length) as $i ($start;
-             if . == $i - 1 and ($parts[$i] | test("^[0-9]+$")) then $i else . end)
-         end) as $end
+             if . == $i - 1 and ($parts[$i] | test("^(0|[1-9][0-9]?)$")) then $i else . end)
+         end) as $end_idx
       | {
-          template: (($parts[:$start] + [($cap.pre + "{v}" + $cap.suf)] + $parts[$end + 1:]) | join("-")),
-          version: ((($cap.ver | split(".")) + [range($start + 1; $end + 1) | $parts[.]]) | map(tonumber))
+          template: (($parts[:$start] + [($cap.pre + "{v}" + $cap.suf)] + $parts[$end_idx + 1:]) | join("-")),
+          version: ((($cap.ver | split(".")) + [range($start + 1; $end_idx + 1) | $parts[.]]) | map(tonumber))
         }
     end;
 
@@ -54,10 +54,14 @@ def latest_per_family:
 def with_family:
   slug_family as $f | { slug: ., template: $f.template, version: $f.version };
 
-def latest_families($slugs; $templates):
-  ($slugs | map(with_family)
-   | map(select(.template as $t | $templates | index($t) != null))
-   | latest_per_family);
+def latest_families($primary; $fallback; $templates):
+  ($primary | map(with_family)) as $p
+  | ($fallback | map(with_family)) as $f
+  | [ $templates[] as $t
+      | ($p | map(select(.template == $t))) as $pm
+      | (if ($pm | length) > 0 then $pm else ($f | map(select(.template == $t))) end)
+      | latest_per_family[] ]
+  | unique;
 
 def opencode_rules:
   {
@@ -66,6 +70,7 @@ def opencode_rules:
     "cloudflare-workers-ai": { mode: "latest", keep_templates: [ "@cf/thinkingmachines/inkling-{v}-small" ] },
     nvidia:                  { mode: "latest", keep_templates: [
                                  "stepfun-ai/step-{v}-preview",
+                                 "stepfun-ai/step-{v}",
                                  "z-ai/glm-{v}-flash",
                                  "minimaxai/minimax-m{v}-flash"
                                ] },
@@ -81,12 +86,12 @@ def driver_latest_keeps($driver; $slugs):
   ($slugs | map(with_family)
    | map(select(
        if $driver == "codex" then
-         (.version | length) > 0 and (.template | test("^gpt-\\{v\\}-[a-z][a-z0-9-]*$"))
+         (.version | length) > 0 and (.template | test("^gpt-\\{v\\}-[a-z]+$"))
        elif $driver == "antigravity" then
          .template as $t
          | (($t | test("^gemini-\\{v\\}-(neon|carbon|hydrogen)$"))
             or ($t | test("^claude-(opus|sonnet)-\\{v\\}$"))
-            or ($t | test("^gemini-pro-orchestrator(-[a-z0-9-]+)?$")))
+            or ($t | test("^gemini-pro-orchestrator(-(v?\\{v\\}|[a-z]+))*$")))
        else false end))
    | latest_per_family);
 
@@ -103,7 +108,9 @@ def eval_opencode_provider($catalog; $live_slugs; $id; $rule):
       (if $rule.mode == "allowlist" then
          ($rule.keep // []) | unique
        elif $rule.mode == "latest" then
-         latest_families($all; $rule.keep_templates)
+         ($live | map(select(($models[.] // null) as $m | ($m == null) or ($m | is_deprecated | not)))) as $live_ok
+         | ($all | map(select(($models[.] // null) as $m | ($m == null) or ($m | is_deprecated | not)))) as $all_ok
+         | latest_families($live_ok; $all_ok; $rule.keep_templates)
        else
          ($rule.suffix // null) as $sfx
          | ($rule.extra_free // []) as $extra
