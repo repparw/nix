@@ -3,6 +3,8 @@ let
   schemaModule =
     { lib, ... }:
     {
+      key = "modules/aspects/persistence.nix#schema";
+
       options.modules.persistence = {
         directories = lib.mkOption {
           type = lib.types.listOf (lib.types.either lib.types.str (lib.types.attrsOf lib.types.anything));
@@ -39,11 +41,10 @@ in
           cfg.enable && config.fileSystems."/".device != config.fileSystems."/persist".device;
       in
       {
-        # schemaModule is applied fleet-wide via den.aspects.persistence._.schema
-        # in defaults; importing it here too would redeclare its options.
-        # Direct consumers of this aspect outside den must import
-        # provides.schema.nixos themselves.
+        # `key` in schemaModule deduplicates against the fleet-wide
+        # den.aspects.persistence._.schema include in defaults.
         imports = [
+          schemaModule
           (inputs.impermanence + "/nixos.nix")
         ];
 
