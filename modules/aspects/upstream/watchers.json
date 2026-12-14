@@ -71,5 +71,9 @@
   "wpaperd-fix": {
     "mode": "post-lock",
     "input": "nixpkgs"
+  },
+  "glance-reddit-proxy": {
+    "mode": "post-lock",
+    "input": "nixpkgs"
   }
 }
