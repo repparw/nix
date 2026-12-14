@@ -36,6 +36,7 @@ def is_skill_entrypoint(rel: Path) -> bool:
         and rel.name == "SKILL.md"
     )
 
+
 BASE_FIELDS = ("type", "title", "description", "when", "tags")
 RESOURCE_EXEMPT_TYPES = frozenset({"Agent Guide"})
 KNOWN_TYPES = frozenset(
@@ -54,7 +55,9 @@ KNOWN_TYPES = frozenset(
 SKILL_FIELDS = ("name", "description")
 
 FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*\r?\n?", re.DOTALL)
-FENCED_CODE_RE = re.compile(r"^(?:```|~~~).*?^(?:```|~~~)[ \t]*$", re.DOTALL | re.MULTILINE)
+FENCED_CODE_RE = re.compile(
+    r"^(?:```|~~~).*?^(?:```|~~~)[ \t]*$", re.DOTALL | re.MULTILINE
+)
 INLINE_CODE_RE = re.compile(r"`+[^`]*`+")
 LINK_RE = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 IGNORED_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
@@ -132,7 +135,9 @@ def validate_docs_frontmatter(rel: Path, data: dict, root: Path, errors: list[st
         if require_string(rel, data, "resource", errors):
             resource = data["resource"]
             if not (root / resource).exists():
-                errors.append(f"{rel}: frontmatter `resource` does not exist: {resource}")
+                errors.append(
+                    f"{rel}: frontmatter `resource` does not exist: {resource}"
+                )
 
 
 def validate_skill_frontmatter(rel: Path, data: dict, errors: list[str]):

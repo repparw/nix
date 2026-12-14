@@ -89,7 +89,10 @@ class ValidatorFixtures(unittest.TestCase):
             "# Example skill\n\n[Missing](missing.md)\n",
         )
         errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(any("skill entrypoint is missing YAML frontmatter" in e for e in errors), errors)
+        self.assertTrue(
+            any("skill entrypoint is missing YAML frontmatter" in e for e in errors),
+            errors,
+        )
         self.assertTrue(any("broken relative link" in e for e in errors), errors)
 
     def test_skill_requires_name_and_description(self):
@@ -98,7 +101,9 @@ class ValidatorFixtures(unittest.TestCase):
                 self.write(
                     ".agents/skills/example/SKILL.md",
                     VALID_SKILL.replace(
-                        "name: example\n" if missing == "name" else "description: Example agent skill.\n",
+                        "name: example\n"
+                        if missing == "name"
+                        else "description: Example agent skill.\n",
                         "",
                     ),
                 )
@@ -154,7 +159,9 @@ class ValidatorFixtures(unittest.TestCase):
             VALID_PAGE.replace("index.md", "missing.md"),
         )
         errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(any("broken relative link" in error for error in errors), errors)
+        self.assertTrue(
+            any("broken relative link" in error for error in errors), errors
+        )
 
     def test_missing_required_field_rejected(self):
         self.write(
@@ -178,7 +185,10 @@ class ValidatorFixtures(unittest.TestCase):
             VALID_PAGE.replace("resource: README.md", "resource: nowhere.nix"),
         )
         errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(any("resource" in error and "nowhere.nix" in error for error in errors), errors)
+        self.assertTrue(
+            any("resource" in error and "nowhere.nix" in error for error in errors),
+            errors,
+        )
 
     def test_unknown_type_rejected(self):
         self.write(
@@ -186,12 +196,16 @@ class ValidatorFixtures(unittest.TestCase):
             VALID_PAGE.replace("type: Runbook", "type: Blog Post"),
         )
         errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(any("unknown document type" in error for error in errors), errors)
+        self.assertTrue(
+            any("unknown document type" in error for error in errors), errors
+        )
 
     def test_docs_page_without_frontmatter_rejected(self):
         self.write("docs/index.md", "# No frontmatter\n")
         errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(any("missing YAML frontmatter" in error for error in errors), errors)
+        self.assertTrue(
+            any("missing YAML frontmatter" in error for error in errors), errors
+        )
 
 
 class RepositoryFixture(unittest.TestCase):

@@ -7,6 +7,7 @@ through without launching Helium. Any `tools/call` (including `status` and
 `tabs`) runs `ensure_browser()` first so the relay and Helium's browse profile
 are up before the request is forwarded.
 """
+
 import fcntl
 import json
 import os
@@ -30,7 +31,9 @@ def needs_browser(line):
 
 def connected(browse):
     try:
-        result = subprocess.run([browse, "status", "--json"], capture_output=True, timeout=2)
+        result = subprocess.run(
+            [browse, "status", "--json"], capture_output=True, timeout=2
+        )
         return json.loads(result.stdout).get("connected") is True
     except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
         return False
@@ -71,17 +74,25 @@ def ensure_browser(browse, helium, profile_dir):
         # Start the relay before checking Helium so an already-running
         # browser can reconnect and a newly launched one finds it listening.
         try:
-            subprocess.run([browse, "tabs"], stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=8)
+            subprocess.run(
+                [browse, "tabs"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=8,
+            )
         except (OSError, subprocess.TimeoutExpired):
             pass
         if connected(browse):
             return
         if not profile_running(profile_dir):
             try:
-                subprocess.Popen([helium], stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 start_new_session=True)
+                subprocess.Popen(
+                    [helium],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
             except OSError as error:
                 print(f"browse-mcp: could not start Helium: {error}", file=sys.stderr)
                 return
@@ -90,13 +101,19 @@ def ensure_browser(browse, helium, profile_dir):
             if connected(browse):
                 return
             time.sleep(0.4)
-        print("browse-mcp: Helium's Browse extension did not reconnect", file=sys.stderr)
+        print(
+            "browse-mcp: Helium's Browse extension did not reconnect", file=sys.stderr
+        )
 
 
 def main():
     browse, helium, profile_dir = sys.argv[1:]
-    child = subprocess.Popen([browse, "mcp"], stdin=subprocess.PIPE,
-                             stdout=sys.stdout.buffer, stderr=sys.stderr.buffer)
+    child = subprocess.Popen(
+        [browse, "mcp"],
+        stdin=subprocess.PIPE,
+        stdout=sys.stdout.buffer,
+        stderr=sys.stderr.buffer,
+    )
     try:
         for line in sys.stdin.buffer:
             if needs_browser(line):

@@ -11,38 +11,53 @@ BANK_SLUGS = {"Banco Nación": "bna", "Banco Provincia": "bapro"}
 
 def categorized_roots():
     return Document.objects.filter(
-        root_document_id__isnull=True, deleted_at__isnull=True,
-        document_type__name="Credit card statement", correspondent__name__in=BANK_SLUGS,
+        root_document_id__isnull=True,
+        deleted_at__isnull=True,
+        document_type__name="Credit card statement",
+        correspondent__name__in=BANK_SLUGS,
     ).select_related("correspondent")
 
 
 def card_slug(root):
-    brands = list(root.custom_fields.filter(
-        field__name="Card brand", deleted_at__isnull=True,
-    ).values_list("value_text", flat=True))
+    brands = list(
+        root.custom_fields.filter(
+            field__name="Card brand",
+            deleted_at__isnull=True,
+        ).values_list("value_text", flat=True)
+    )
     if len(brands) != 1 or brands[0] not in {"Visa", "Mastercard"}:
         return None
     return f"{BANK_SLUGS[root.correspondent.name]}-{brands[0].lower()}"
 
 
 def readable_statement(root, slug):
-    latest = Document.objects.filter(root_document=root, deleted_at__isnull=True).order_by(
-        "-version_index", "-id",
-    ).first() or root
+    latest = (
+        Document.objects.filter(root_document=root, deleted_at__isnull=True)
+        .order_by(
+            "-version_index",
+            "-id",
+        )
+        .first()
+        or root
+    )
     if not latest.content or not latest.content.strip() or not latest.filename:
         return None
     ids = {root.pk, latest.pk}
     successful = PaperlessTask.objects.filter(
         task_type=PaperlessTask.TaskType.CONSUME_FILE,
-        status=PaperlessTask.Status.SUCCESS, result_data__document_id__in=ids,
+        status=PaperlessTask.Status.SUCCESS,
+        result_data__document_id__in=ids,
     ).values_list("result_data__document_id", flat=True)
     if set(successful) != ids:
         return None
     if slug.startswith("bna-"):
         try:
             return subprocess.run(
-                ["pdftotext", str(latest.source_path), "-"], check=True,
-                capture_output=True, text=True, timeout=60,
+                ["pdftotext", str(latest.source_path), "-"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=60,
             ).stdout
         except (OSError, subprocess.SubprocessError):
             return None

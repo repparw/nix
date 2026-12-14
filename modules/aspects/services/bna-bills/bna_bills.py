@@ -6,6 +6,7 @@ date and totals deterministically, and PUTs an idempotent RFC 5545 VTODO to
 the tab.digital Nextcloud CalDAV calendar. No local state: idempotency comes
 from the deterministic VTODO UID.
 """
+
 import argparse
 import base64
 import datetime
@@ -26,8 +27,18 @@ import urllib.request
 MAX_BODY = 12 * 1024 * 1024
 LEAD_DAYS = 5
 MONTH_NAMES = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
 ]
 BILLERS = {
     "bna-mastercard": "Banco Nación Mastercard",
@@ -40,9 +51,22 @@ BILLERS = {
 # separate lines, so patterns run over whitespace-flattened text. Committed
 # fixtures use redacted balances with the same shape.
 MONTHS = {
-    "jan": 1, "ene": 1, "feb": 2, "mar": 3, "apr": 4, "abr": 4,
-    "may": 5, "jun": 6, "jul": 7, "aug": 8, "ago": 8, "sep": 9,
-    "oct": 10, "nov": 11, "dec": 12, "dic": 12,
+    "jan": 1,
+    "ene": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "abr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "ago": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+    "dic": 12,
 }
 STATEMENT_PATTERNS = {
     # Visa: top summary block "VENCIMIENTO / SALDO $ / <date> / <ars> /
@@ -205,7 +229,10 @@ def build_vtodo_ics(
         "END:VTODO",
         "END:VCALENDAR",
     ]
-    return {"uid": uid, "ics": "\r\n".join(fold_ics_line(line) for line in lines) + "\r\n"}
+    return {
+        "uid": uid,
+        "ics": "\r\n".join(fold_ics_line(line) for line in lines) + "\r\n",
+    }
 
 
 def put_vtodo_to_caldav(caldav_url, username, app_password, uid, ics):
@@ -237,7 +264,9 @@ def extract_pdf_bytes(raw_email):
         if part.is_multipart():
             continue
         filename = part.get_filename() or ""
-        if part.get_content_type() == "application/pdf" or filename.lower().endswith(".pdf"):
+        if part.get_content_type() == "application/pdf" or filename.lower().endswith(
+            ".pdf"
+        ):
             payload = part.get_payload(decode=True)
             if payload:
                 pdfs.append(payload)
@@ -373,13 +402,15 @@ def main():
     parser.add_argument("--pdftotext", default="pdftotext")
     args = parser.parse_args()
     os.umask(0o077)
-    Handler.credentials = load_credentials([
-        ("BNA_WEBHOOK_TOKEN", "token"),
-        ("BNA_PDF_PASSWORD", "pdf_password"),
-        ("NEXTCLOUD_CALDAV_URL", "caldav_url"),
-        ("NEXTCLOUD_USER", "caldav_user"),
-        ("NEXTCLOUD_APP_PASSWORD", "caldav_password"),
-    ])
+    Handler.credentials = load_credentials(
+        [
+            ("BNA_WEBHOOK_TOKEN", "token"),
+            ("BNA_PDF_PASSWORD", "pdf_password"),
+            ("NEXTCLOUD_CALDAV_URL", "caldav_url"),
+            ("NEXTCLOUD_USER", "caldav_user"),
+            ("NEXTCLOUD_APP_PASSWORD", "caldav_password"),
+        ]
+    )
     Handler.pdftotext_bin = args.pdftotext
     HTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 

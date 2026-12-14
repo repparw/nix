@@ -4,6 +4,7 @@ The statement fixtures are synthetic: they exercise the regex table and the
 pdftotext/CalDAV plumbing, but the regex table itself must still be validated
 against real decrypted BNA statements before Gmail forwarding is enabled.
 """
+
 import base64
 import datetime
 import importlib.util
@@ -135,10 +136,21 @@ def encrypted_pdf(lines, user_password):
         plain.write_bytes(minimal_pdf(lines))
         subprocess.run(
             # --allow-weak-crypto: the real statements are RC4-128 (V=2/R=3).
-            [QPDF, "--allow-weak-crypto", "--encrypt", user_password,
-             "ownerpass", "128", "--", str(plain), str(encrypted)],
-            check=True, timeout=60,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            [
+                QPDF,
+                "--allow-weak-crypto",
+                "--encrypt",
+                user_password,
+                "ownerpass",
+                "128",
+                "--",
+                str(plain),
+                str(encrypted),
+            ],
+            check=True,
+            timeout=60,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
         return encrypted.read_bytes()
 
@@ -225,8 +237,12 @@ class IcsBuilding(unittest.TestCase):
     def test_vtodo_matches_the_worker_conventions(self):
         ics = bna_bills.build_vtodo_ics(
             "bna-visa",
-            {"dueDate": "2026-12-24", "arsTotal": None, "usdTotal": None,
-             "minPayment": None},
+            {
+                "dueDate": "2026-12-24",
+                "arsTotal": None,
+                "usdTotal": None,
+                "minPayment": None,
+            },
             now=NOW,
         )["ics"]
         self.assertEqual(
@@ -258,8 +274,12 @@ class IcsBuilding(unittest.TestCase):
     def test_escapes_description_fields_and_folds_long_lines(self):
         ics = bna_bills.build_vtodo_ics(
             "bna-mastercard",
-            {"dueDate": "2026-12-24", "arsTotal": "$191.291,52",
-             "usdTotal": "U$S79,95", "minPayment": "$500,00"},
+            {
+                "dueDate": "2026-12-24",
+                "arsTotal": "$191.291,52",
+                "usdTotal": "U$S79,95",
+                "minPayment": "$500,00",
+            },
             now=NOW,
             subject="Resumen",
         )["ics"]
@@ -268,9 +288,7 @@ class IcsBuilding(unittest.TestCase):
         self.assertIn("USD: U$S79\\,95", unfolded)
         self.assertIn("Min payment: $500\\,00", unfolded)
         self.assertIn("Email subject: Resumen", unfolded)
-        self.assertEqual(
-            bna_bills.escape_ics_text("a;b,c\nd"), "a\\;b\\,c\\nd"
-        )
+        self.assertEqual(bna_bills.escape_ics_text("a;b,c\nd"), "a\\;b\\,c\\nd")
         for line in ics.split("\r\n"):
             self.assertLessEqual(len(line.encode("utf-8")), 75 + 3)
         folded = bna_bills.fold_ics_line("UID:" + "ó" * 60)
@@ -293,14 +311,12 @@ class MimeExtraction(unittest.TestCase):
             "--forwarded\r\n"
             "Content-Type: image/png\r\n"
             "Content-Transfer-Encoding: base64\r\n"
-            "\r\n"
-            + base64.b64encode(b"tiny").decode() + "\r\n"
+            "\r\n" + base64.b64encode(b"tiny").decode() + "\r\n"
             "--forwarded\r\n"
-            "Content-Type: application/pdf; name=\"resumen.pdf\"\r\n"
-            "Content-Disposition: attachment; filename=\"resumen.pdf\"\r\n"
+            'Content-Type: application/pdf; name="resumen.pdf"\r\n'
+            'Content-Disposition: attachment; filename="resumen.pdf"\r\n'
             "Content-Transfer-Encoding: base64\r\n"
-            "\r\n"
-            + base64.b64encode(pdf).decode() + "\r\n"
+            "\r\n" + base64.b64encode(pdf).decode() + "\r\n"
             "--forwarded--\r\n"
         ).encode()
         self.assertEqual(bna_bills.extract_pdf_bytes(raw), pdf)
@@ -311,14 +327,21 @@ class CalDavPush(unittest.TestCase):
         recorder = serve_stub_caldav({})
         ics = bna_bills.build_vtodo_ics(
             "bna-visa",
-            {"dueDate": "2026-12-24", "arsTotal": None, "usdTotal": None,
-             "minPayment": None},
+            {
+                "dueDate": "2026-12-24",
+                "arsTotal": None,
+                "usdTotal": None,
+                "minPayment": None,
+            },
             now=NOW,
         )
         try:
             url = bna_bills.put_vtodo_to_caldav(
-                recorder["url"], "user@example.com", "app-password",
-                ics["uid"], ics["ics"],
+                recorder["url"],
+                "user@example.com",
+                "app-password",
+                ics["uid"],
+                ics["ics"],
             )
             self.assertEqual(
                 url,
@@ -353,13 +376,16 @@ class RequestPipeline(unittest.TestCase):
         finally:
             recorder["server"].shutdown()
         self.assertEqual(status, 202)
-        self.assertEqual(payload, {
-            "uid": "bill-bna-visa-2026-10@cf-bills",
-            "biller": "bna-visa",
-            "dueDate": "2026-10-14",
-            "arsTotal": "$16.999,00",
-            "usdTotal": "U$S0,00",
-        })
+        self.assertEqual(
+            payload,
+            {
+                "uid": "bill-bna-visa-2026-10@cf-bills",
+                "biller": "bna-visa",
+                "dueDate": "2026-10-14",
+                "arsTotal": "$16.999,00",
+                "usdTotal": "U$S0,00",
+            },
+        )
         self.assertEqual(
             recorder["path"],
             "/remote.php/dav/calendars/user/personal/bill-bna-visa-2026-10%40cf-bills.ics",
@@ -381,13 +407,19 @@ class RequestPipeline(unittest.TestCase):
     def test_rejects_unknown_billers_and_bad_content_types(self):
         with self.assertRaises(ValueError):
             bna_bills.process_request(
-                "application/pdf", {"X-Biller": "bapro-visa"}, b"%PDF",
-                CREDENTIALS, "pdftotext",
+                "application/pdf",
+                {"X-Biller": "bapro-visa"},
+                b"%PDF",
+                CREDENTIALS,
+                "pdftotext",
             )
         with self.assertRaises(ValueError):
             bna_bills.process_request(
-                "text/html", {"X-Biller": "bna-visa"}, b"<html/>",
-                CREDENTIALS, "pdftotext",
+                "text/html",
+                {"X-Biller": "bna-visa"},
+                b"<html/>",
+                CREDENTIALS,
+                "pdftotext",
             )
 
 
@@ -405,7 +437,9 @@ class HttpAuth(unittest.TestCase):
     def post(self, path, headers, body=b""):
         request = urllib.request.Request(
             f"http://127.0.0.1:{self.port}{path}",
-            data=body, method="POST", headers=headers,
+            data=body,
+            method="POST",
+            headers=headers,
         )
         try:
             with urllib.request.urlopen(request, timeout=10) as response:
@@ -433,7 +467,8 @@ class HttpAuth(unittest.TestCase):
     def test_rejects_chunked_bodies(self):
         request = urllib.request.Request(
             f"http://127.0.0.1:{self.port}/hooks/bna-bills",
-            data=b"x", method="POST",
+            data=b"x",
+            method="POST",
             headers={
                 "Authorization": "Bearer " + "q" * 48,
                 "Transfer-Encoding": "chunked",

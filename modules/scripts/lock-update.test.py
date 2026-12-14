@@ -16,14 +16,18 @@ SCRIPT = "\n".join(line.removeprefix("          ") for line in UPDATE.splitlines
 
 
 def lock_fixture(revision):
-    return json.dumps({
-        "root": "root",
-        "nodes": {
-            "root": {"inputs": {"nixpkgs": "nixpkgs_3", "home-manager": "home-manager_2"}},
-            "nixpkgs_3": {"locked": {"rev": revision}},
-            "home-manager_2": {"locked": {"rev": "home-manager"}},
-        },
-    })
+    return json.dumps(
+        {
+            "root": "root",
+            "nodes": {
+                "root": {
+                    "inputs": {"nixpkgs": "nixpkgs_3", "home-manager": "home-manager_2"}
+                },
+                "nixpkgs_3": {"locked": {"rev": revision}},
+                "home-manager_2": {"locked": {"rev": "home-manager"}},
+            },
+        }
+    )
 
 
 class LockUpdate(unittest.TestCase):
@@ -49,9 +53,9 @@ class LockUpdate(unittest.TestCase):
         nix = self.bin / "nix"
         nix.write_text(
             f"#!{shutil.which('bash')}\n"
-            "if [ \"$FIXTURE_CHANGE\" = 1 ]; then cp \"$FIXTURE_ROOT/next.lock\" flake.lock; fi\n"
-            "if [ \"$FIXTURE_BRANCH_RACE\" = 1 ]; then "
-            "git --git-dir=\"$FIXTURE_REMOTE\" update-ref refs/heads/automation/flake-lock \"$FIXTURE_MAIN\"; fi\n"
+            'if [ "$FIXTURE_CHANGE" = 1 ]; then cp "$FIXTURE_ROOT/next.lock" flake.lock; fi\n'
+            'if [ "$FIXTURE_BRANCH_RACE" = 1 ]; then '
+            'git --git-dir="$FIXTURE_REMOTE" update-ref refs/heads/automation/flake-lock "$FIXTURE_MAIN"; fi\n'
         )
         nix.chmod(0o755)
 
@@ -102,26 +106,32 @@ class LockUpdate(unittest.TestCase):
         git.write_text(
             f"#!{shutil.which('bash')}\n"
             "set -e\n"
-            "if [ \"$FIXTURE_PRE_MERGE_MAIN_RACE\" = 1 ] && [ \"$1\" = push ] "
-            "&& [[ \" $* \" == *\"refs/heads/main\"* ]] "
-            "&& [ ! -e \"$FIXTURE_ROOT/main-raced\" ]; then\n"
-            "  current=$($REAL_GIT --git-dir=\"$FIXTURE_REMOTE\" rev-parse refs/heads/main)\n"
-            "  tree=$($REAL_GIT --git-dir=\"$FIXTURE_REMOTE\" rev-parse \"$current^{tree}\")\n"
+            'if [ "$FIXTURE_PRE_MERGE_MAIN_RACE" = 1 ] && [ "$1" = push ] '
+            '&& [[ " $* " == *"refs/heads/main"* ]] '
+            '&& [ ! -e "$FIXTURE_ROOT/main-raced" ]; then\n'
+            '  current=$($REAL_GIT --git-dir="$FIXTURE_REMOTE" rev-parse refs/heads/main)\n'
+            '  tree=$($REAL_GIT --git-dir="$FIXTURE_REMOTE" rev-parse "$current^{tree}")\n'
             "  race=$(printf 'racing main\\n' | "
             "GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.test "
             "GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@example.test "
-            "$REAL_GIT --git-dir=\"$FIXTURE_REMOTE\" commit-tree \"$tree\" -p \"$current\")\n"
-            "  $REAL_GIT --git-dir=\"$FIXTURE_REMOTE\" update-ref refs/heads/main \"$race\" \"$current\"\n"
-            "  touch \"$FIXTURE_ROOT/main-raced\"\n"
+            '$REAL_GIT --git-dir="$FIXTURE_REMOTE" commit-tree "$tree" -p "$current")\n'
+            '  $REAL_GIT --git-dir="$FIXTURE_REMOTE" update-ref refs/heads/main "$race" "$current"\n'
+            '  touch "$FIXTURE_ROOT/main-raced"\n'
             "fi\n"
-            "exec \"$REAL_GIT\" \"$@\"\n"
+            'exec "$REAL_GIT" "$@"\n'
         )
         git.chmod(0o755)
         self.real_git = real_git
 
     def git(self, *arguments, cwd=None, env=None):
-        result = subprocess.run(["git", *arguments], cwd=cwd, text=True, capture_output=True, check=True,
-                                env=(os.environ | env) if env else None)
+        result = subprocess.run(
+            ["git", *arguments],
+            cwd=cwd,
+            text=True,
+            capture_output=True,
+            check=True,
+            env=(os.environ | env) if env else None,
+        )
         return result.stdout.strip()
 
     def update(
@@ -170,26 +180,40 @@ class LockUpdate(unittest.TestCase):
             text=True,
             capture_output=True,
         )
-        self.requests = [json.loads(line) for line in (self.root / "requests").read_text().splitlines()]
+        self.requests = [
+            json.loads(line)
+            for line in (self.root / "requests").read_text().splitlines()
+        ]
         return result
 
     def main_sha(self):
         return self.git("--git-dir", str(self.remote), "rev-parse", "main")
 
     def branch_sha(self):
-        return self.git("--git-dir", str(self.remote), "rev-parse", "automation/flake-lock")
+        return self.git(
+            "--git-dir", str(self.remote), "rev-parse", "automation/flake-lock"
+        )
 
     def deploy_sha(self):
         return self.git("--git-dir", str(self.remote), "rev-parse", "deploy")
 
     def promote_main(self, sha):
         ci = WORKFLOW_PATH.with_name("ci.yml").read_text()
-        promote = ci.split("      - name: Promote validated main\n        run: |\n", 1)[1]
-        return subprocess.run(["bash", "-e", "-c", promote], cwd=self.checkout,
-                              env=os.environ | {"GITHUB_SHA": sha}, text=True, capture_output=True)
+        promote = ci.split("      - name: Promote validated main\n        run: |\n", 1)[
+            1
+        ]
+        return subprocess.run(
+            ["bash", "-e", "-c", promote],
+            cwd=self.checkout,
+            env=os.environ | {"GITHUB_SHA": sha},
+            text=True,
+            capture_output=True,
+        )
 
     def assert_no_deploy(self):
-        self.assertEqual(self.git("ls-remote", "origin", "refs/heads/deploy", cwd=self.checkout), "")
+        self.assertEqual(
+            self.git("ls-remote", "origin", "refs/heads/deploy", cwd=self.checkout), ""
+        )
 
     def test_late_main_run_cannot_regress_lock_promotion(self):
         self.assertEqual(self.promote_main(self.main).returncode, 0)
@@ -216,8 +240,10 @@ class LockUpdate(unittest.TestCase):
         self.git("commit", "--allow-empty", "-m", "newer", cwd=self.checkout)
         newer = self.git("rev-parse", "HEAD", cwd=self.checkout)
         hook = self.checkout / ".git/hooks/pre-push"
-        hook.write_text(f"#!{shutil.which('bash')}\n"
-                        f"git push --no-verify origin {newer}:refs/heads/main {newer}:refs/heads/deploy\n")
+        hook.write_text(
+            f"#!{shutil.which('bash')}\n"
+            f"git push --no-verify origin {newer}:refs/heads/main {newer}:refs/heads/deploy\n"
+        )
         hook.chmod(0o755)
         self.assertNotEqual(self.promote_main(self.main).returncode, 0)
         self.assertEqual(self.main_sha(), newer)
@@ -235,7 +261,7 @@ class LockUpdate(unittest.TestCase):
 
     def test_rejected_deploy_leaves_lock_candidate_retryable(self):
         hook = self.remote / "hooks/update"
-        hook.write_text(f"#!{shutil.which('bash')}\n[ \"$1\" != refs/heads/deploy ]\n")
+        hook.write_text(f'#!{shutil.which("bash")}\n[ "$1" != refs/heads/deploy ]\n')
         hook.chmod(0o755)
         result = self.update()
         self.assertNotEqual(result.returncode, 0)
@@ -252,21 +278,31 @@ class LockUpdate(unittest.TestCase):
     def test_creates_validates_and_fast_forwards_main_to_same_sha(self):
         result = self.update()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.git("--git-dir", str(self.remote), "show", "main:flake.lock"), lock_fixture("new"))
+        self.assertEqual(
+            self.git("--git-dir", str(self.remote), "show", "main:flake.lock"),
+            lock_fixture("new"),
+        )
         self.assertEqual(self.main_sha(), self.branch_sha())
         self.assertEqual(self.main_sha(), self.deploy_sha())
-        self.assertFalse(any(r[:2] == ["workflow", "run"] for r in self.requests),
-                         "App-authored PR checks should run without redundant dispatches")
+        self.assertFalse(
+            any(r[:2] == ["workflow", "run"] for r in self.requests),
+            "App-authored PR checks should run without redundant dispatches",
+        )
         self.assertTrue(any(r[:2] == ["pr", "create"] for r in self.requests))
         self.assertFalse(any(r[:2] == ["pr", "merge"] for r in self.requests))
 
     def test_existing_pr_refreshes_without_duplicate_create(self):
-        self.git("push", "origin", "HEAD:refs/heads/automation/flake-lock", cwd=self.checkout)
+        self.git(
+            "push", "origin", "HEAD:refs/heads/automation/flake-lock", cwd=self.checkout
+        )
         result = self.update(pr="123")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any(r[:2] == ["pr", "create"] for r in self.requests))
         self.assertFalse(any(r[:2] == ["pr", "merge"] for r in self.requests))
-        self.assertEqual(self.git("--git-dir", str(self.remote), "show", "main:flake.lock"), lock_fixture("new"))
+        self.assertEqual(
+            self.git("--git-dir", str(self.remote), "show", "main:flake.lock"),
+            lock_fixture("new"),
+        )
         self.assertEqual(self.main_sha(), self.branch_sha())
 
     def test_scheduled_secondary_change_closes_pr_without_publishing(self):
@@ -275,7 +311,10 @@ class LockUpdate(unittest.TestCase):
         (self.root / "next.lock").write_text(json.dumps(updated))
         result = self.update(event="schedule", pr="123")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([r[:3] for r in self.requests], [["pr", "list", "--head"], ["pr", "close", "123"]])
+        self.assertEqual(
+            [r[:3] for r in self.requests],
+            [["pr", "list", "--head"], ["pr", "close", "123"]],
+        )
         self.assertEqual(self.main_sha(), self.main)
 
     def test_scheduled_primary_change_validates_and_publishes(self):
@@ -314,7 +353,9 @@ class LockUpdate(unittest.TestCase):
     def test_missing_pr_ci_prevents_merge(self):
         result = self.update(pr_ci="missing")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Timed out waiting for required PR workflow ci.yml", result.stderr)
+        self.assertIn(
+            "Timed out waiting for required PR workflow ci.yml", result.stderr
+        )
         self.assertEqual(self.main_sha(), self.main)
 
     def test_main_race_after_final_check_rejects_atomic_merge(self):
@@ -326,16 +367,29 @@ class LockUpdate(unittest.TestCase):
         self.assert_no_deploy()
         raced_main = self.main_sha()
         self.assertNotEqual(raced_main, self.main)
-        self.assertEqual(self.git("--git-dir", str(self.remote), "show", "main:flake.lock"), lock_fixture("old"))
+        self.assertEqual(
+            self.git("--git-dir", str(self.remote), "show", "main:flake.lock"),
+            lock_fixture("old"),
+        )
         candidate = self.branch_sha()
         ancestry = subprocess.run(
-            ["git", "--git-dir", str(self.remote), "merge-base", "--is-ancestor", candidate, raced_main]
+            [
+                "git",
+                "--git-dir",
+                str(self.remote),
+                "merge-base",
+                "--is-ancestor",
+                candidate,
+                raced_main,
+            ]
         )
         self.assertNotEqual(ancestry.returncode, 0)
-        self.assertFalse(any(
-            r[:2] == ["workflow", "run"] and r[r.index("--ref") + 1] == "main"
-            for r in self.requests
-        ))
+        self.assertFalse(
+            any(
+                r[:2] == ["workflow", "run"] and r[r.index("--ref") + 1] == "main"
+                for r in self.requests
+            )
+        )
 
     def test_action_required_does_not_publish(self):
         result = self.update(pr_ci="action_required")
@@ -360,7 +414,9 @@ class LockUpdate(unittest.TestCase):
         self.assertEqual(self.main_sha(), self.main)
 
     def test_lock_publisher_shell_is_parseable(self):
-        result = subprocess.run(["bash", "-n"], input=SCRIPT, capture_output=True, text=True)
+        result = subprocess.run(
+            ["bash", "-n"], input=SCRIPT, capture_output=True, text=True
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
 
 

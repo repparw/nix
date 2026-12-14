@@ -17,10 +17,12 @@ def export_quality(spec):
     if not isinstance(report, dict):
         raise ValueError(f"invalid native export status: {path}")
     status = report.get("status")
-    if (report.get("schemaVersion") != 1
-            or status not in ("complete", "degraded")
-            or not isinstance(report.get("databases"), dict)
-            or not isinstance(report.get("failures"), list)):
+    if (
+        report.get("schemaVersion") != 1
+        or status not in ("complete", "degraded")
+        or not isinstance(report.get("databases"), dict)
+        or not isinstance(report.get("failures"), list)
+    ):
         raise ValueError(f"invalid native export status: {path}")
     if status == "complete":
         marker = status_path.parent / ".export-complete"
@@ -46,12 +48,21 @@ def prepare(exports, report_path):
             if quality["status"] == "degraded":
                 report["status"] = "incomplete"
                 result["databaseFailures"] = quality.get("failures", [])
-                print(f"Backup export degraded: {name}: {len(result['databaseFailures'])} databases",
-                      file=sys.stderr, flush=True)
+                print(
+                    f"Backup export degraded: {name}: {len(result['databaseFailures'])} databases",
+                    file=sys.stderr,
+                    flush=True,
+                )
             report["exports"][name] = result
             print(f"Verified {quality['status']} backup export: {name}", flush=True)
-        except (OSError, ValueError, TypeError, KeyError,
-                subprocess.CalledProcessError, RuntimeError) as error:
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            subprocess.CalledProcessError,
+            RuntimeError,
+        ) as error:
             report["status"] = "incomplete"
             report["exports"][name] = {"status": "failed", "error": str(error)}
             print(f"Backup export failed: {name}: {error}", file=sys.stderr, flush=True)
@@ -62,9 +73,14 @@ def prepare(exports, report_path):
 def check(report_path):
     report = json.loads(report_path.read_text())
     if report["status"] != "complete":
-        failed = ", ".join(name for name, result in report["exports"].items()
-                           if result["status"] != "complete")
-        sys.exit(f"Offsite snapshot uploaded but incomplete; failed/degraded exports: {failed}")
+        failed = ", ".join(
+            name
+            for name, result in report["exports"].items()
+            if result["status"] != "complete"
+        )
+        sys.exit(
+            f"Offsite snapshot uploaded but incomplete; failed/degraded exports: {failed}"
+        )
 
 
 if __name__ == "__main__":

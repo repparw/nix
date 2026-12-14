@@ -17,14 +17,15 @@ with tempfile.TemporaryDirectory() as tmp:
     src.mkdir()
     key = root / "key"
     key.write_bytes(b"fixture-only key")
-    profiles = [
-        {"id": str(UUID(int=i)), "legacyDatabase": None}
-        for i in range(1, 4)
-    ]
+    profiles = [{"id": str(UUID(int=i)), "legacyDatabase": None} for i in range(1, 4)]
     # Exercise an adopted default alongside separately stored profiles.
     legacy = src / "wealthfolio.db"
     profiles[0]["legacyDatabase"] = str(legacy)
-    registry = {"version": 1, "defaultProfileId": profiles[0]["id"], "profiles": profiles}
+    registry = {
+        "version": 1,
+        "defaultProfileId": profiles[0]["id"],
+        "profiles": profiles,
+    }
     registry_file = src / "profiles.json"
     registry_file.write_text(json.dumps(registry))
     vault = src / "secrets.json"
@@ -44,7 +45,9 @@ with tempfile.TemporaryDirectory() as tmp:
 
     with create_database(legacy, 0) as first:
         stage.mkdir()
-        result = subprocess.run([sys.executable, exporter], env=env, capture_output=True)
+        result = subprocess.run(
+            [sys.executable, exporter], env=env, capture_output=True
+        )
         assert result.returncode != 0
         assert b"missing or shared database" in result.stderr
         assert not (stage / "wealthfolio.tar").exists()
@@ -61,7 +64,9 @@ with tempfile.TemporaryDirectory() as tmp:
         restore = root / "restore"
         restore.mkdir()
         with tarfile.open(archive) as tar:
-            assert not any(n.endswith(("-wal", "-shm", "-journal")) for n in tar.getnames())
+            assert not any(
+                n.endswith(("-wal", "-shm", "-journal")) for n in tar.getnames()
+            )
             assert tar.getmember("secret-key").mode == 0o400
             tar.extractall(restore, filter="data")
         assert (restore / "secret-key").read_bytes() == key.read_bytes()

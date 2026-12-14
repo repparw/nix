@@ -48,7 +48,10 @@ def export(fetch, destination):
         save("folders.json", folders)
         for folder in folders:
             uid = urllib.parse.quote(folder["uid"], safe="")
-            save(f"folder-{uid}-permissions.json", fetch(f"/api/folders/{uid}/permissions"))
+            save(
+                f"folder-{uid}-permissions.json",
+                fetch(f"/api/folders/{uid}/permissions"),
+            )
         page = 1
         dashboards = 0
         while True:
@@ -58,16 +61,22 @@ def export(fetch, destination):
             for item in items:
                 uid = urllib.parse.quote(item["uid"], safe="")
                 save(f"dashboard-{uid}.json", fetch(f"/api/dashboards/uid/{uid}"))
-                save(f"dashboard-{uid}-permissions.json", fetch(f"/api/dashboards/uid/{uid}/permissions"))
+                save(
+                    f"dashboard-{uid}-permissions.json",
+                    fetch(f"/api/dashboards/uid/{uid}/permissions"),
+                )
                 dashboards += 1
             page += 1
-        save("manifest.json", {
-            "createdAt": datetime.now(timezone.utc).isoformat(),
-            "dashboards": dashboards,
-            "files": dict(files),
-            "consistency": "Sequential API reads, not an atomic Cloud snapshot",
-            "secrets": "Contact-point secrets included; datasource secrets require separate recovery",
-        })
+        save(
+            "manifest.json",
+            {
+                "createdAt": datetime.now(timezone.utc).isoformat(),
+                "dashboards": dashboards,
+                "files": dict(files),
+                "consistency": "Sequential API reads, not an atomic Cloud snapshot",
+                "secrets": "Contact-point secrets included; datasource secrets require separate recovery",
+            },
+        )
         archive = root / "grafana-cloud-state.tar.gz"
         with tarfile.open(archive, "w:gz") as handle:
             for name in sorted(files):
@@ -95,10 +104,13 @@ def main():
     opener = urllib.request.build_opener(NoRedirects())
 
     def fetch(endpoint):
-        request = urllib.request.Request(origin + endpoint, headers={
-            "Authorization": "Bearer " + token,
-            "Accept": "application/json",
-        })
+        request = urllib.request.Request(
+            origin + endpoint,
+            headers={
+                "Authorization": "Bearer " + token,
+                "Accept": "application/json",
+            },
+        )
         with opener.open(request, timeout=30) as response:
             return json.load(response)
 
