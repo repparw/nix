@@ -64,9 +64,10 @@
             };
             format = {
               enable = true;
-              entry = "${pkgs.lib.getExe config.formatter} --tree-root . --walk filesystem --no-cache --fail-on-change";
+              entry = "${pkgs.lib.getExe config.formatter} --tree-root . --walk filesystem --no-cache";
               require_serial = true;
               before = [ "write-flake" ];
+              raw.stage_fixed = true;
             };
             agent-docs = {
               enable = true;
