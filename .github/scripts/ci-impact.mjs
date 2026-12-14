@@ -34,7 +34,7 @@ const affectsPersistence = path =>
   path.startsWith('modules/_tests/host-persistence') ||
   path.startsWith('.github/workflows/') ||
   path.startsWith('.github/scripts/ci-impact') ||
-  /(^|\/)[^/]*backup/.test(path);
+  (!documentationOnly(path) && /(^|\/)[^/]*backup/.test(path));
 
 // Watcher fixtures are relevant when their own code or the pinned inputs move.
 const affectsUpstream = path =>
@@ -43,7 +43,7 @@ const affectsUpstream = path =>
   path.startsWith('.github/scripts/ci-impact') ||
   path.startsWith('modules/scripts/lock-update') ||
   path.startsWith('.github/upstream/') ||
-  path.startsWith('.github/scripts/upstream-') ||
+  path.startsWith('.github/scripts/upstream') ||
   path.startsWith('modules/aspects/upstream/');
 
 // A rename can remove a persistence input even when the new name is unrelated.

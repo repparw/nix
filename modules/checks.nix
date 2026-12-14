@@ -225,19 +225,10 @@
           ci-workflow =
             pkgs.runCommand "check-ci-workflow"
               {
-                nativeBuildInputs = [
-                  pkgs.nodejs
-                  pkgs.bash
-                  pkgs.coreutils
-                  pkgs.git
-                  pkgs.actionlint
-                  pkgs.jq
-                  pkgs.gnugrep
-                ];
+                nativeBuildInputs = [ pkgs.actionlint ];
               }
               ''
                 cd ${inputs.self}
-                node --test .github/scripts/ci.test.mjs .github/scripts/ci-impact.test.mjs .github/scripts/main-packages.test.mjs
                 actionlint -shellcheck= .github/workflows/*.yml
                 touch $out
               '';

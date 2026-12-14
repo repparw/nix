@@ -157,9 +157,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.VALIDATION_SHA }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ env.VALIDATION_SHA }}
       - name: Require every validation group
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}

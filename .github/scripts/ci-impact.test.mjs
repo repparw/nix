@@ -61,7 +61,7 @@ test('watcher tests run only for relevant changes', () => {
   for (const path of [
     'flake.lock', 'modules/aspects/upstream/watchers.json',
     '.github/upstream/cleanup/tasks-org.patch',
-    '.github/scripts/upstream-publish.py', '.github/scripts/upstream-readiness.test.py',
+    '.github/scripts/upstream-publish.py', '.github/scripts/upstream-readiness.test.py', '.github/scripts/upstream_cleanup.py',
     'modules/aspects/upstream/tasks-org.nix', '.github/workflows/lock-update.yml',
     '.github/workflows/revision-validation.yml', '.github/scripts/ci-impact.mjs',
     '.github/scripts/extra-builds.mjs',
@@ -90,6 +90,7 @@ test('renames trigger checks for both the old and new file paths', () => {
 test('mixed diffs use the most conservative classification', () => {
   verify(['docs/notes.md', 'modules/aspects/persistence.nix'], { vm: true, groups: both });
   verify(['docs/notes.md', 'modules/aspects/ai/default.nix'], { vm: false, groups: both });
+  verify(['docs/backup-notes.md', 'modules/aspects/ai/default.nix'], { vm: false, groups: both });
 });
 
 test('untrusted or incomplete comparisons never skip validation', () => {
