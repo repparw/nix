@@ -71,24 +71,37 @@
                   text = ''
                     cd "$(git rev-parse --show-toplevel)"
 
+                    staged=()
+                    while IFS= read -r -d "" file; do
+                      [ -n "$file" ] || continue
+                      if [ -f "$file" ] && [ ! -L "$file" ]; then
+                        staged+=("$file")
+                      fi
+                    done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+                    wait "$!"
+
+                    if [ "''${#staged[@]}" -eq 0 ]; then
+                      exit 0
+                    fi
+
                     declare -A unstaged_before=()
                     while IFS= read -r -d "" file; do
                       [ -n "$file" ] || continue
                       unstaged_before["$file"]=1
                     done < <(git diff --name-only -z)
+                    wait "$!"
 
-                    ${pkgs.lib.getExe config.formatter} --tree-root . --walk filesystem --no-cache
+                    declare -A hash_before=()
+                    for file in "''${staged[@]}"; do
+                      hash_before["$file"]="$(git hash-object -- "$file")"
+                    done
 
-                    declare -A modified_after=()
-                    while IFS= read -r -d "" file; do
-                      [ -n "$file" ] || continue
-                      modified_after["$file"]=1
-                    done < <(git diff --name-only -z)
+                    ${pkgs.lib.getExe config.formatter} --tree-root . --walk filesystem --no-cache -- "''${staged[@]}"
 
                     partially_staged=()
-                    while IFS= read -r -d "" file; do
-                      [ -n "$file" ] || continue
-                      if [ -z "''${modified_after[$file]+x}" ]; then
+                    for file in "''${staged[@]}"; do
+                      hash_after="$(git hash-object -- "$file")"
+                      if [ "$hash_after" = "''${hash_before[$file]}" ]; then
                         continue
                       fi
                       if [ -n "''${unstaged_before[$file]+x}" ]; then
@@ -96,7 +109,7 @@
                       else
                         git add -- "$file"
                       fi
-                    done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+                    done
 
                     if [ "''${#partially_staged[@]}" -ne 0 ]; then
                       {
