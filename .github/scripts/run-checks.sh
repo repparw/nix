@@ -5,11 +5,7 @@ set -euo pipefail
 : "${GITHUB_STEP_SUMMARY:?GITHUB_STEP_SUMMARY must name the job summary file}"
 if [[ "$CI_CHECKS" == '@rest' || "$CI_CHECKS" == @rest\ * ]]; then
   excluded=" ${CI_CHECKS#@rest} "
-  eval_args=(--no-update-lock-file --raw)
-  if [[ ${CI_OFFLINE_EVAL:-0} == 1 ]]; then
-    eval_args=(--offline "${eval_args[@]}")
-  fi
-  all_checks=$(nix eval "${eval_args[@]}" '.#checks.x86_64-linux' --apply 'c: builtins.concatStringsSep "\n" (builtins.attrNames c)')
+  all_checks=$(nix eval --no-update-lock-file --raw '.#checks.x86_64-linux' --apply 'c: builtins.concatStringsSep "\n" (builtins.attrNames c)')
   discovered=()
   while IFS= read -r name; do
     [[ -z "$name" ]] && continue
@@ -29,13 +25,7 @@ fi
 
 mkdir -p ci-logs
 run_check() {
-  local target=".#checks.x86_64-linux.$1"
-  if [[ ${CI_OFFLINE_EVAL:-0} == 1 ]]; then
-    local drv
-    drv=$(nix eval --offline --no-update-lock-file --raw "$target.drvPath") || return 1
-    target="$drv^*"
-  fi
-  nix build "$target" --no-update-lock-file --no-link --print-build-logs
+  nix build ".#checks.x86_64-linux.$1" --no-update-lock-file --no-link --print-build-logs
 }
 
 failed=0

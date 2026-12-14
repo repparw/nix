@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { extraBuildsForEvent, hermesBuilds, parseExtraBuilds, upstreamBuilds } from './extra-builds.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const validation = readFileSync(join(root, '.github/workflows/revision-validation.yml'), 'utf8');
@@ -19,18 +20,16 @@ test('the aggregate respects only classifier-authorized skips', () => {
       PERSISTENCE_RESULT: 'success',
       HOSTS_ENABLED: 'true',
       PERSISTENCE_ENABLED: 'true',
-      UPSTREAM_WATCHER: '',
-      UPSTREAM_RESULT: 'skipped',
-      HERMES_UPDATE: 'false',
-      HERMES_RESULT: 'skipped',
+      EXTRA_BUILDS: '[]',
+      EXTRA_RESULT: 'skipped',
       ...overrides,
     },
   }).status === 0;
   assert.equal(runGate(), true);
   assert.equal(runGate({ HOSTS_ENABLED: 'false', HOSTS_RESULT: 'skipped', PERSISTENCE_ENABLED: 'false', PERSISTENCE_RESULT: 'skipped' }), true);
   assert.equal(runGate({ PERSISTENCE_ENABLED: 'false', PERSISTENCE_RESULT: 'skipped' }), true);
-  assert.equal(runGate({ UPSTREAM_WATCHER: 'tasks-org', UPSTREAM_RESULT: 'success' }), true);
-  assert.equal(runGate({ HERMES_UPDATE: 'true', HERMES_RESULT: 'success' }), true);
+  assert.equal(runGate({ EXTRA_BUILDS: '[{"name":"x","runner":"ubuntu-24.04","command":"true"}]', EXTRA_RESULT: 'success' }), true);
+  assert.equal(runGate({ EXTRA_BUILDS: '', EXTRA_RESULT: 'skipped' }), true);
   for (const env of [
     { CHANGES_RESULT: 'failure' }, { CHECKS_RESULT: 'failure' },
     { HOSTS_ENABLED: 'true', HOSTS_RESULT: 'skipped' },
@@ -39,12 +38,11 @@ test('the aggregate respects only classifier-authorized skips', () => {
     { PERSISTENCE_ENABLED: 'true', PERSISTENCE_RESULT: 'skipped' },
     { PERSISTENCE_ENABLED: 'false', PERSISTENCE_RESULT: 'success' },
     { PERSISTENCE_ENABLED: 'unknown' },
-    { UPSTREAM_WATCHER: 'tasks-org', UPSTREAM_RESULT: 'skipped' },
-    { UPSTREAM_WATCHER: 'tasks-org', UPSTREAM_RESULT: 'failure' },
-    { UPSTREAM_RESULT: 'failure' },
-    { HERMES_UPDATE: 'true', HERMES_RESULT: 'failure' },
-    { HERMES_UPDATE: 'true', HERMES_RESULT: 'skipped' },
-    { HERMES_UPDATE: 'false', HERMES_RESULT: 'success' },
+    { EXTRA_BUILDS: '[{"name":"x"}]', EXTRA_RESULT: 'skipped' },
+    { EXTRA_BUILDS: '[{"name":"x"}]', EXTRA_RESULT: 'failure' },
+    { EXTRA_RESULT: 'failure' },
+    { EXTRA_BUILDS: '[]', EXTRA_RESULT: 'success' },
+    { EXTRA_BUILDS: '', EXTRA_RESULT: 'success' },
   ]) assert.equal(runGate(env), false, JSON.stringify(env));
 });
 
@@ -87,66 +85,71 @@ test('all successful checks pass and invalid or empty selections cannot pass sil
   }
 });
 
-test('offline preparation requires a nonempty cache directory argument', () => {
-  const script = join(root, '.github/scripts/prepare-offline-eval.sh');
-  for (const args of [[], ['']]) {
-    const result = spawnSync('bash', [script, ...args], { encoding: 'utf8' });
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /cache directory argument is required/);
-  }
+test('revision-validation stays generic over extra builds', () => {
+  assert.match(validation, /  extra-builds:/);
+  assert.doesNotMatch(validation, /upstream_watcher|hermes_update|upstream-package-build|hermes-package-build|prepare-offline-eval|CI_OFFLINE_EVAL/);
 });
 
-test('offline preparation falls back to locked GitHub archives and reuses cached inputs', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'ci-input-test-'));
-  try {
-    const cache = join(directory, 'cache');
-    const bash = spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
-    writeFileSync(join(directory, 'nix'), `#!${bash}
-echo "$*" >> calls
-case "$1 $2" in
-  'flake archive')
-    [[ -f prefetched || -f restored ]] || exit 1
-    echo '{"path":"/nix/store/root","inputs":{"child":{"path":"/nix/store/child"}}}'
-    ;;
-  'store prefetch-file') touch prefetched ;;
-  'copy --to') mkdir -p cache; touch cache/nix-cache-info ;;
-  'copy --all') [[ ! -f reject-cache ]] || exit 1; touch restored ;;
-esac
-`, { mode: 0o755 });
-    writeFileSync(join(directory, 'flake.lock'), JSON.stringify({ nodes: {
-      source: { locked: { type: 'github', owner: 'example', repo: 'source', rev: 'commit', narHash: 'locked-hash' } },
-      other: { locked: { type: 'gitlab', owner: 'example', repo: 'other', rev: 'commit', narHash: 'other-hash' } },
-    } }));
-    const run = () => {
-      const result = spawnSync('bash', [join(root, '.github/scripts/prepare-offline-eval.sh'), cache], {
-        cwd: directory, encoding: 'utf8', env: { ...process.env, PATH: `${directory}:${process.env.PATH}` },
-      });
-      assert.equal(result.status, 0, result.stderr);
-      return readFileSync(join(directory, 'calls'), 'utf8').trim().split('\n');
-    };
-    const cold = run();
-    assert.deepEqual(cold, [
-      'flake archive --no-update-lock-file --json',
-      'store prefetch-file --unpack --name source --expected-hash locked-hash https://codeload.github.com/example/source/tar.gz/commit',
-      'flake archive --no-update-lock-file --json',
-      `copy --to file://${cache}?compression=zstd /nix/store/child`,
-      'build --no-update-lock-file --no-link --inputs-from . nixpkgs#base16-schemes',
-    ]);
-    rmSync(join(directory, 'prefetched'));
-    const warm = run();
-    assert.deepEqual(warm.slice(cold.length), [
-      `copy --all --from file://${cache}`,
-      'flake archive --no-update-lock-file --json',
-      cold.at(-1),
-    ]);
-    rmSync(join(directory, 'restored'));
-    writeFileSync(join(directory, 'reject-cache'), '');
-    assert.deepEqual(run().slice(warm.length), [
-      `copy --all --from file://${cache}`,
-      ...cold.slice(0, 3),
-      cold.at(-1),
-    ]);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+test('upstream automation branches expand to native x86 builds, plus ARM for t3code-split', () => {
+  assert.deepEqual(extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-tasks-org' }), [
+    {
+      name: 'upstream-tasks-org-x86',
+      runner: 'ubuntu-24.04',
+      command: 'python3 .github/scripts/upstream-validate.py tasks-org --architecture x86',
+    },
+  ]);
+  assert.deepEqual(extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-t3code-split' }), [
+    {
+      name: 'upstream-t3code-split-x86',
+      runner: 'ubuntu-24.04',
+      command: 'python3 .github/scripts/upstream-validate.py t3code-split --architecture x86',
+    },
+    {
+      name: 'upstream-t3code-split-arm',
+      runner: 'ubuntu-24.04-arm',
+      command: 'python3 .github/scripts/upstream-validate.py t3code-split --architecture arm',
+    },
+  ]);
+  assert.deepEqual(
+    upstreamBuilds('t3code-split,tasks-org').map(build => build.name),
+    ['upstream-t3code-split-x86', 'upstream-t3code-split-arm', 'upstream-tasks-org-x86'],
+  );
+  assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-' }), /Missing upstream watcher/);
+  assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-bad_name' }), /Invalid upstream watcher/);
+});
+
+test('hermes automation branches expand to native ARM and x86 package builds', () => {
+  const builds = extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/hermes-stable' });
+  assert.deepEqual(builds, hermesBuilds);
+  assert.deepEqual(builds.map(build => [build.name, build.runner]), [
+    ['hermes-epsilon-server', 'ubuntu-24.04-arm'],
+    ['hermes-alpha-desktop', 'ubuntu-24.04'],
+  ]);
+  assert.match(builds[0].command, /\.epsilon\.config\.containers\.hermes\.config\.services\.hermes-agent\.package/);
+  assert.match(builds[1].command, /\.alpha\.config\.home-manager\.users\.repparw\.modules\.hermes-desktop\.package/);
+  assert.deepEqual(extraBuildsForEvent({ eventName: 'pull_request', headRef: 'feat/example' }), []);
+  assert.deepEqual(extraBuildsForEvent({ eventName: 'push', headRef: 'automation/hermes-stable' }), []);
+});
+
+test('manual dispatch extra builds are validated JSON with a runner allowlist', () => {
+  assert.deepEqual(parseExtraBuilds(''), []);
+  assert.deepEqual(parseExtraBuilds('[]'), []);
+  assert.deepEqual(
+    extraBuildsForEvent({
+      eventName: 'workflow_dispatch',
+      headRef: 'automation/hermes-stable',
+      extraBuilds: '[{"name":"mine","runner":"ubuntu-24.04-arm","command":"true","ignored":1}]',
+    }),
+    [{ name: 'mine', runner: 'ubuntu-24.04-arm', command: 'true' }],
+  );
+  for (const raw of [
+    'not json',
+    '{"name":"x"}',
+    '["x"]',
+    '[{"name":"bad name","runner":"ubuntu-24.04","command":"true"}]',
+    '[{"name":"x","runner":"windows-latest","command":"true"}]',
+    '[{"name":"x","runner":"ubuntu-24.04","command":"  "}]',
+    '[{"name":"x","runner":"ubuntu-24.04"}]',
+    '[{"name":"dup","runner":"ubuntu-24.04","command":"true"},{"name":"dup","runner":"ubuntu-24.04-arm","command":"true"}]',
+  ]) assert.throws(() => parseExtraBuilds(raw), Error, raw);
 });

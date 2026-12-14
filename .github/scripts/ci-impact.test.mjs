@@ -56,6 +56,7 @@ test('watcher tests run only for relevant changes', () => {
     '.github/scripts/upstream-publish.py', '.github/scripts/upstream-readiness.test.py',
     'modules/aspects/upstream/tasks-org.nix', '.github/workflows/lock-update.yml',
     '.github/workflows/revision-validation.yml', '.github/scripts/ci-impact.mjs',
+    '.github/scripts/extra-builds.mjs',
   ]) assert.equal(classifyChanges([path]).runUpstreamTests, true, path);
   for (const path of [
     'modules/aspects/gui/niri.nix', 'modules/aspects/services/hermes.nix',

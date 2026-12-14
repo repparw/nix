@@ -7,13 +7,11 @@ on:
         description: Exact commit expected for this validation
         required: false
         type: string
-      upstream_watcher:
+      extra_builds:
+        description: JSON array of {name, runner, command} native builds to run
         required: false
         type: string
-      hermes_update:
-        required: false
-        type: boolean
-        default: false
+        default: '[]'
 
 permissions:
   contents: read
@@ -59,19 +57,9 @@ jobs:
         with:
           ref: ${{ env.VALIDATION_SHA }}
       - uses: ./.github/actions/nix-setup
-      - name: Cache flake inputs
-        if: matrix.group == 'configuration'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/flake-input-cache
-          key: flake-inputs-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}
-      - name: Prepare offline evaluation
-        if: matrix.group == 'configuration'
-        run: bash .github/scripts/prepare-offline-eval.sh "$RUNNER_TEMP/flake-input-cache"
       - name: Run attributed checks
         env:
           CI_CHECKS: ${{ matrix.checks }}
-          CI_OFFLINE_EVAL: ${{ matrix.group == 'configuration' && '1' || '0' }}
         run: bash .github/scripts/run-checks.sh
       - name: Test upstream watcher predicates and publication lifecycle
         if: matrix.group == 'lightweight' && needs.changes.outputs.run_upstream_tests == 'true'
@@ -101,17 +89,9 @@ jobs:
         with:
           ref: ${{ env.VALIDATION_SHA }}
       - uses: ./.github/actions/nix-setup
-      - name: Cache flake inputs
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/flake-input-cache
-          key: flake-inputs-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}
-      - name: Prepare offline evaluation
-        run: bash .github/scripts/prepare-offline-eval.sh "$RUNNER_TEMP/flake-input-cache"
       - name: Evaluate all hosts with stubs
         env:
           CI_CHECKS: alpha pi epsilon
-          CI_OFFLINE_EVAL: '1'
         run: bash .github/scripts/run-checks.sh
       - name: Upload evaluation logs
         if: failure()
@@ -146,15 +126,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  upstream-package-build:
-    name: upstream-package (${{ matrix.architecture }}, native)
-    if: inputs.upstream_watcher != ''
+  extra-builds:
+    # Generic native builds supplied by the caller as a JSON array of
+    # {name, runner, command} objects. Updater-specific package builds
+    # (upstream watchers, Hermes) are translated to this shape by the
+    # caller; this reusable workflow no longer knows about them.
+    name: extra-build (${{ matrix.name }})
+    if: inputs.extra_builds != '' && inputs.extra_builds != '[]'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(contains(inputs.upstream_watcher, 't3code-split') && '[{"architecture":"x86","runner":"ubuntu-24.04"},{"architecture":"arm","runner":"ubuntu-24.04-arm"}]' || '[{"architecture":"x86","runner":"ubuntu-24.04"}]') }}
+        include: ${{ fromJSON(inputs.extra_builds) }}
     steps:
       - name: Verify requested revision
         if: inputs.expected_sha != ''
@@ -165,62 +149,15 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: ./.github/actions/nix-setup
-      - name: Verify actual upstream package and generated behavior
+      - name: Run extra build
         env:
-          WATCHERS: ${{ inputs.upstream_watcher }}
-          ARCHITECTURE: ${{ matrix.architecture }}
+          EXTRA_COMMAND: ${{ matrix.command }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          list="${WATCHERS#automation/upstream-}"
-          if [ -z "$(printf '%s' "$list" | tr -d ' ')" ]; then
-            echo "Missing upstream watcher; refusing to skip validation." >&2
-            exit 1
-          fi
-          for watcher in $(printf '%s' "$list" | tr ',' ' '); do
-            # Only the split CLI cleanup has an additional ARM validator.
-            if [ "$ARCHITECTURE" = arm ] && [ "$watcher" != t3code-split ]; then
-              continue
-            fi
-            python3 .github/scripts/upstream-validate.py "$watcher" --architecture "$ARCHITECTURE"
-          done
-
-  hermes-package-build:
-    # Build the fleet's selected, patched Hermes derivations natively on each
-    # target architecture (Epsilon's server package on aarch64-linux and
-    # Alpha's desktop package on x86_64-linux), not stubbed NixOS toplevels.
-    name: hermes-package (${{ matrix.target }}, native)
-    if: inputs.hermes_update
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: epsilon-server
-            runner: ubuntu-24.04-arm
-            attr: .#nixosConfigurations.epsilon.config.containers.hermes.config.services.hermes-agent.package
-          - target: alpha-desktop
-            runner: ubuntu-24.04
-            attr: .#nixosConfigurations.alpha.config.home-manager.users.repparw.modules.hermes-desktop.package
-    steps:
-      - name: Verify requested revision
-        if: inputs.expected_sha != ''
-        env:
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
-        run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: ./.github/actions/nix-setup
-      - name: Build fleet-selected Hermes package
-        env:
-          HERMES_ATTR: ${{ matrix.attr }}
-        run: |
-          nix build --no-link --print-build-logs --no-update-lock-file "$HERMES_ATTR"
+        run: bash -eo pipefail -c "$EXTRA_COMMAND"
 
   gate:
     if: always()
-    needs: [changes, checks, host-eval, persistence-vm, upstream-package-build, hermes-package-build]
+    needs: [changes, checks, host-eval, persistence-vm, extra-builds]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -232,10 +169,8 @@ jobs:
           PERSISTENCE_ENABLED: ${{ needs.changes.outputs.run_persistence_vm }}
           HOSTS_RESULT: ${{ needs.host-eval.result }}
           PERSISTENCE_RESULT: ${{ needs.persistence-vm.result }}
-          UPSTREAM_WATCHER: ${{ inputs.upstream_watcher }}
-          UPSTREAM_RESULT: ${{ needs.upstream-package-build.result }}
-          HERMES_UPDATE: ${{ inputs.hermes_update }}
-          HERMES_RESULT: ${{ needs.hermes-package-build.result }}
+          EXTRA_BUILDS: ${{ inputs.extra_builds }}
+          EXTRA_RESULT: ${{ needs.extra-builds.result }}
         run: |
           test "$CHANGES_RESULT" = success || exit 1
           test "$CHECKS_RESULT" = success || exit 1
@@ -249,13 +184,7 @@ jobs:
             false) test "$PERSISTENCE_RESULT" = skipped || exit 1 ;;
             *) exit 1 ;;
           esac
-          if test "$HERMES_UPDATE" = true; then
-            test "$HERMES_RESULT" = success || exit 1
-          else
-            test "$HERMES_RESULT" = skipped || exit 1
-          fi
-          if test -n "$UPSTREAM_WATCHER"; then
-            test "$UPSTREAM_RESULT" = success
-          else
-            test "$UPSTREAM_RESULT" = skipped
-          fi
+          case "$EXTRA_BUILDS" in
+            ''|'[]') test "$EXTRA_RESULT" = skipped || exit 1 ;;
+            *) test "$EXTRA_RESULT" = success || exit 1 ;;
+          esac
