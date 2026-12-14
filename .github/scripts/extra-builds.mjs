@@ -54,6 +54,7 @@ export function parseExtraBuilds(raw) {
     throw new Error('extra_builds must be a JSON array of {name, runner, command} objects.');
   }
   if (!Array.isArray(parsed)) throw new Error('extra_builds must be a JSON array.');
+  const seenNames = new Set();
   return parsed.map((item, index) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
       throw new Error(`extra_builds[${index}] must be an object with name, runner and command.`);
@@ -62,6 +63,10 @@ export function parseExtraBuilds(raw) {
     if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) {
       throw new Error(`extra_builds[${index}] has an invalid name.`);
     }
+    if (seenNames.has(name)) {
+      throw new Error(`extra_builds[${index}] duplicates name '${name}'.`);
+    }
+    seenNames.add(name);
     if (!runners.has(runner)) throw new Error(`extra_builds[${index}] has an unsupported runner '${runner}'.`);
     if (typeof command !== 'string' || !command.trim()) {
       throw new Error(`extra_builds[${index}] must have a nonempty command.`);

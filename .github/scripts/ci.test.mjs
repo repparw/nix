@@ -150,5 +150,6 @@ test('manual dispatch extra builds are validated JSON with a runner allowlist', 
     '[{"name":"x","runner":"windows-latest","command":"true"}]',
     '[{"name":"x","runner":"ubuntu-24.04","command":"  "}]',
     '[{"name":"x","runner":"ubuntu-24.04"}]',
+    '[{"name":"dup","runner":"ubuntu-24.04","command":"true"},{"name":"dup","runner":"ubuntu-24.04-arm","command":"true"}]',
   ]) assert.throws(() => parseExtraBuilds(raw), Error, raw);
 });
