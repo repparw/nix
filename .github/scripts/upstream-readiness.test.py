@@ -82,6 +82,20 @@ class Readiness(unittest.TestCase):
                 contains.assert_called_once_with("NixOS/nixpkgs", "merge-sha", "nix-pin")
                 source.assert_not_called()
 
+    def test_t3code_mcp_integration_is_a_plain_pr_wait(self):
+        merged = {"merged": True, "merge_commit_sha": "merge-sha"}
+        with patch.object(watch, "api", return_value={"merged": False}) as api:
+            self.assertEqual(watch.detect("t3code-mcp-integration", LOCK), "waiting-upstream")
+            api.assert_called_once_with("repos/nix-community/home-manager/pulls/10312")
+        for included, expected in ((False, "merged-not-pinned"), (True, "PINNED-READY")):
+            with self.subTest(included=included), \
+                    patch.object(watch, "api", return_value=merged), \
+                    patch.object(watch, "contains", return_value=included) as contains, \
+                    patch.object(watch, "source") as source:
+                self.assertEqual(watch.detect("t3code-mcp-integration", LOCK), expected)
+                contains.assert_called_once_with("nix-community/home-manager", "merge-sha", "hm-pin")
+                source.assert_not_called()
+
     def test_completed_reads_checked_out_tree(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(watch, "ROOT", Path(directory)), patch.object(watch, "detect") as detect:
             self.assertEqual(watch.inspect("tasks-org", LOCK), "completed")

@@ -32,6 +32,12 @@
     "repo": "NixOS/nixpkgs",
     "pr": 555814
   },
+  "t3code-mcp-integration": {
+    "mode": "post-lock",
+    "input": "home-manager",
+    "repo": "nix-community/home-manager",
+    "pr": 10312
+  },
   "opencode-browse": {
     "mode": "post-lock",
     "input": "nixpkgs",

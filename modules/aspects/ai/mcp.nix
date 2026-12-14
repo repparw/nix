@@ -6,6 +6,15 @@
 }:
 {
   den.aspects.ai.provides.mcp = {
+    provides.to-hosts.nixos =
+      { config, ... }:
+      {
+        sops.secrets.instaboxEnv = {
+          sopsFile = ../../../secrets/instabox.sops.yaml;
+          owner = config.users.users.repparw.name;
+        };
+      };
+
     homeManager =
       { pkgs, ... }:
       {
@@ -21,6 +30,13 @@
             nixos = {
               command = lib.getExe pkgs.mcp-nixos;
               args = [ ];
+            };
+
+            instabox = {
+              url = "https://api.instabox.sh/mcp";
+              headers = {
+                "X-API-Key" = "\${INSTABOX_API_KEY}";
+              };
             };
           };
         };
