@@ -24,7 +24,9 @@ def load(name, path):
 
 reminders = load("reminders", Path(__file__).with_name("paperless_reminders.py"))
 engine = load("bna_bills", engine_path)
-intake = load("paperless_mail_intake", Path(__file__).with_name("paperless_mail_intake.py"))
+intake = load(
+    "paperless_mail_intake", Path(__file__).with_name("paperless_mail_intake.py")
+)
 
 
 class ReminderTests(unittest.TestCase):
@@ -32,8 +34,15 @@ class ReminderTests(unittest.TestCase):
         mail = EmailMessage()
         mail["From"] = "info@eresumen.com"
         mail["Subject"] = "Resumen Mastercard"
-        mail.set_content("Vencimiento: 01/12/26\nSaldo en Pesos: $ 13.240,00\nSaldo en Dólares: U$S 2,00")
-        mail.add_attachment(b"synthetic-pdf", maintype="application", subtype="pdf", filename="resumen.pdf")
+        mail.set_content(
+            "Vencimiento: 01/12/26\nSaldo en Pesos: $ 13.240,00\nSaldo en Dólares: U$S 2,00"
+        )
+        mail.add_attachment(
+            b"synthetic-pdf",
+            maintype="application",
+            subtype="pdf",
+            filename="resumen.pdf",
+        )
 
         class Mailbox:
             def uid(self, method, *args):
@@ -41,10 +50,15 @@ class ReminderTests(unittest.TestCase):
                     return "OK", [b"40 41"]
                 self_uid, fields = args
                 assert self_uid == b"41" and "BODY.PEEK[]" in fields
-                return "OK", [(b'41 (X-GM-MSGID 255 INTERNALDATE "04-Dec-2026 01:00:00 +0000")',
-                               mail.as_bytes())]
+                return "OK", [
+                    (
+                        b'41 (X-GM-MSGID 255 INTERNALDATE "04-Dec-2026 01:00:00 +0000")',
+                        mail.as_bytes(),
+                    )
+                ]
 
         now = dt.datetime(2026, 12, 4, 2, tzinfo=dt.timezone.utc)
+
         def match(slug, checksums):
             self.assertEqual(checksums, [hashlib.sha256(b"synthetic-pdf").hexdigest()])
             return 9, "readable"
@@ -63,12 +77,25 @@ class ReminderTests(unittest.TestCase):
         self.assertTrue(review)
         self.assertEqual(task["uid"], "bill-review-ff@epsilon")
         self.assertIn("DUE;VALUE=DATE:20261203", task["ics"])
-        self.assertIn("https://mail.google.com/mail/u/0/#all/ff", task["ics"].replace("\r\n ", ""))
+        self.assertIn(
+            "https://mail.google.com/mail/u/0/#all/ff", task["ics"].replace("\r\n ", "")
+        )
         self.assertNotIn("13.240", task["ics"])
-        self.assertEqual(list(intake.collect(Mailbox(), 40, now - dt.timedelta(minutes=45),
-                                             lambda slug, checksums: (9, None))), [])
+        self.assertEqual(
+            list(
+                intake.collect(
+                    Mailbox(),
+                    40,
+                    now - dt.timedelta(minutes=45),
+                    lambda slug, checksums: (9, None),
+                )
+            ),
+            [],
+        )
 
-        unsupported, review = reminders.decide(engine, {**event, "text": "Unsupported layout"})
+        unsupported, review = reminders.decide(
+            engine, {**event, "text": "Unsupported layout"}
+        )
         self.assertTrue(review)
         self.assertEqual(unsupported["uid"], "bill-review-ff@epsilon")
 
@@ -80,7 +107,9 @@ class ReminderTests(unittest.TestCase):
             def uid(self, method, *args):
                 if method == "SEARCH":
                     uid = args[2]
-                    return "OK", [uid.encode() if uid in self.inbox & self.imported else b""]
+                    return "OK", [
+                        uid.encode() if uid in self.inbox & self.imported else b""
+                    ]
                 uid, mutation, labels = args
                 self.inbox.remove(uid)
                 assert (mutation, labels) == ("-X-GM-LABELS", r"(\Inbox)")
@@ -89,7 +118,9 @@ class ReminderTests(unittest.TestCase):
         client = Inbox()
         cleared = set()
         for _ in range(2):
-            intake.archive(client, [{"mail_uid": 41, "document_id": 9}], 40, cleared.add)
+            intake.archive(
+                client, [{"mail_uid": 41, "document_id": 9}], 40, cleared.add
+            )
         self.assertEqual(client.inbox, {"42"})
         self.assertEqual(cleared, {9})
 
@@ -106,20 +137,36 @@ class ReminderTests(unittest.TestCase):
 
     def test_bank_layouts(self):
         cases = [
-            ("bna-mastercard", "Vencimiento actual: 25-Nov-26 Saldo Actual: $ 93.399,12 "
-             "Pago Minimo: $ 10.340,00 SALDO ACTUAL 93.399,12 34,13", "20261125"),
-            ("bna-visa", "VENCIMIENTO SALDO $ 01 Dec 26 20.336,36 "
-             "SUC: 123 SALDO U$S 23,52 PAGO MIN. $ 800,00", "20261201"),
-            ("bapro-visa", "VENCIMIENTO SALDO $ SALDO U$S PAGO MIN.$ PAGO MIN.U$S\n"
-             "01 Dic 26 191.291,52 79,95 81.780,00 -,--", "20261201"),
+            (
+                "bna-mastercard",
+                "Vencimiento actual: 25-Nov-26 Saldo Actual: $ 93.399,12 "
+                "Pago Minimo: $ 10.340,00 SALDO ACTUAL 93.399,12 34,13",
+                "20261125",
+            ),
+            (
+                "bna-visa",
+                "VENCIMIENTO SALDO $ 01 Dec 26 20.336,36 "
+                "SUC: 123 SALDO U$S 23,52 PAGO MIN. $ 800,00",
+                "20261201",
+            ),
+            (
+                "bapro-visa",
+                "VENCIMIENTO SALDO $ SALDO U$S PAGO MIN.$ PAGO MIN.U$S\n"
+                "01 Dic 26 191.291,52 79,95 81.780,00 -,--",
+                "20261201",
+            ),
         ]
         for slug, statement, due in cases:
             with self.subTest(slug=slug):
                 result = reminders.reminder_from_statement(engine, slug, statement)
                 self.assertIn(f"DUE;VALUE=DATE:{due}", result["ics"])
-                self.assertEqual(result["uid"], engine.build_uid(
-                    slug, f"{due[:4]}-{due[4:6]}-{due[6:]}",
-                ))
+                self.assertEqual(
+                    result["uid"],
+                    engine.build_uid(
+                        slug,
+                        f"{due[:4]}-{due[4:6]}-{due[6:]}",
+                    ),
+                )
                 with self.assertRaises(ValueError):
                     reminders.reminder_from_statement(engine, slug, "")
 
@@ -135,7 +182,9 @@ class ReminderTests(unittest.TestCase):
                 return key, [b"17"]
 
             def uid(self, method, *args):
-                raise AssertionError("A stale acknowledgement must not reach the mailbox")
+                raise AssertionError(
+                    "A stale acknowledgement must not reach the mailbox"
+                )
 
         client = Mailbox()
         intake.open_inbox(client, 17, readonly=True)
@@ -157,7 +206,13 @@ class DeliveryTests(unittest.TestCase):
         class Calendar(BaseHTTPRequestHandler):
             def do_HEAD(self):
                 fixture.calls.append(self.path)
-                self.send_response(503 if fixture.unavailable else 200 if self.path in fixture.tasks else 404)
+                self.send_response(
+                    503
+                    if fixture.unavailable
+                    else 200
+                    if self.path in fixture.tasks
+                    else 404
+                )
                 self.end_headers()
 
             def do_PUT(self):
@@ -187,15 +242,30 @@ class DeliveryTests(unittest.TestCase):
         self.url = f"http://127.0.0.1:{server.server_port}"
 
     def run_cli(self, event, *, write=True, success=True):
-        command = [sys.executable, reminders.__file__, str(engine_path),
-                   "--ledger", str(self.ledger), "--archive-ready"]
+        command = [
+            sys.executable,
+            reminders.__file__,
+            str(engine_path),
+            "--ledger",
+            str(self.ledger),
+            "--archive-ready",
+        ]
         env = {}
         if write:
             command.append("--write")
-            env = {"NEXTCLOUD_CALDAV_URL": self.url, "NEXTCLOUD_USER": "fixture",
-                   "NEXTCLOUD_APP_PASSWORD": "fixture"}
-        result = subprocess.run(command, env=env, input=json.dumps([event]),
-                                capture_output=True, text=True, timeout=10)
+            env = {
+                "NEXTCLOUD_CALDAV_URL": self.url,
+                "NEXTCLOUD_USER": "fixture",
+                "NEXTCLOUD_APP_PASSWORD": "fixture",
+            }
+        result = subprocess.run(
+            command,
+            env=env,
+            input=json.dumps([event]),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
         self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
         if not success:
             self.assertIn(event["id"], result.stderr)
@@ -203,8 +273,13 @@ class DeliveryTests(unittest.TestCase):
 
     def test_review_retries_through_cli(self):
         def deliver(reason, message="ff", success=True):
-            event = {"id": f"mail-{message}", "received_date": "2026-12-03",
-                     "reason": reason, "mail_uid": 41, "document_id": 9}
+            event = {
+                "id": f"mail-{message}",
+                "received_date": "2026-12-03",
+                "reason": reason,
+                "mail_uid": 41,
+                "document_id": 9,
+            }
             self.assertEqual(self.run_cli(event, success=success), [])
 
         deliver("import-not-completed")
@@ -232,14 +307,21 @@ class DeliveryTests(unittest.TestCase):
         deliver("unreadable-import", "ac")
         self.assertEqual(len(self.tasks), 3)
         with sqlite3.connect(self.ledger) as db:
-            db.execute("INSERT INTO delivered VALUES (?)", ("bill-review-ad-missing-pdf@epsilon",))
+            db.execute(
+                "INSERT INTO delivered VALUES (?)",
+                ("bill-review-ad-missing-pdf@epsilon",),
+            )
         db.close()
         self.calls.clear()
         deliver("unreadable-import", "ad")
         self.assertEqual(self.calls, [])
 
     def test_retry_after_calendar_saved_but_response_failed(self):
-        event = {"id": "mail-ff", "received_date": "2026-12-03", "reason": "missing-pdf"}
+        event = {
+            "id": "mail-ff",
+            "received_date": "2026-12-03",
+            "reason": "missing-pdf",
+        }
         self.fail_after_create = True
         self.assertEqual(self.run_cli(event, success=False), [])
         self.assertEqual(len(self.tasks), 1)
@@ -255,8 +337,12 @@ class DeliveryTests(unittest.TestCase):
 
     def test_shadow_and_bill_replay_through_cli(self):
         event = {
-            "id": "mail-ff", "mail_uid": 41, "document_id": 9, "slug": "bapro-mastercard",
-            "received_date": "2026-12-03", "text": "Vencimiento: 14/12/26\nSaldo en Pesos: $ 12,34",
+            "id": "mail-ff",
+            "mail_uid": 41,
+            "document_id": 9,
+            "slug": "bapro-mastercard",
+            "received_date": "2026-12-03",
+            "text": "Vencimiento: 14/12/26\nSaldo en Pesos: $ 12,34",
         }
         ready = [{"mail_uid": 41, "document_id": 9}]
         self.unavailable = True

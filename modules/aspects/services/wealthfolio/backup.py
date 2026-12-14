@@ -34,7 +34,12 @@ registry = json.loads(metadata[Path("profiles.json")])
 profiles = registry["profiles"]
 ids = {str(UUID(profile["id"])) for profile in profiles}
 default = registry["defaultProfileId"]
-if registry["version"] != 1 or not ids or len(ids) != len(profiles) or default not in ids:
+if (
+    registry["version"] != 1
+    or not ids
+    or len(ids) != len(profiles)
+    or default not in ids
+):
     raise RuntimeError("invalid or empty Wealthfolio profile inventory")
 
 expected = set()
@@ -48,7 +53,9 @@ for profile in profiles:
     else:
         path = Path("profiles") / profile_id / "app.db"
     if path in expected or not (src / path).is_file():
-        raise RuntimeError("missing or shared database for a registered Wealthfolio profile")
+        raise RuntimeError(
+            "missing or shared database for a registered Wealthfolio profile"
+        )
     expected.add(path)
 
 snapshots = set()
@@ -72,9 +79,13 @@ for root, dirs, files in os.walk(src):
                     raise RuntimeError(
                         f"unsupported non-plaintext SQLite database (SQLCipher?): {src_file}"
                     )
-            with closing(sqlite3.connect(f"file:{src_file}?mode=ro", uri=True, timeout=30)) as conn:
+            with closing(
+                sqlite3.connect(f"file:{src_file}?mode=ro", uri=True, timeout=30)
+            ) as conn:
                 conn.execute("VACUUM INTO ?", (str(dst_file),))
-            with closing(sqlite3.connect(f"file:{dst_file}?mode=ro&immutable=1", uri=True)) as chk:
+            with closing(
+                sqlite3.connect(f"file:{dst_file}?mode=ro&immutable=1", uri=True)
+            ) as chk:
                 if chk.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                     raise RuntimeError(f"SQLite quick_check failed: {dst_file}")
             snapshots.add(relative)

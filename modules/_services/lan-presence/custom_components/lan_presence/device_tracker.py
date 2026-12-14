@@ -23,7 +23,10 @@ def read_snapshot():
     try:
         data = json.loads(SNAPSHOT.read_text())
         if 0 <= time.time() - data["sampled_at"] <= MAX_SAMPLE_AGE:
-            return {mac: misses < MISSES_BEFORE_AWAY for mac, misses in data["devices"].items()}
+            return {
+                mac: misses < MISSES_BEFORE_AWAY
+                for mac, misses in data["devices"].items()
+            }
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return None
@@ -52,9 +55,13 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 existing = known.get(mac)
                 tracker = trackers[mac] = LanTracker(mac, existing)
                 if registry.async_get_entity_id("device_tracker", DOMAIN, mac) is None:
-                    object_id = existing.entity_id.split(".", 1)[1] if existing else "device"
+                    object_id = (
+                        existing.entity_id.split(".", 1)[1] if existing else "device"
+                    )
                     entity = registry.async_get_or_create(
-                        "device_tracker", DOMAIN, mac,
+                        "device_tracker",
+                        DOMAIN,
+                        mac,
                         config_entry=entry,
                         suggested_object_id=f"lan_{object_id}",
                         original_name=tracker.name,
@@ -64,12 +71,18 @@ async def async_setup_entry(hass, entry, async_add_entities):
                         if existing.disabled_by:
                             labels.add("tptk_ignored")
                         if labels:
-                            registry.async_update_entity(entity.entity_id, labels=labels)
+                            registry.async_update_entity(
+                                entity.entity_id, labels=labels
+                            )
                 tracker.update_presence(current)
                 async_add_entities([tracker])
             else:
                 tracker = trackers[mac]
-                if tracker.update_presence(current) and tracker.hass is not None and tracker.entity_id:
+                if (
+                    tracker.update_presence(current)
+                    and tracker.hass is not None
+                    and tracker.entity_id
+                ):
                     tracker.async_write_ha_state()
 
         if current is None:
@@ -83,14 +96,19 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 else:
                     event = "device_online" if home else "device_offline"
                 tracker = trackers[mac]
-                hass.bus.async_fire(f"{DOMAIN}_{event}", {
-                    "mac_address": visitor_key(mac),
-                    "hostname": tracker.name,
-                })
+                hass.bus.async_fire(
+                    f"{DOMAIN}_{event}",
+                    {
+                        "mac_address": visitor_key(mac),
+                        "hostname": tracker.name,
+                    },
+                )
         previous = current
 
     await refresh()
-    entry.async_on_unload(async_track_time_interval(hass, refresh, timedelta(seconds=10)))
+    entry.async_on_unload(
+        async_track_time_interval(hass, refresh, timedelta(seconds=10))
+    )
 
 
 class LanTracker(ScannerEntity):
@@ -104,7 +122,8 @@ class LanTracker(ScannerEntity):
         self._attr_mac_address = mac
         self._attr_name = (
             (legacy.name or legacy.original_name or legacy.entity_id.split(".", 1)[1])
-            if legacy else "Unknown device"
+            if legacy
+            else "Unknown device"
         )
 
     @property

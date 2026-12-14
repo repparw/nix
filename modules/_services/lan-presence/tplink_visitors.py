@@ -15,6 +15,7 @@ Classification:
   none     - unidentified: first visit is reported, later visits ask for a
              name through the notification reply field.
 """
+
 import json, sys, time, os, re, fcntl
 from functools import cache
 
@@ -24,8 +25,8 @@ CFG = os.environ.get("TPTK_CONFIG", "/var/lib/hass")
 STATE_F = CFG + "/tplink_visitor_state.json"
 OUTBOX_F = CFG + "/tplink_visitor_outbox.json"
 LOG_F = CFG + "/tplink_visitor_events.log"
-NEW_VISIT_GAP = 900          # seconds since departure -> new visit
-PENDING_REPROMPT = 86400     # re-arm identification prompt once a day
+NEW_VISIT_GAP = 900  # seconds since departure -> new visit
+PENDING_REPROMPT = 86400  # re-arm identification prompt once a day
 MAX_LOG = 4000
 FAMILY_LABEL = "tptk_family"
 VISITOR_LABEL = "tptk_visitor"
@@ -91,9 +92,11 @@ def lookup_entity(mac):
     labels = set(e.get("labels") or [])
     if e.get("disabled_by"):
         labels.add(IGNORED_LABEL)
-    return (e.get("entity_id"),
-            e.get("name") or e.get("original_name") or "",
-            sorted(labels))
+    return (
+        e.get("entity_id"),
+        e.get("name") or e.get("original_name") or "",
+        sorted(labels),
+    )
 
 
 def clean(name):
@@ -106,18 +109,28 @@ import jwt, requests
 
 def ha_token():
     auth = json.load(open(CFG + "/.storage/auth"))["data"]
-    admins = {u["id"] for u in auth["users"]
-              if u.get("is_active") and "system-admin" in u.get("group_ids", [])}
+    admins = {
+        u["id"]
+        for u in auth["users"]
+        if u.get("is_active") and "system-admin" in u.get("group_ids", [])
+    }
     rt = next(t for t in auth["refresh_tokens"] if t["user_id"] in admins)
     now = int(time.time())
-    return jwt.encode({"iss": rt["id"], "iat": now, "exp": now + 300},
-                      rt["jwt_key"], algorithm="HS256")
+    return jwt.encode(
+        {"iss": rt["id"], "iat": now, "exp": now + 300},
+        rt["jwt_key"],
+        algorithm="HS256",
+    )
 
 
 def ha_request(method, url, payload=None):
-    return requests.request(method, "http://127.0.0.1:8123" + url,
-                            headers={"Authorization": "Bearer " + ha_token()},
-                            json=payload, timeout=10)
+    return requests.request(
+        method,
+        "http://127.0.0.1:8123" + url,
+        headers={"Authorization": "Bearer " + ha_token()},
+        json=payload,
+        timeout=10,
+    )
 
 
 def ha_call(method, url, payload=None):
@@ -142,7 +155,9 @@ def ha_ws(payload):
                     msg = await ws.receive_json()
                     if msg.get("id") == 1:
                         if not msg.get("success"):
-                            raise RuntimeError(f"Home Assistant websocket command failed: {msg['error']['code']}")
+                            raise RuntimeError(
+                                f"Home Assistant websocket command failed: {msg['error']['code']}"
+                            )
                         return msg.get("result")
 
     async def timed_run():
@@ -174,8 +189,10 @@ def person_map():
             entity_id = state.get("entity_id", "")
             if not entity_id.startswith("person."):
                 continue
-            name = clean(state.get("attributes", {}).get("friendly_name")
-                         or entity_id.split(".", 1)[1])
+            name = clean(
+                state.get("attributes", {}).get("friendly_name")
+                or entity_id.split(".", 1)[1]
+            )
             for tracker in state.get("attributes", {}).get("device_trackers", []):
                 people[tracker] = name
     except Exception as e:
@@ -231,10 +248,13 @@ def clear_prompt(target):
 
 
 def set_state(entity, value):
-    code = ha_call("POST", "/api/services/input_text/set_value", {"entity_id": entity, "value": value})
+    code = ha_call(
+        "POST",
+        "/api/services/input_text/set_value",
+        {"entity_id": entity, "value": value},
+    )
     if code != 200:
         raise RuntimeError(f"Helper update failed: HTTP {code}")
-
 
 
 def refresh_review(st):
@@ -247,8 +267,11 @@ def refresh_review(st):
         if d["last_classified"] != "none":
             d.pop("pending_since", None)
     save(STATE_F, st)
-    pending = [f"{d['name']} (visit {d['visits']})" for d in st["devices"].values()
-               if d.get("last_classified") == "none" and d.get("visits", 0) >= 2]
+    pending = [
+        f"{d['name']} (visit {d['visits']})"
+        for d in st["devices"].values()
+        if d.get("last_classified") == "none" and d.get("visits", 0) >= 2
+    ]
     set_state("input_text.tptk_review", "; ".join(pending)[:250] or "clear")
 
 
@@ -263,8 +286,15 @@ def arrival(mac, name, first=False):
     d = st["devices"].setdefault(mac, {"visits": 0, "first_seen": now})
     classified = classify_device(d, labels, entity, people)
     display = d.get("assigned_name") or person_name or reg_name or name
-    d.update({"name": display, "entity": entity or "", "labels": labels,
-              "last_seen": now, "last_classified": classified})
+    d.update(
+        {
+            "name": display,
+            "entity": entity or "",
+            "labels": labels,
+            "last_seen": now,
+            "last_classified": classified,
+        }
+    )
     dep = d.get("last_departure", 0)
     if d["visits"] == 0 or (dep and now - dep >= NEW_VISIT_GAP):
         d["visits"] += 1
@@ -275,7 +305,9 @@ def arrival(mac, name, first=False):
     n = d["visits"]
     title = message = None
     if visit:
-        log(f"visit#{n} entity={entity} mac={mask(mac)} class={classified} name={display[:20]}")
+        log(
+            f"visit#{n} entity={entity} mac={mask(mac)} class={classified} name={display[:20]}"
+        )
         if classified == "ignored":
             pass
         elif classified == "family":
@@ -283,21 +315,34 @@ def arrival(mac, name, first=False):
         elif classified == "visitor":
             title, message = "Guest arrived", f"👋 {display} arrived"
         elif n == 1:
-            title, message = ("New Wi-Fi device",
-                              f"📶 A device joined the Wi-Fi for the first time: {display}. "
-                              "Tap the reply field to name it.")
+            title, message = (
+                "New Wi-Fi device",
+                f"📶 A device joined the Wi-Fi for the first time: {display}. "
+                "Tap the reply field to name it.",
+            )
         elif n == 2 or (n > 2 and now - d.get("pending_since", 0) >= PENDING_REPROMPT):
             d["pending_since"] = now
-            title, message = ("Unidentified Wi-Fi device",
-                              f"❓ {display} joined the Wi-Fi again (visit #{n}). "
-                              "Tap the reply field and type the name.")
+            title, message = (
+                "Unidentified Wi-Fi device",
+                f"❓ {display} joined the Wi-Fi again (visit #{n}). "
+                "Tap the reply field and type the name.",
+            )
         d["last_visit_notified"] = now if title else d.get("last_visit_notified", 0)
     save(STATE_F, st)
     if title:
         macid = norm_mac(mac)
-        acts = ([{"action": "tptk_name_" + macid, "title": "Name it", "behavior": "textInput"},
-                 {"action": "tptk_ignore_" + macid, "title": "Ignore it"}]
-                if classified == "none" else None)
+        acts = (
+            [
+                {
+                    "action": "tptk_name_" + macid,
+                    "title": "Name it",
+                    "behavior": "textInput",
+                },
+                {"action": "tptk_ignore_" + macid, "title": "Ignore it"},
+            ]
+            if classified == "none"
+            else None
+        )
         notify(title, message, acts, "tptk_" + macid if acts else None)
     refresh_review(st)
     print(json.dumps({"visit": visit, "visits": n, "classified": classified}))
@@ -317,42 +362,66 @@ def test():
     if notify("Wi-Fi arrival test", "✅ Visitor notifications are working."):
         print("NOTIFY OK")
     else:
-        print("NOTIFY FAILED"); sys.exit(1)
+        print("NOTIFY FAILED")
+        sys.exit(1)
 
 
 def snapshot():
     st = load(STATE_F, {"devices": {}, "outbox_seq": 0})
     now = int(time.time())
     pending, others = [], []
-    for mac, d in sorted(st["devices"].items(), key=lambda kv: -kv[1].get("last_seen", 0)):
-        item = {"name": d.get("name", "unknown"), "entity": d.get("entity", ""),
-                "visits": d.get("visits", 0), "classified": d.get("last_classified", "none"),
-                "first_seen": d.get("first_seen", 0), "last_seen": d.get("last_seen", 0)}
-        (pending if d.get("pending_since") and d.get("last_classified") == "none"
-         and item["classified"] == "none" else others).append(item)
+    for mac, d in sorted(
+        st["devices"].items(), key=lambda kv: -kv[1].get("last_seen", 0)
+    ):
+        item = {
+            "name": d.get("name", "unknown"),
+            "entity": d.get("entity", ""),
+            "visits": d.get("visits", 0),
+            "classified": d.get("last_classified", "none"),
+            "first_seen": d.get("first_seen", 0),
+            "last_seen": d.get("last_seen", 0),
+        }
+        (
+            pending
+            if d.get("pending_since")
+            and d.get("last_classified") == "none"
+            and item["classified"] == "none"
+            else others
+        ).append(item)
     fmt = lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "-"
-    lines = [f"• {p['name']} — visit #{p['visits']}, last seen {fmt(p['last_seen'])}" for p in pending]
-    print(json.dumps({
-        "pending_count": len(pending),
-        "digest": "\n".join(lines) or "none",
-        "pending": pending,
-        "devices": others,
-        "tracked_total": len(st["devices"]),
-    }))
+    lines = [
+        f"• {p['name']} — visit #{p['visits']}, last seen {fmt(p['last_seen'])}"
+        for p in pending
+    ]
+    print(
+        json.dumps(
+            {
+                "pending_count": len(pending),
+                "digest": "\n".join(lines) or "none",
+                "pending": pending,
+                "devices": others,
+                "tracked_total": len(st["devices"]),
+            }
+        )
+    )
 
 
 def review():
     st = load(STATE_F, {"devices": {}})
     refresh_review(st)
-    pend = [(d.get("name", "?"), d.get("visits", 0)) for d in st["devices"].values()
-            if d.get("last_classified") == "none" and d.get("visits", 0) >= 2]
+    pend = [
+        (d.get("name", "?"), d.get("visits", 0))
+        for d in st["devices"].values()
+        if d.get("last_classified") == "none" and d.get("visits", 0) >= 2
+    ]
     if pend:
-        notify("Wi-Fi devices needing review",
-               "\n".join(f"• {n} (visit #{v})" for n, v in pend))
+        notify(
+            "Wi-Fi devices needing review",
+            "\n".join(f"• {n} (visit #{v})" for n, v in pend),
+        )
         log(f"digest sent: {len(pend)} pending")
     else:
         log("digest: nothing pending")
-
 
 
 def find_device(st, target):
@@ -408,7 +477,9 @@ def classify(action, target, name=""):
         # so later visits are announced as guest arrivals and never queued
         # for review.
         if entity:
-            keep = sorted((set(labels) - {IGNORED_LABEL, FAMILY_LABEL}) | {VISITOR_LABEL})
+            keep = sorted(
+                (set(labels) - {IGNORED_LABEL, FAMILY_LABEL}) | {VISITOR_LABEL}
+            )
             if apply_labels(entity, keep, name=d["assigned_name"]) is not None:
                 d["entity"] = entity
                 d["labels"] = keep
@@ -440,14 +511,17 @@ def mark_visitor(target):
     refresh_review(st)
     print("Device marked as guest")
 
+
 if __name__ == "__main__":
     lock = open(CFG + "/.tplink-visitors.lock", "a")
     fcntl.flock(lock, fcntl.LOCK_EX)
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "arrival":
-        arrival(sys.argv[sys.argv.index("--mac") + 1],
-                sys.argv[sys.argv.index("--name") + 1] if "--name" in sys.argv else "",
-                first="--first" in sys.argv)
+        arrival(
+            sys.argv[sys.argv.index("--mac") + 1],
+            sys.argv[sys.argv.index("--name") + 1] if "--name" in sys.argv else "",
+            first="--first" in sys.argv,
+        )
     elif cmd == "departure":
         departure(sys.argv[sys.argv.index("--mac") + 1], "")
     elif cmd in ("ignore", "name"):
@@ -464,6 +538,8 @@ if __name__ == "__main__":
     elif cmd == "review":
         review()
     else:
-        print("usage: arrival|departure|name|ignore|visitor|test|snapshot|review",
-              file=sys.stderr)
+        print(
+            "usage: arrival|departure|name|ignore|visitor|test|snapshot|review",
+            file=sys.stderr,
+        )
         sys.exit(2)
