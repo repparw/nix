@@ -496,8 +496,10 @@ let
 
       postBuild = ''
         wrapProgram "$out/bin/t3" ${lib.escapeShellArgs wrapperArgs}
-        wrapProgram "$out/bin/t3code-desktop" ${lib.escapeShellArgs wrapperArgs} \
-          --set-default T3CODE_DESKTOP_LAUNCHER_PATH "$out/bin/t3code-desktop"
+        if [[ -x "$out/bin/t3code-desktop" ]]; then
+          wrapProgram "$out/bin/t3code-desktop" ${lib.escapeShellArgs wrapperArgs} \
+            --set-default T3CODE_DESKTOP_LAUNCHER_PATH "$out/bin/t3code-desktop"
+        fi
       '';
 
       passthru = {
