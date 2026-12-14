@@ -70,6 +70,32 @@ def validate(name, architecture):
             require(tuple(map(int, version.split("."))) >= (0, 1, 16),
                     f"{host} T3 Code is older than 0.1.16")
         build("alpha.pkgs.t3code-desktop" if split else "alpha.pkgs.t3code")
+    elif name == "t3code-mcp-integration":
+        for host in ("alpha", "epsilon", "pi"):
+            require(evaluate(f"{host}.config.home-manager.users.repparw.programs.t3code.enableMcpIntegration") is True,
+                    f"{host} T3 Code MCP integration is not enabled")
+            servers = evaluate(f"{host}.config.home-manager.users.repparw.programs.mcp.servers")
+            instabox = servers.get("instabox", {})
+            require(instabox.get("url") == "https://api.instabox.sh/mcp",
+                    f"{host} InstaBox MCP URL mismatch")
+            require(instabox.get("headers", {}).get("X-API-Key") == "${INSTABOX_API_KEY}",
+                    f"{host} InstaBox MCP header mismatch")
+        activation = evaluate("alpha.config.home-manager.users.repparw.home.activation.t3codeSettingsActivation.data")
+        match = re.search(r"/nix/store/[^\s\"']+-t3code-user-settings", activation)
+        require(match is not None, "generated T3 Code settings not found in activation")
+        # Building the activation package realises the generated settings
+        # file it references; the store path alone cannot be built directly.
+        build("alpha.config.home-manager.users.repparw.home.activationPackage")
+        settings_path = Path(match.group(0))
+        require(settings_path.exists(), "generated T3 Code settings were not realised")
+        settings = json.loads(settings_path.read_text())
+        transport = settings.get("mcpServers", {}).get("instabox", {}).get("transport", {})
+        require(transport.get("type") == "http" and transport.get("url") == "https://api.instabox.sh/mcp",
+                "generated T3 Code settings missing the InstaBox HTTP transport")
+        headers = {(h.get("name"), h.get("value")) for h in transport.get("headers", [])}
+        require(("X-API-Key", "${INSTABOX_API_KEY}") in headers,
+                "generated T3 Code settings missing the InstaBox X-API-Key header")
+        build("alpha.config.home-manager.users.repparw.programs.t3code.package")
     elif name == "opencode-browse":
         command("nix", "build", "--no-link", "--no-update-lock-file",
                 ".#checks.x86_64-linux.browse-mcp")

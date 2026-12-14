@@ -20,6 +20,7 @@
     homeManager =
       {
         lib,
+        osConfig,
         pkgs,
         config,
         ...
@@ -129,17 +130,25 @@
 
         programs.t3code = {
           enable = true;
+          # Temporary option from upstream/t3code-mcp-integration.nix until
+          # nix-community/home-manager#10312 reaches the pinned input.
+          enableMcpIntegration = true;
           package = lib.mkDefault (if pkgs ? t3code-desktop then pkgs.t3code-desktop else pkgs.t3code);
 
           userSettings.providerInstances = providerInstances;
 
-          server = {
-            enable = true;
-            environmentFile = pkgs.writeText "t3code-environment" ''
-              CODEX_HOME=${config.xdg.configHome}/codex
-            '';
-          };
+          server.enable = true;
         };
+
+        # The server process environment T3 Code expands `${VAR}` MCP
+        # references from (see mcp.nix). The InstaBox key arrives through
+        # the sops env file, alongside the generated CODEX_HOME entry.
+        systemd.user.services.t3code.Service.EnvironmentFile = [
+          (pkgs.writeText "t3code-environment" ''
+            CODEX_HOME=${config.xdg.configHome}/codex
+          '')
+          osConfig.sops.secrets.instaboxEnv.path
+        ];
       };
   };
 
