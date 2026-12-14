@@ -20,12 +20,15 @@
   libXfixes,
   libXrandr,
   libgbm,
+  libglvnd,
   libxcb,
   libxkbcommon,
+  mesa,
   nspr,
   nss,
   pango,
   systemdLibs,
+  wayland,
 }:
 
 stdenv.mkDerivation (finalAttrs: {
@@ -120,8 +123,13 @@ stdenv.mkDerivation (finalAttrs: {
     tar -xzf ${finalAttrs.cliSrc} -C "$cliHome/${finalAttrs.version}" --strip-components=1
     ln -s ${finalAttrs.version} "$cliHome/current"
 
+    # The GPUI host dlopens libwayland-egl.so and ANGLE dlopens
+    # libEGL.so.1; without these on the loader path no window ever maps
+    # (verified live: process runs, niri shows no Ardia surface).
     makeWrapper "$out/lib/ardia/ardia-launch" "$out/bin/ardia" \
-      --set-default ARDIA_CLI_HOME "$cliHome"
+      --set-default ARDIA_CLI_HOME "$cliHome" \
+      --prefix LD_LIBRARY_PATH : ${libglvnd}/lib:${mesa}/lib:${wayland}/lib \
+      --set-default __EGL_VENDOR_LIBRARY_DIRS ${mesa}/share/glvnd/egl_vendor.d
     ln -s ../lib/ardia-cli-home/current/bin/ardia "$out/bin/ardia-cli"
 
     runHook postInstall
