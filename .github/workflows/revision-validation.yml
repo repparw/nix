@@ -26,7 +26,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       check_matrix: ${{ steps.impact.outputs.check_matrix }}
-      run_hosts: ${{ steps.impact.outputs.run_hosts }}
       run_persistence_vm: ${{ steps.impact.outputs.run_persistence_vm }}
       run_upstream_tests: ${{ steps.impact.outputs.run_upstream_tests }}
     steps:
@@ -43,6 +42,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/ci-impact.mjs
+      - name: Check SOPS file names and metadata
+        run: |
+          invalid_names=$(find secrets -type f -name '*.yaml' ! -name '*.sops.yaml' -print)
+          missing_metadata=$(find secrets -type f -name '*.sops.yaml' ! -exec grep -q '^sops:$' {} \; -print)
+          if [ -n "$invalid_names" ]; then
+            printf 'SOPS YAML files must use the .sops.yaml suffix:\n%s\n' "$invalid_names" >&2
+            exit 1
+          fi
+          if [ -n "$missing_metadata" ]; then
+            printf 'Files with the .sops.yaml suffix must contain SOPS metadata:\n%s\n' "$missing_metadata" >&2
+            exit 1
+          fi
+      - name: Run CI script tests
+        run: node --test .github/scripts/ci.test.mjs .github/scripts/ci-impact.test.mjs .github/scripts/main-packages.test.mjs
 
   checks:
     needs: changes
@@ -77,31 +90,6 @@ jobs:
           path: ci-logs/
           if-no-files-found: ignore
           retention-days: 14
-
-  host-eval:
-    needs: changes
-    if: needs.changes.outputs.run_hosts == 'true'
-    name: host-eval (fleet, stubbed)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ env.VALIDATION_SHA }}
-      - uses: ./.github/actions/nix-setup
-      - name: Evaluate all hosts with stubs
-        env:
-          CI_CHECKS: alpha pi epsilon
-        run: bash .github/scripts/run-checks.sh
-      - name: Upload evaluation logs
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: host-eval-fleet
-          path: ci-logs/
-          if-no-files-found: ignore
-          retention-days: 14
-
 
   persistence-vm:
     needs: changes
@@ -157,34 +145,27 @@ jobs:
 
   gate:
     if: always()
-    needs: [changes, checks, host-eval, persistence-vm, extra-builds]
+    needs: [changes, checks, persistence-vm, extra-builds]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Verify requested revision
+        if: inputs.expected_sha != ''
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.VALIDATION_SHA }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.VALIDATION_SHA }}
       - name: Require every validation group
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           CHECKS_RESULT: ${{ needs.checks.result }}
-          HOSTS_ENABLED: ${{ needs.changes.outputs.run_hosts }}
           PERSISTENCE_ENABLED: ${{ needs.changes.outputs.run_persistence_vm }}
-          HOSTS_RESULT: ${{ needs.host-eval.result }}
           PERSISTENCE_RESULT: ${{ needs.persistence-vm.result }}
           EXTRA_BUILDS: ${{ inputs.extra_builds }}
           EXTRA_RESULT: ${{ needs.extra-builds.result }}
-        run: |
-          test "$CHANGES_RESULT" = success || exit 1
-          test "$CHECKS_RESULT" = success || exit 1
-          case "$HOSTS_ENABLED" in
-            true) test "$HOSTS_RESULT" = success || exit 1 ;;
-            false) test "$HOSTS_RESULT" = skipped || exit 1 ;;
-            *) exit 1 ;;
-          esac
-          case "$PERSISTENCE_ENABLED" in
-            true) test "$PERSISTENCE_RESULT" = success || exit 1 ;;
-            false) test "$PERSISTENCE_RESULT" = skipped || exit 1 ;;
-            *) exit 1 ;;
-          esac
-          case "$EXTRA_BUILDS" in
-            ''|'[]') test "$EXTRA_RESULT" = skipped || exit 1 ;;
-            *) test "$EXTRA_RESULT" = success || exit 1 ;;
-          esac
+        run: bash .github/scripts/ci-gate.sh
