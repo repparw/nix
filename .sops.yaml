@@ -1,6 +1,4 @@
 creation_rules:
-  # Host-only secrets live in secrets/<host>/ and decrypt only on that
-  # host (plus the user key). Shared secrets stay in secrets/ root.
   - path_regex: secrets/pi/.*\.sops\.yaml
     age: >-
       age1jsdf5x72y30aq0ghpuwyn9nv6w7m2jgh3f309kpqaf0jw0d4mgrscefqfp,

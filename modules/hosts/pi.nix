@@ -31,7 +31,7 @@
       }:
       {
         sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets/pi/users.sops.yaml;
+          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
           key = "repparwPasswordHash";
           neededForUsers = true;
         };
