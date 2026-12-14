@@ -9,8 +9,6 @@
     provides.to-hosts.nixos =
       { config, ... }:
       {
-        # Env-format secret (`INSTABOX_API_KEY=...`) read by the T3 Code
-        # server service (see t3code.nix), never placed in the Nix store.
         sops.secrets.instaboxEnv = {
           sopsFile = ../../../secrets/instabox.sops.yaml;
           owner = config.users.users.repparw.name;
@@ -34,10 +32,6 @@
               args = [ ];
             };
 
-            # T3 Code expands `${VAR}` references in MCP url/headers/env
-            # from its server process environment and leaves a server out
-            # when the variable is unset. The key itself stays in the
-            # sops env file wired into that service in t3code.nix.
             instabox = {
               url = "https://api.instabox.sh/mcp";
               headers = {

@@ -83,8 +83,6 @@ def validate(name, architecture):
         activation = evaluate("alpha.config.home-manager.users.repparw.home.activation.t3codeSettingsActivation.data")
         match = re.search(r"/nix/store/[^\s\"']+-t3code-user-settings", activation)
         require(match is not None, "generated T3 Code settings not found in activation")
-        # Building the activation package realises the generated settings
-        # file it references; the store path alone cannot be built directly.
         build("alpha.config.home-manager.users.repparw.home.activationPackage")
         settings_path = Path(match.group(0))
         require(settings_path.exists(), "generated T3 Code settings were not realised")

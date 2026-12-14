@@ -1,9 +1,5 @@
 { den, ... }:
 {
-  # Temporary Home Manager module for `programs.t3code.enableMcpIntegration`
-  # from nix-community/home-manager#10312. Delete this file when that PR
-  # reaches the pinned home-manager input; the permanent setting in
-  # modules/aspects/ai/t3code.nix then uses the upstream option directly.
   den.aspects.ai.provides.t3code.provides.to-users.homeManager =
     {
       config,
