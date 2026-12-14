@@ -64,68 +64,10 @@
             };
             format = {
               enable = true;
-              entry = pkgs.lib.getExe (
-                pkgs.writeShellApplication {
-                  name = "format-hook";
-                  runtimeInputs = [ pkgs.git ];
-                  text = ''
-                    cd "$(git rev-parse --show-toplevel)"
-
-                    staged=()
-                    while IFS= read -r -d "" file; do
-                      [ -n "$file" ] || continue
-                      if [ -f "$file" ] && [ ! -L "$file" ]; then
-                        staged+=("$file")
-                      fi
-                    done < <(git diff --cached --name-only -z --diff-filter=ACMR)
-                    wait "$!"
-
-                    if [ "''${#staged[@]}" -eq 0 ]; then
-                      exit 0
-                    fi
-
-                    declare -A unstaged_before=()
-                    while IFS= read -r -d "" file; do
-                      [ -n "$file" ] || continue
-                      unstaged_before["$file"]=1
-                    done < <(git diff --name-only -z)
-                    wait "$!"
-
-                    declare -A hash_before=()
-                    for file in "''${staged[@]}"; do
-                      hash_before["$file"]="$(git hash-object -- "$file")"
-                    done
-
-                    ${pkgs.lib.getExe config.formatter} --tree-root . --walk filesystem --no-cache -- "''${staged[@]}"
-
-                    partially_staged=()
-                    for file in "''${staged[@]}"; do
-                      hash_after="$(git hash-object -- "$file")"
-                      if [ "$hash_after" = "''${hash_before[$file]}" ]; then
-                        continue
-                      fi
-                      if [ -n "''${unstaged_before[$file]+x}" ]; then
-                        partially_staged+=("$file")
-                      else
-                        git add -- "$file"
-                      fi
-                    done
-
-                    if [ "''${#partially_staged[@]}" -ne 0 ]; then
-                      {
-                        echo "format: partially staged files were formatted on disk but not re-staged:"
-                        printf "  %s\n" "''${partially_staged[@]}"
-                        echo "Review the working-tree changes and re-stage them manually with git add before committing."
-                      } >&2
-                      exit 1
-                    fi
-                  '';
-                }
-              );
-              language = "system";
-              pass_filenames = false;
+              entry = "${pkgs.lib.getExe config.formatter} --tree-root . --walk filesystem --no-cache";
               require_serial = true;
               before = [ "write-flake" ];
+              raw.stage_fixed = true;
             };
             agent-docs = {
               enable = true;
