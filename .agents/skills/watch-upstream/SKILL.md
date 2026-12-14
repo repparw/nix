@@ -1,6 +1,6 @@
 ---
 name: watch-upstream
-description: Track an upstream fix in this flake's inputs, prepare validated cleanup, and retire the workaround after its completion gates pass.
+description: Use whenever adding, tracking, or retiring a temporary workaround, override, patch, or helper plugin for a bug or missing feature in this flake's inputs. Places self-contained workarounds under modules/aspects/upstream/ and wires automated upstream-fix detection and cleanup.
 ---
 
 # Watch upstream

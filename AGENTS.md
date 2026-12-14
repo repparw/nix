@@ -8,7 +8,9 @@ host-specific behavior in host modules.
 
 - Never commit plaintext secrets. Use `sops-nix`.
 - Use `nh search` for nixpkgs and Home Assistant packages, options, issues, and PRs.
-- Check upstream issues before adding a local workaround. For merged fixes,
+- Check upstream issues before adding a local workaround, and place temporary
+  workarounds under `modules/aspects/upstream/` using
+  [watch-upstream](.agents/skills/watch-upstream/SKILL.md). For merged fixes,
   verify the exact pinned `flake.lock` revision.
 
 ## Documentation policy
