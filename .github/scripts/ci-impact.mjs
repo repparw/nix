@@ -41,6 +41,7 @@ const affectsUpstream = path =>
     '.github/workflows/ci.yml', '.github/workflows/revision-validation.yml',
     '.github/workflows/lock-update.yml', '.github/workflows/upstream-watch.yml',
     '.github/scripts/ci-impact.mjs', '.github/scripts/ci-impact.test.mjs',
+    '.github/scripts/extra-builds.mjs',
     'modules/scripts/lock-update.test.py'].includes(path) ||
   path.startsWith('.github/upstream/') ||
   path.startsWith('.github/scripts/upstream-') ||
