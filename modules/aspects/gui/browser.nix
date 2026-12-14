@@ -568,6 +568,13 @@ in
                       bitwarden-password-manager
                       refined-github-
                       raindropio
+                      # ActivityWatch web extension: enrolled only in this
+                      # personal Firefox profile, never by global policy
+                      # (Helium gets no enrollment). Its bucket id is the
+                      # same for every Firefox profile on this host, so
+                      # never enable it in a work profile: bucket filtering
+                      # cannot separate mixed profiles after the fact.
+                      aw-watcher-web
                     ];
                   };
                   search = {
