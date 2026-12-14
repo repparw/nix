@@ -99,6 +99,8 @@ def validate(name, architecture):
                 ".#checks.x86_64-linux.browse-mcp")
     elif name in ("tasks-org", "wpaperd-fix"):
         build({"tasks-org": "alpha.pkgs.tasks-org", "wpaperd-fix": "alpha.pkgs.wpaperd"}[name])
+    elif name == "ardia-bin":
+        build("alpha.pkgs.ardia-bin")
     else:
         raise ValueError(f"no package validation for {name}")
 
