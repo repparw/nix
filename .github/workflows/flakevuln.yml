@@ -28,14 +28,10 @@ jobs:
             targets: |
               nixosConfigurations.alpha.config.system.build.toplevel
           - system: aarch64-linux
-            host: pi
+            host: arm-fleet
             runner: ubuntu-24.04-arm
             targets: |
               nixosConfigurations.pi.config.system.build.toplevel
-          - system: aarch64-linux
-            host: epsilon
-            runner: ubuntu-24.04-arm
-            targets: |
               nixosConfigurations.epsilon.config.system.build.toplevel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
