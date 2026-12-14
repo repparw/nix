@@ -16,6 +16,7 @@
       den.aspects.pi-services-backup
       den.aspects.nixos-services._.free-games-claimer
       den.aspects.nixos-services._.homeassistant
+      den.aspects.nixos-services._.music-assistant
       den.aspects.nixos-services._.fleet-health
       den.aspects.nixos-services._.fleet-readiness
       den.aspects.pi-generation-retention
@@ -138,11 +139,13 @@
           "/var/lib/fleet-health"
           "/var/lib/bluetooth"
           "/var/lib/systemd/rfkill"
+          "/var/lib/music-assistant"
         ];
 
         environment.persistence."/persist".directories = [
           "/home/containers/config"
           "/var/lib/fleet-health"
+          "/var/lib/music-assistant"
           "/var/lib/systemd/rfkill"
           {
             directory = "/var/lib/auto-update";
