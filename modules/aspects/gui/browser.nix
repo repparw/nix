@@ -26,6 +26,12 @@ in
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
+  perSystem =
+    { pkgs, ... }:
+    {
+      packages.ardia = pkgs.callPackage ../../_packages/ardia.nix { };
+    };
+
   den.aspects.gui.provides.browser = {
     nixos = { config, ... }: {
       nixpkgs.overlays = [
@@ -72,6 +78,9 @@ in
       }:
       let
         ndrop = pkgs.callPackage ../../_packages/ndrop.nix { };
+        # Additive side-by-side trial. Helium below remains the default
+        # browser and browse-mcp stays wired to it in aspects/ai/mcp.nix.
+        ardiaPackage = pkgs.callPackage ../../_packages/ardia.nix { };
         heliumPackage =
           (inputs.helium-nix.packages.${pkgs.stdenv.hostPlatform.system}.helium.override {
             flags = config.programs.helium.flags;
@@ -377,7 +386,8 @@ in
                 "${heliumPackage}/bin/helium", f"--app={url}", *flags,
             ])
           '')
-        ];
+        ]
+        ++ lib.optional pkgs.stdenv.hostPlatform.isx86_64 ardiaPackage;
 
         xdg.desktopEntries.helium-ecoportal = {
           name = "Helium (ecoPortal)";
