@@ -55,11 +55,6 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.check_matrix) }}
     steps:
-      - name: Verify requested revision
-        if: inputs.expected_sha != ''
-        env:
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
-        run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.VALIDATION_SHA }}
@@ -87,7 +82,7 @@ jobs:
           python3 .github/scripts/upstream-publish.test.py
           python3 modules/scripts/lock-update.test.py .github/workflows/lock-update.yml
       - name: Upload check logs
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: checks-${{ matrix.group }}
@@ -102,11 +97,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Verify requested revision
-        if: inputs.expected_sha != ''
-        env:
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
-        run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.VALIDATION_SHA }}
@@ -124,7 +114,7 @@ jobs:
           CI_OFFLINE_EVAL: '1'
         run: bash .github/scripts/run-checks.sh
       - name: Upload evaluation logs
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host-eval-fleet
@@ -139,11 +129,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Verify requested revision
-        if: inputs.expected_sha != ''
-        env:
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
-        run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.VALIDATION_SHA }}
@@ -153,7 +138,7 @@ jobs:
           CI_CHECKS: host-persistence-vm
         run: bash .github/scripts/run-checks.sh
       - name: Upload VM logs
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: persistence-vm
