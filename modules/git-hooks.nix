@@ -64,7 +64,53 @@
             };
             format = {
               enable = true;
-              entry = "${pkgs.lib.getExe config.formatter} --tree-root . --walk filesystem --no-cache --fail-on-change";
+              entry = pkgs.lib.getExe (
+                pkgs.writeShellApplication {
+                  name = "format-hook";
+                  runtimeInputs = [ pkgs.git ];
+                  text = ''
+                    cd "$(git rev-parse --show-toplevel)"
+
+                    declare -A unstaged_before=()
+                    while IFS= read -r -d "" file; do
+                      [ -n "$file" ] || continue
+                      unstaged_before["$file"]=1
+                    done < <(git diff --name-only -z)
+
+                    ${pkgs.lib.getExe config.formatter} --tree-root . --walk filesystem --no-cache
+
+                    declare -A modified_after=()
+                    while IFS= read -r -d "" file; do
+                      [ -n "$file" ] || continue
+                      modified_after["$file"]=1
+                    done < <(git diff --name-only -z)
+
+                    partially_staged=()
+                    while IFS= read -r -d "" file; do
+                      [ -n "$file" ] || continue
+                      if [ -z "''${modified_after[$file]+x}" ]; then
+                        continue
+                      fi
+                      if [ -n "''${unstaged_before[$file]+x}" ]; then
+                        partially_staged+=("$file")
+                      else
+                        git add -- "$file"
+                      fi
+                    done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+
+                    if [ "''${#partially_staged[@]}" -ne 0 ]; then
+                      {
+                        echo "format: partially staged files were formatted on disk but not re-staged:"
+                        printf "  %s\n" "''${partially_staged[@]}"
+                        echo "Review the working-tree changes and re-stage them manually with git add before committing."
+                      } >&2
+                      exit 1
+                    fi
+                  '';
+                }
+              );
+              language = "system";
+              pass_filenames = false;
               require_serial = true;
               before = [ "write-flake" ];
             };
