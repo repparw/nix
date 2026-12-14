@@ -8,17 +8,15 @@ import { extraBuildsForEvent, hermesBuilds, parseExtraBuilds, upstreamBuilds } f
 
 const root = resolve(import.meta.dirname, '../..');
 const validation = readFileSync(join(root, '.github/workflows/revision-validation.yml'), 'utf8');
-const gate = validation.match(/      - name: Require every validation group[\s\S]*?        run: \|\n([\s\S]*)$/)[1].replace(/^          /gm, '');
+const gateScript = join(root, '.github/scripts/ci-gate.sh');
 
 test('the aggregate respects only classifier-authorized skips', () => {
-  const runGate = (overrides = {}) => spawnSync('bash', ['-e', '-c', gate], {
+  const runGate = (overrides = {}) => spawnSync('bash', [gateScript], {
     env: {
       ...process.env,
       CHANGES_RESULT: 'success',
       CHECKS_RESULT: 'success',
-      HOSTS_RESULT: 'success',
       PERSISTENCE_RESULT: 'success',
-      HOSTS_ENABLED: 'true',
       PERSISTENCE_ENABLED: 'true',
       EXTRA_BUILDS: '[]',
       EXTRA_RESULT: 'skipped',
@@ -26,15 +24,11 @@ test('the aggregate respects only classifier-authorized skips', () => {
     },
   }).status === 0;
   assert.equal(runGate(), true);
-  assert.equal(runGate({ HOSTS_ENABLED: 'false', HOSTS_RESULT: 'skipped', PERSISTENCE_ENABLED: 'false', PERSISTENCE_RESULT: 'skipped' }), true);
   assert.equal(runGate({ PERSISTENCE_ENABLED: 'false', PERSISTENCE_RESULT: 'skipped' }), true);
   assert.equal(runGate({ EXTRA_BUILDS: '[{"name":"x","runner":"ubuntu-24.04","command":"true"}]', EXTRA_RESULT: 'success' }), true);
   assert.equal(runGate({ EXTRA_BUILDS: '', EXTRA_RESULT: 'skipped' }), true);
   for (const env of [
     { CHANGES_RESULT: 'failure' }, { CHECKS_RESULT: 'failure' },
-    { HOSTS_ENABLED: 'true', HOSTS_RESULT: 'skipped' },
-    { HOSTS_ENABLED: 'false', HOSTS_RESULT: 'success' },
-    { HOSTS_ENABLED: 'unknown' },
     { PERSISTENCE_ENABLED: 'true', PERSISTENCE_RESULT: 'skipped' },
     { PERSISTENCE_ENABLED: 'false', PERSISTENCE_RESULT: 'success' },
     { PERSISTENCE_ENABLED: 'unknown' },

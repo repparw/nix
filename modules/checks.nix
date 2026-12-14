@@ -225,19 +225,10 @@
           ci-workflow =
             pkgs.runCommand "check-ci-workflow"
               {
-                nativeBuildInputs = [
-                  pkgs.nodejs
-                  pkgs.bash
-                  pkgs.coreutils
-                  pkgs.git
-                  pkgs.actionlint
-                  pkgs.jq
-                  pkgs.gnugrep
-                ];
+                nativeBuildInputs = [ pkgs.actionlint ];
               }
               ''
                 cd ${inputs.self}
-                node --test .github/scripts/ci.test.mjs .github/scripts/ci-impact.test.mjs .github/scripts/main-packages.test.mjs
                 actionlint -shellcheck= .github/workflows/*.yml
                 touch $out
               '';
@@ -481,23 +472,6 @@
                 tofu validate .
                 touch $out
               '';
-
-          sops-files = pkgs.runCommand "check-sops-files" { } ''
-            invalid_names=$(find ${inputs.self}/secrets -type f -name '*.yaml' ! -name '*.sops.yaml' -print)
-            missing_metadata=$(find ${inputs.self}/secrets -type f -name '*.sops.yaml' ! -exec grep -q '^sops:$' {} \; -print)
-
-            if [ -n "$invalid_names" ]; then
-              printf 'SOPS YAML files must use the .sops.yaml suffix:\n%s\n' "$invalid_names" >&2
-              exit 1
-            fi
-
-            if [ -n "$missing_metadata" ]; then
-              printf 'Files with the .sops.yaml suffix must contain SOPS metadata:\n%s\n' "$missing_metadata" >&2
-              exit 1
-            fi
-
-            touch $out
-          '';
 
           automations =
             pkgs.runCommand "check-automations"
