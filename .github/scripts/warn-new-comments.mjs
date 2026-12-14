@@ -31,13 +31,13 @@ export function isIgnoredFile(path) {
 
 function commentStyle(path) {
   const base = path.split('/').pop();
-  if (base === '.envrc') return { hash: true, slash: false, block: false };
+  if (base === '.envrc') return { hash: true, slash: false, block: false, singleQuote: true };
   const dot = base.lastIndexOf('.');
   const ext = dot >= 0 ? base.slice(dot) : '';
-  if (ext === '.nix') return { hash: true, slash: false, block: true };
-  if (SLASH_EXTENSIONS.has(ext)) return { hash: false, slash: true, block: true };
-  if (HASH_EXTENSIONS.has(ext) || ext === '') return { hash: true, slash: false, block: false };
-  return { hash: false, slash: false, block: false };
+  if (ext === '.nix') return { hash: true, slash: false, block: true, singleQuote: false };
+  if (SLASH_EXTENSIONS.has(ext)) return { hash: false, slash: true, block: true, singleQuote: true };
+  if (HASH_EXTENSIONS.has(ext) || ext === '') return { hash: true, slash: false, block: false, singleQuote: true };
+  return { hash: false, slash: false, block: false, singleQuote: true };
 }
 
 function isPinnedActionVersionTag(path, line) {
@@ -73,7 +73,7 @@ export function findCommentInLine(path, line) {
       continue;
     }
 
-    if (ch === '"' || ch === "'" || (style.slash && ch === '`')) {
+    if (ch === '"' || (style.singleQuote && ch === "'") || (style.slash && ch === '`')) {
       quote = ch;
       continue;
     }
@@ -88,15 +88,35 @@ export function findCommentInLine(path, line) {
 
     if (style.slash && ch === '/' && next === '/') {
       const prev = i > 0 ? line[i - 1] : '';
-      if (prev !== ':') return line.slice(i).trim();
+      if (i === 0 || /\s/.test(prev) || prev === ';' || prev === ')' || prev === ']' || prev === '}' || prev === ',') {
+        return line.slice(i).trim();
+      }
     }
 
     if (style.block && ch === '/' && next === '*') {
-      return line.slice(i).trim();
+      const prev = i > 0 ? line[i - 1] : '';
+      const after = i + 2 < line.length ? line[i + 2] : '';
+      if ((i === 0 || /\s/.test(prev)) && (after === '' || /\s/.test(after))) {
+        return line.slice(i).trim();
+      }
     }
   }
 
   return null;
+}
+
+export function collapseContiguousFindings(findings) {
+  const blocks = [];
+  for (const finding of findings) {
+    const prev = blocks[blocks.length - 1];
+    if (prev && prev.file === finding.file && finding.line === prev.endLine + 1) {
+      prev.endLine = finding.line;
+      prev.lineCount += 1;
+    } else {
+      blocks.push({ ...finding, endLine: finding.line, lineCount: 1 });
+    }
+  }
+  return blocks;
 }
 
 export function analyzeDiff(diffText) {
@@ -131,7 +151,7 @@ export function analyzeDiff(diffText) {
     }
   }
 
-  return findings;
+  return collapseContiguousFindings(findings);
 }
 
 function escapeAnnotation(value) {
@@ -141,10 +161,12 @@ function escapeAnnotation(value) {
     .replaceAll('\n', '%0A');
 }
 
-export function formatWarning({ file, line, comment }) {
+export function formatWarning({ file, line, endLine = line, lineCount = 1, comment }) {
   const snippet = comment.length > 80 ? `${comment.slice(0, 77)}...` : comment;
-  const message = `New comment added: ${snippet} (keep only if code/tests/watchers cannot express this)`;
-  return `::warning file=${escapeAnnotation(file)},line=${line},title=New comment::${escapeAnnotation(message)}`;
+  const span = lineCount > 1 ? ` (${lineCount} lines)` : '';
+  const message = `New comment added${span}: ${snippet} (keep only if code/tests/watchers cannot express this)`;
+  const endAttr = endLine > line ? `,endLine=${endLine}` : '';
+  return `::warning file=${escapeAnnotation(file)},line=${line}${endAttr},title=New comment::${escapeAnnotation(message)}`;
 }
 
 function main() {
@@ -173,7 +195,10 @@ function main() {
     const lines = [
       '### New comments detected',
       '',
-      ...findings.map(f => `- \`${f.file}:${f.line}\`: \`${f.comment.replaceAll('`', "'")}\``),
+      ...findings.map(f => {
+        const range = f.endLine > f.line ? `${f.line}-${f.endLine}` : `${f.line}`;
+        return `- \`${f.file}:${range}\`: \`${f.comment.replaceAll('`', "'")}\``;
+      }),
       '',
     ];
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n'));

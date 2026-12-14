@@ -237,7 +237,7 @@
               }
               ''
                 cd ${inputs.self}
-                node --test .github/scripts/ci.test.mjs .github/scripts/ci-impact.test.mjs .github/scripts/main-packages.test.mjs
+                node --test .github/scripts/ci.test.mjs .github/scripts/ci-impact.test.mjs .github/scripts/main-packages.test.mjs .github/scripts/warn-new-comments.test.mjs
                 actionlint -shellcheck= .github/workflows/*.yml
                 touch $out
               '';
