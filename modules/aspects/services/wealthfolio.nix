@@ -28,7 +28,7 @@
       in
       {
         sops.secrets.wealthfolioKey = {
-          sopsFile = ../../../secrets/wealthfolio.sops.yaml;
+          sopsFile = ../../../secrets/epsilon/wealthfolio.sops.yaml;
           owner = "root";
           mode = "0400";
           restartUnits = [ "wealthfolio.service" ];

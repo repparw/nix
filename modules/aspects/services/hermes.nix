@@ -44,7 +44,7 @@
         };
 
         sops.secrets."arr-api-keys" = {
-          sopsFile = ../../../secrets/hermes-arr.sops.yaml;
+          sopsFile = ../../../secrets/epsilon/hermes-arr.sops.yaml;
           uid = 327680 + 345;
         };
 

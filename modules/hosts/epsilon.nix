@@ -42,14 +42,14 @@
         imports = [ ../_services/glance.nix ];
 
         sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets/users-epsilon.sops.yaml;
+          sopsFile = ../../secrets/epsilon/users.sops.yaml;
           key = "repparwPasswordHash";
           neededForUsers = true;
         };
         users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
 
         sops.secrets.grafana-alert-triage-token = {
-          sopsFile = ../../secrets/grafana-alert-triage-epsilon.sops.yaml;
+          sopsFile = ../../secrets/epsilon/grafana-alert-triage.sops.yaml;
           restartUnits = [ "grafana-alert-triage.service" ];
         };
         modules.grafana-alert-triage = {
@@ -58,7 +58,7 @@
         };
 
         sops.secrets.bnaBillsEnv = {
-          sopsFile = ../../secrets/bna-bills-epsilon.sops.yaml;
+          sopsFile = ../../secrets/epsilon/bna-bills.sops.yaml;
           restartUnits = [ "bna-bills.service" ];
         };
         modules.bna-bills = {

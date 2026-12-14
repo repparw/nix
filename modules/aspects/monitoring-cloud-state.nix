@@ -7,7 +7,7 @@
     in
     {
       sops.secrets.grafana-cloud-backup-token = {
-        sopsFile = ../../secrets/grafana-cloud-epsilon.sops.yaml;
+        sopsFile = ../../secrets/epsilon/grafana-cloud.sops.yaml;
       };
       systemd.services.grafana-cloud-backup = {
         description = "Export private Grafana Cloud configuration for offsite backup";

@@ -171,7 +171,7 @@
         modules.free-model-watch.enable = true;
 
         sops.secrets.vanta-owner-email = {
-          sopsFile = ../../secrets/vanta-alpha.sops.yaml;
+          sopsFile = ../../secrets/alpha/vanta.sops.yaml;
           owner = "root";
           group = "root";
           mode = "0400";
@@ -179,7 +179,7 @@
         };
 
         sops.secrets.vanta-agent-key = {
-          sopsFile = ../../secrets/vanta-alpha.sops.yaml;
+          sopsFile = ../../secrets/alpha/vanta.sops.yaml;
           owner = "root";
           group = "root";
           mode = "0400";
