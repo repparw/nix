@@ -57,7 +57,7 @@ Recover `wealthfolio.tar` from either Restic repository (`offsite` or
 
 1. Stop `wealthfolio.service`.
 2. Extract the archive into a root-only directory (`0700`).
-3. Ensure the key in `secrets/wealthfolio.sops.yaml` matches the
+3. Ensure the key in `secrets/epsilon/wealthfolio.sops.yaml` matches the
    archived `secret-key`. The restored vault requires the same key.
 4. Restore the contents of `data/` into `/var/lib/private/wealthfolio` with
    their original permissions. Start `wealthfolio.service`.

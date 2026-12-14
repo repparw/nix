@@ -55,7 +55,7 @@ in
     ) secretNames
     // {
       autheliaUsersDatabase = {
-        sopsFile = ../../secrets/authelia-users.sops.yaml;
+        sopsFile = ../../secrets + "/${config.networking.hostName}/authelia-users.sops.yaml";
         key = "usersDatabase";
         owner = "root";
         mode = "0400";
