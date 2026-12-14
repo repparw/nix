@@ -1,14 +1,22 @@
 {
-  lib,
-  stdenv,
+  coreutils,
   fetchFromGitHub,
+  iputils,
+  jq,
+  lib,
+  libnotify,
+  makeWrapper,
+  niri,
   nix-update-script,
   scdoc,
+  stdenvNoCC,
+  util-linux,
+  withNiri ? true,
 }:
 
-stdenv.mkDerivation rec {
+stdenvNoCC.mkDerivation {
   pname = "ndrop";
-  version = "unstable-2024-09-18";
+  version = "0-unstable-2026-01-24";
 
   src = fetchFromGitHub {
     owner = "Schweber";
@@ -17,21 +25,39 @@ stdenv.mkDerivation rec {
     hash = "sha256-/Xco1sr76+F3mAIGq29yp5Y6FPcXS/AVXDpwZ1+rLQk=";
   };
 
-  nativeBuildInputs = [ scdoc ];
+  nativeBuildInputs = [
+    makeWrapper
+    scdoc
+  ];
 
-  installPhase = ''
-    mkdir -p $out/bin
-    cp ndrop $out/bin/
-    chmod +x $out/bin/ndrop
+  makeFlags = [ "PREFIX=$(out)" ];
+
+  postInstall = ''
+    wrapProgram $out/bin/ndrop --prefix PATH ':' \
+      "${
+        lib.makeBinPath (
+          [
+            coreutils
+            iputils
+            jq
+            libnotify
+            util-linux
+          ]
+          ++ lib.optional withNiri niri
+        )
+      }"
   '';
 
-  passthru.updateScript = nix-update-script { };
+  passthru.updateScript = nix-update-script {
+    extraArgs = [ "--version=branch" ];
+  };
 
-  meta = with lib; {
-    description = "Run, show and hide programs via keybind in niri (similar to a dropdown terminal)";
+  meta = {
+    description = "Emulate 'tdrop' in niri (run, show and hide programs via keybind - similar to a dropdown terminal)";
     homepage = "https://github.com/Schweber/ndrop";
-    license = licenses.agpl3Only;
-    platforms = platforms.linux;
+    license = lib.licenses.agpl3Only;
+    platforms = lib.platforms.linux;
     maintainers = [ ];
+    mainProgram = "ndrop";
   };
 }
