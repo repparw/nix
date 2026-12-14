@@ -44,6 +44,12 @@
     "repo": "NixOS/nixpkgs",
     "pr": 585097
   },
+  "ardia-bin": {
+    "mode": "post-lock",
+    "input": "nixpkgs",
+    "repo": "NixOS/nixpkgs",
+    "pr": 602369
+  },
   "tasks-org": {
     "mode": "post-lock",
     "input": "nixpkgs",
