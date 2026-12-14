@@ -17,7 +17,7 @@ resource "cloudflare_zero_trust_access_policy" "admin" {
   account_id = var.cf_account_id
   name       = "Fleet admin"
   decision   = "allow"
-  include    = [{ email = { email = "ubritos@gmail.com" } }]
+  include    = [{ email = { email = var.admin_email } }]
 }
 
 resource "cloudflare_zero_trust_access_policy" "public" {

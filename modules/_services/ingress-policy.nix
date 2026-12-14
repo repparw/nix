@@ -62,7 +62,10 @@ let
     bypass_paths = [ ];
   };
   tunnelApiPaths = {
-    paperless = [ "/api/*" ];
+    paperless = [
+      "/api/*"
+      "/share/*"
+    ];
     miniflux = [ "/v1/*" ];
   };
   tunnelRoute =
@@ -115,11 +118,12 @@ if unsupportedExternal != [ ] then
 else
   {
     tunnel = {
-      services = lib.mapAttrs tunnelRoute (removeAttrs routableDefinitions [ "jellyfin" ]) // {
+      services = {
         glance = publicTunnelRoute domain;
         grafana = publicTunnelRoute "grafana.${domain}";
         metrics = publicTunnelRoute "metrics.${domain}";
-      };
+      }
+      // lib.mapAttrs tunnelRoute (removeAttrs routableDefinitions [ "jellyfin" ]);
     };
 
     traefik = {

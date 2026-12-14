@@ -113,6 +113,7 @@
             "Games/bbport/source/data/bbport.ini"
             "Games/bbport/source/data/user/"
             "Projects/nix/infra/terraform.tfstate"
+            "Projects/nix/infra/cloudflare/terraform.tfstate"
             "Projects/nix/infra/router/terraform.tfstate"
             "Projects/nix/infra/router/inventory.auto.tfvars"
             "Projects/work/ecoportal/"

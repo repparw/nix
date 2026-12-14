@@ -1,6 +1,33 @@
 locals {
   tunnel_imports = var.remote_tunnel_id == null ? {} : { epsilon = var.remote_tunnel_id }
   origin         = "https://127.0.0.1:8443"
+  tunnel_ingress = concat(
+    [
+      for route in local.bypass_routes : {
+        hostname = route.hostname
+        path     = "^${replace(replace(route.path, ".", "\\."), "*", ".*")}$"
+        service  = local.origin
+        origin_request = {
+          origin_server_name = route.hostname
+        }
+      }
+    ],
+    [
+      for name, service in var.services : {
+        hostname = service.hostname
+        service  = local.origin
+        origin_request = {
+          origin_server_name = service.hostname
+          access = service.auth == "bypass" ? null : {
+            required  = true
+            team_name = var.cf_team_name
+            aud_tag   = [try(cloudflare_zero_trust_access_application.service[name].aud, null)]
+          }
+        }
+      }
+    ],
+    [{ service = "http_status:404" }],
+  )
 }
 
 import {
@@ -32,33 +59,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "edge" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.edge[each.key].id
 
   config = {
-    ingress = concat(
-      [
-        for route in local.bypass_routes : {
-          hostname = route.hostname
-          path     = "^${replace(route.path, "*", ".*")}$"
-          service  = local.origin
-          origin_request = {
-            origin_server_name = route.hostname
-          }
-        }
-      ],
-      [
-        for name, service in var.services : {
-          hostname = service.hostname
-          service  = local.origin
-          origin_request = {
-            origin_server_name = service.hostname
-            access = service.auth == "bypass" ? null : {
-              required  = true
-              team_name = var.cf_team_name
-              aud_tag   = [cloudflare_zero_trust_access_application.service[name].aud]
-            }
-          }
-        }
-      ],
-      [{ service = "http_status:404" }],
-    )
+    ingress = local.tunnel_ingress
   }
 
   lifecycle {
