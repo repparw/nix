@@ -37,6 +37,27 @@ let
         { fileSystems."/".device = lib.mkForce pi.fileSystems."/persist".device; }
       ];
     }).config;
+  withExtraFile =
+    (hosts.epsilon.extendModules {
+      modules = [
+        {
+          modules.persistence.files = [
+            {
+              file = "/etc/persistence-schema-test";
+              method = "symlink";
+            }
+          ];
+        }
+      ];
+    }).config;
+  withDuplicateDir =
+    (hosts.epsilon.extendModules {
+      modules = [
+        {
+          modules.persistence.directories = [ "/var/lib/fleet-unit-state" ];
+        }
+      ];
+    }).config;
   assertPersistenceWiring =
     {
       host,
@@ -58,6 +79,17 @@ let
     assert require host (lib.any (
       entry: entry.file == "/var/lib/systemd/random-seed" && entry.method == "symlink"
     ) persistence.files) "the random seed must persist as a symlink";
+    assert require host (
+      lib.all (
+        dir: lib.any (mount: mount.where == dir) mounts
+      ) [
+        "/var/lib/fleet-unit-state"
+        "/var/lib/fleet-health-metrics"
+        "/var/lib/backup-exports"
+        "/var/lib/host-recovery"
+        "/var/lib/private/alloy"
+      ]
+    ) "aspect-declared persistence directories must produce mounts";
     true;
   mkPersistenceResult =
     {
@@ -93,7 +125,10 @@ let
     ) epsilonHost.mounts) "/home/repparw must have a persistence mount";
     mkPersistenceResult epsilonHost;
 in
-assert require "alpha" (!(hosts.alpha.config.modules ? persistence)) "persistence must be absent";
+assert require "alpha" (
+  !(hosts.alpha.config.environment ? persistence)
+  && !(hosts.alpha.config.modules.persistence.enable or false)
+) "persistence must be absent";
 assert require "pi" (lib.elem "/boot/firmware" pi.services.restic.backups.offsite.paths)
   "offsite backup must include /boot/firmware";
 assert require "epsilon" (lib.elem "/boot/efi" epsilon.services.restic.backups.offsite.paths)
@@ -107,6 +142,12 @@ assert require "epsilon without mutable accounts" (lib.any (
 assert require "pi with root and persistence on the same filesystem" (
   sameFs.environment.persistence."/persist".files == [ ]
 ) "persistence must declare no file entries";
+assert require "epsilon with modules.persistence.files entry" (lib.any (
+  entry: entry.file == "/etc/persistence-schema-test" && entry.method == "symlink"
+) withExtraFile.environment.persistence."/persist".files) "modules.persistence.files must feed environment.persistence";
+assert require "epsilon with duplicate persisted directory" (lib.any (
+  assertion: !assertion.assertion && lib.hasPrefix "Duplicate persisted directories declared:" assertion.message
+) withDuplicateDir.assertions) "duplicate persisted directories must fail assertions";
 pkgs.writeText "host-persistence-evaluation.json" (
   builtins.toJSON {
     pi = piResult;

@@ -51,6 +51,12 @@
           "--one-file-system"
         ];
         systemd.tmpfiles.rules = [ "d /var/lib/host-recovery 0700 root root -" ];
+        modules.persistence.directories = [
+          {
+            directory = "/var/lib/host-recovery";
+            mode = "0700";
+          }
+        ];
       };
   };
 }

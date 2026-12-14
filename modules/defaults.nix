@@ -13,6 +13,7 @@
       den.aspects.networking
       den.aspects.secrets
       den.aspects.fleet-cli
+      den.aspects.persistence._.schema
       # Every host participates in auto-upgrade, unit state, and service discovery.
       den.aspects.fleet-unit-state
       den.aspects.auto-upgrade
