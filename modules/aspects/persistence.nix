@@ -2,17 +2,84 @@
 let
   schemaModule =
     { lib, ... }:
+    let
+      directoryType = lib.types.coercedTo lib.types.str (directory: { inherit directory; }) (
+        lib.types.submodule {
+          options = {
+            directory = lib.mkOption {
+              type = lib.types.str;
+              description = "Absolute path of the directory to persist.";
+            };
+            user = lib.mkOption {
+              type = lib.types.str;
+              default = "root";
+              description = "Owner user when creating the persisted directory.";
+            };
+            group = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = "root";
+              description = "Owner group when creating the persisted directory.";
+            };
+            mode = lib.mkOption {
+              type = lib.types.str;
+              default = "0755";
+              description = "Permissions mode when creating the persisted directory.";
+            };
+          };
+        }
+      );
+      fileType = lib.types.coercedTo lib.types.str (file: { inherit file; }) (
+        lib.types.submodule {
+          options = {
+            file = lib.mkOption {
+              type = lib.types.str;
+              description = "Absolute path of the file to persist.";
+            };
+            method = lib.mkOption {
+              type = lib.types.enum [
+                "auto"
+                "symlink"
+              ];
+              default = "auto";
+              description = "Linking method passed to impermanence.";
+            };
+            parentDirectory = lib.mkOption {
+              type = lib.types.nullOr (
+                lib.types.submodule {
+                  options = {
+                    user = lib.mkOption {
+                      type = lib.types.str;
+                      default = "root";
+                    };
+                    group = lib.mkOption {
+                      type = lib.types.nullOr lib.types.str;
+                      default = "root";
+                    };
+                    mode = lib.mkOption {
+                      type = lib.types.str;
+                      default = "0755";
+                    };
+                  };
+                }
+              );
+              default = null;
+              description = "Optional permissions for the parent directory of the persisted file.";
+            };
+          };
+        }
+      );
+    in
     {
       key = "modules/aspects/persistence.nix#schema";
 
       options.modules.persistence = {
         directories = lib.mkOption {
-          type = lib.types.listOf (lib.types.either lib.types.str (lib.types.attrsOf lib.types.anything));
+          type = lib.types.listOf directoryType;
           default = [ ];
           description = "Directories declared by aspects or hosts to persist when host persistence is enabled.";
         };
         files = lib.mkOption {
-          type = lib.types.listOf (lib.types.either lib.types.str (lib.types.attrsOf lib.types.anything));
+          type = lib.types.listOf fileType;
           default = [ ];
           description = "Files declared by aspects or hosts to persist when host persistence is enabled.";
         };
@@ -39,6 +106,26 @@ in
         cfg = config.modules.persistence;
         separateFilesystems =
           cfg.enable && config.fileSystems."/".device != config.fileSystems."/persist".device;
+        toImpermanenceFile =
+          entry:
+          {
+            inherit (entry) file method;
+          }
+          // lib.optionalAttrs (entry.parentDirectory != null) {
+            inherit (entry) parentDirectory;
+          };
+        normalizePath = path: lib.removeSuffix "/" path;
+        duplicatePaths =
+          paths:
+          lib.attrNames (
+            lib.filterAttrs (_: entries: builtins.length entries > 1) (lib.groupBy lib.id paths)
+          );
+        duplicateDirs = duplicatePaths (
+          map (entry: normalizePath entry.directory) config.environment.persistence."/persist".directories
+        );
+        duplicateFiles = duplicatePaths (
+          map (entry: normalizePath entry.file) config.environment.persistence."/persist".files
+        );
       in
       {
         # `key` in schemaModule deduplicates against the fleet-wide
@@ -50,6 +137,11 @@ in
 
         options.modules.persistence.enable = lib.mkEnableOption "the prepared host persistence mounts";
         options.modules.persistence.mutableAccounts = lib.mkEnableOption "whole-/etc persistence for mutable account files";
+        options.modules.persistence.persistRandomSeed = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Whether to persist /var/lib/systemd/random-seed when root and /persist are on separate filesystems.";
+        };
 
         config = {
           assertions = [
@@ -60,6 +152,14 @@ in
             {
               assertion = !cfg.enable || !config.users.mutableUsers || cfg.mutableAccounts;
               message = "Mutable passwords require modules.persistence.mutableAccounts = true, which retains all of /etc. Review this explicit tradeoff before enabling persistence.";
+            }
+            {
+              assertion = duplicateDirs == [ ];
+              message = "Duplicate persisted directories declared: ${lib.concatStringsSep ", " duplicateDirs}";
+            }
+            {
+              assertion = duplicateFiles == [ ];
+              message = "Duplicate persisted files declared: ${lib.concatStringsSep ", " duplicateFiles}";
             }
           ];
 
@@ -81,10 +181,6 @@ in
               {
                 directory = "/var/lib/fail2ban";
                 mode = "0750";
-              }
-              {
-                directory = "/var/lib/host-recovery";
-                mode = "0700";
               }
               {
                 directory = "/var/lib/tailscale";
@@ -109,11 +205,11 @@ in
             ++ cfg.directories;
             files =
               lib.optional (!cfg.mutableAccounts) "/etc/machine-id"
-              ++ lib.optional separateFilesystems {
+              ++ lib.optional (separateFilesystems && cfg.persistRandomSeed) {
                 file = "/var/lib/systemd/random-seed";
                 method = "symlink";
               }
-              ++ cfg.files;
+              ++ map toImpermanenceFile cfg.files;
           };
 
           sops.age.sshKeyPaths = lib.mkIf cfg.enable (

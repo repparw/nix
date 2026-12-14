@@ -145,6 +145,12 @@
             default = null;
           };
         };
+        config.modules.persistence.directories = [
+          {
+            directory = "/var/lib/backup-exports";
+            mode = "0700";
+          }
+        ];
         config.systemd.services.restic-backups-offsite = mkBackupHooks "offsite";
         config.systemd.services.restic-backups-claro = lib.mkIf (config.services.restic.backups ? claro) (
           mkBackupHooks "claro"

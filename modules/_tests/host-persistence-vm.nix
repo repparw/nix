@@ -28,6 +28,7 @@ let
   common = { config, lib, ... }: {
     imports = [
       persistence
+      # Imported alongside `persistence` to exercise `key` deduplication of schemaModule.
       persistenceSchema
       backup
       inputs.sops-nix.nixosModules.sops
@@ -45,11 +46,15 @@ let
       neededForBoot = true;
       options = [ "x-systemd.device-timeout=10s" ];
     };
-    environment.persistence."/persist".directories = [
+    modules.persistence.directories = [
       {
         directory = "/home/repparw";
         user = "repparw";
         group = "users";
+        mode = "0700";
+      }
+      {
+        directory = "/var/lib/host-recovery";
         mode = "0700";
       }
       "/var/lib/auto-update"

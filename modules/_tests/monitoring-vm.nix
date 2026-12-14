@@ -25,7 +25,6 @@ pkgs.testers.runNixOSTest {
       imports = [ monitoring.dashboard.nixos ];
       options.modules.services = pkgs.lib.mkOption { type = pkgs.lib.types.attrs; };
       options.modules.monitoring.cloudUrl = pkgs.lib.mkOption { type = pkgs.lib.types.str; };
-      options.environment.persistence = pkgs.lib.mkOption { type = pkgs.lib.types.attrs; };
       config = {
         modules.services.domain = "example.test";
         modules.monitoring.cloudUrl = "https://fixture.grafana.net";

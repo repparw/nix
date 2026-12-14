@@ -232,10 +232,6 @@
             mode = "0700";
           }
           {
-            directory = "/var/lib/backup-exports";
-            mode = "0700";
-          }
-          {
             directory = "/var/lib/private/alloy";
             mode = "0755";
           }
