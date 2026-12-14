@@ -483,8 +483,8 @@
               '';
 
           sops-files = pkgs.runCommand "check-sops-files" { } ''
-            invalid_names=$(find ${inputs.self}/secrets -maxdepth 1 -type f -name '*.yaml' ! -name '*.sops.yaml' -print)
-            missing_metadata=$(find ${inputs.self}/secrets -maxdepth 1 -type f -name '*.sops.yaml' ! -exec grep -q '^sops:$' {} \; -print)
+            invalid_names=$(find ${inputs.self}/secrets -type f -name '*.yaml' ! -name '*.sops.yaml' -print)
+            missing_metadata=$(find ${inputs.self}/secrets -type f -name '*.sops.yaml' ! -exec grep -q '^sops:$' {} \; -print)
 
             if [ -n "$invalid_names" ]; then
               printf 'SOPS YAML files must use the .sops.yaml suffix:\n%s\n' "$invalid_names" >&2
