@@ -95,6 +95,7 @@
               }
             )
             // {
+              ".agents/agents".source = "${t3Pstack}/plugins/pstack/agents";
               ".gemini/config/skills".source =
                 config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.agents/skills";
             };
