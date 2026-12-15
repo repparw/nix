@@ -53,7 +53,6 @@
           mutableSettings = true;
           settings = {
             disabled_providers = [ "opencode-go" ];
-            small_model = "opencode/muse-spark-1.3-contributor-free";
             permission = {
               "*" = {
                 "*" = "allow";
