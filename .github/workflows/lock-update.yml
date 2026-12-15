@@ -1,4 +1,8 @@
 name: lock-update
+# Update flake.lock with DeterminateSystems/update-flake-lock and enable
+# native auto-merge (squash) on the resulting PR. The PR's required checks
+# (validate / gate, conventional-title) gate the merge, and ci.yml promotes
+# deploy on pushes to main, so no custom CI polling or atomic push is needed.
 on:
   schedule:
     - cron: '15 4 * * *'
@@ -7,7 +11,6 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  actions: read
 
 concurrency:
   group: lock-update
@@ -22,8 +25,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
-          fetch-depth: 0
-          # Main pushes continue using GITHUB_TOKEN; candidate pushes use App.
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
       - name: Create GitHub App installation token
@@ -34,159 +35,21 @@ jobs:
           private-key: ${{ secrets.GH_AUTOMATION_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Update, validate, and publish the lock PR
+      - name: Update flake.lock
+        id: update
+        uses: DeterminateSystems/update-flake-lock@da03c0f078bc4b2c37ee4f7e072d34bf8f188bb3 # v29
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          branch: automation/flake-lock
+          pr-title: 'chore: update flake inputs'
+          commit-msg: 'chore: update flake inputs'
+          pr-body: |
+            Automated flake.lock update by DeterminateSystems/update-flake-lock.
+
+            Native auto-merge (squash) is enabled on this PR: it merges once the required checks (`validate / gate`, `conventional-title`) pass. ci.yml promotes `deploy` on pushes to `main` after merge.
+      - name: Enable auto-merge
+        if: steps.update.outputs.pull-request-number != '' && steps.update.outputs.pull-request-operation != 'closed'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
-          GH_AUTOMATION_APP_TOKEN: ${{ steps.app-token.outputs.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          branch=automation/flake-lock
-          poll_seconds=${LOCK_UPDATE_POLL_SECONDS:-15}
-          poll_attempts=${LOCK_UPDATE_POLL_ATTEMPTS:-160}
-          # App installation token from the preceding action. A missing token
-          # is a configuration error, not permission to use GITHUB_TOKEN.
-          app_token="${GH_AUTOMATION_APP_TOKEN:-}"
-          test -n "$app_token" || { echo 'Missing GH_AUTOMATION_APP_TOKEN; refusing to publish automated PRs.' >&2; exit 1; }
-          GH_TOKEN="$app_token" gh auth setup-git
-
-          # The remote branch tip must equal the verified revision, the open PR
-          # must point at that exact SHA on main, and only flake.lock may change.
-          verify_lock_pr() {
-            if [ "$(git ls-remote --heads origin "$branch" | cut -f1)" != "$revision" ] \
-              || [ "$(git diff --name-only "$main_sha" "$revision" | sort)" != flake.lock ]; then
-              echo "Candidate on $branch changed or contains unexpected files; refusing merge." >&2
-              return 1
-            fi
-            gh api "repos/$GH_REPO/pulls/$pr" | jq -e \
-              --arg repo "$GH_REPO" --arg branch "$branch" --arg sha "$revision" \
-              '.state == "open" and .head.repo.full_name == $repo
-               and .head.ref == $branch and .head.sha == $sha and .base.ref == "main"' >/dev/null
-          }
-
-          # Require the App-authored PR's own CI and title workflows to succeed.
-          # Never approve action_required runs here: that means publishing did
-          # not use the intended App identity.
-          wait_for_lock_pr_workflow() {
-            local workflow="$1"
-            local row run_id status conclusion attempt=0
-            while [ "$attempt" -lt "$poll_attempts" ]; do
-              row=$(gh api --method GET "repos/$GH_REPO/actions/workflows/$workflow/runs" \
-                -f branch="$branch" -f head_sha="$revision" -f event=pull_request \
-                --jq ".workflow_runs | map(select(.pull_requests | any(.number == $pr))) | sort_by(.run_number) | last // empty")
-              if [ -n "$row" ]; then
-                jq -e --arg sha "$revision" --arg branch "$branch" --arg workflow "$workflow" \
-                  '.head_sha == $sha and .head_branch == $branch and .event == "pull_request"
-                   and .path == (".github/workflows/" + $workflow)' <<< "$row" >/dev/null || return 1
-                run_id=$(jq -r .id <<< "$row")
-                status=$(jq -r .status <<< "$row")
-                conclusion=$(jq -r '.conclusion // ""' <<< "$row")
-                if [ "$conclusion" = action_required ]; then
-                  echo "Required PR workflow $workflow run $run_id requests manual approval; check that $branch was pushed by the GitHub App." >&2
-                  return 1
-                elif [ "$status" = completed ]; then
-                  if [ "$conclusion" = success ]; then return 0; fi
-                  echo "Required PR workflow $workflow run $run_id concluded $conclusion on $revision." >&2
-                  return 1
-                fi
-              fi
-              attempt=$((attempt + 1))
-              sleep "$poll_seconds"
-            done
-            echo "Timed out waiting for required PR workflow $workflow on $revision" >&2
-            return 1
-          }
-
-          require_lock_checks() {
-            wait_for_lock_pr_workflow ci.yml || return 1
-            wait_for_lock_pr_workflow pr-title.yml || return 1
-          }
-
-          main_sha=$(git rev-parse HEAD)
-          expected=$(git ls-remote --heads origin "$branch" | cut -f1)
-          if [ -n "$expected" ]; then
-            git fetch --no-tags origin "$expected"
-          fi
-
-          primary_inputs() {
-            jq -cS '. as $lock | .nodes[.root].inputs
-              | {nixpkgs, "home-manager": .["home-manager"]}
-              | map_values($lock.nodes[.].locked)' flake.lock
-          }
-
-          primary_before=$(primary_inputs)
-          nix flake update
-          pr=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
-          if git diff --quiet -- flake.lock; then
-            if [ -n "$pr" ]; then
-              gh pr close "$pr" --comment 'The current lock matches main; no update remains.'
-            fi
-            exit 0
-          fi
-
-          if [ "$GITHUB_EVENT_NAME" = schedule ] \
-            && [ "$primary_before" = "$(primary_inputs)" ]; then
-            echo 'Neither nixpkgs nor home-manager changed; defer other input updates.'
-            if [ -n "$pr" ]; then
-              gh pr close "$pr" --comment 'Scheduled updates wait for a nixpkgs or home-manager change. Other input updates will be included then; manual dispatch bypasses this gate.'
-            fi
-            exit 0
-          fi
-
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add flake.lock
-          desired_tree=$(git write-tree)
-          if [ -n "$expected" ] \
-            && [ "$(git rev-parse "$expected^" 2>/dev/null || true)" = "$main_sha" ] \
-            && [ "$(git rev-parse "$expected^{tree}")" = "$desired_tree" ]; then
-            revision=$expected
-          else
-            git switch -C "$branch"
-            git commit -m 'flake.lock: Update'
-            revision=$(git rev-parse HEAD)
-            GH_TOKEN="$app_token" git push "--force-with-lease=refs/heads/$branch:$expected" origin "HEAD:refs/heads/$branch"
-          fi
-
-          if [ -z "$pr" ]; then
-            url=$(GH_TOKEN="$app_token" gh pr create --base main --head "$branch" --title 'flake.lock: Update' \
-              --body 'Update flake inputs. The updater explicitly validates this exact lock commit, then atomically fast-forwards main to that same validated SHA if main is unchanged.')
-            pr=${url##*/}
-          fi
-
-          if [ "$(git ls-remote --heads origin "$branch" | cut -f1)" != "$revision" ]; then
-            echo 'Lock branch changed before PR validation; retry the lock workflow.' >&2
-            exit 1
-          fi
-          if [ "$(git diff --name-only "$main_sha" "$revision")" != flake.lock ]; then
-            echo 'Lock candidate contains changes outside flake.lock; refusing automatic merge.' >&2
-            exit 1
-          fi
-
-          # App-authored PR events run CI and title validation automatically.
-          # Only the PR's required checks authorize publication.
-          verify_lock_pr
-          require_lock_checks
-          verify_lock_pr
-
-          if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$main_sha" ]; then
-            echo 'main changed while lock CI was running; leaving the validated PR for the next refresh.' >&2
-            exit 1
-          fi
-          if [ "$(git ls-remote --heads origin "$branch" | cut -f1)" != "$revision" ]; then
-            echo 'Lock branch changed after CI; refusing automatic merge.' >&2
-            exit 1
-          fi
-          if [ "$(git rev-parse "$revision^")" != "$main_sha" ]; then
-            echo 'Validated lock candidate is no longer based on the expected main revision.' >&2
-            exit 1
-          fi
-
-          # GITHUB_TOKEN does not trigger push CI. Publish both refs or neither.
-          # Only main has a lease. Deploy must fast-forward or be absent.
-          if ! git push --atomic "--force-with-lease=refs/heads/main:$main_sha" origin \
-            "$revision:refs/heads/main" "$revision:refs/heads/deploy"; then
-            echo 'Atomic lock fast-forward was rejected. Check main and deploy before retrying the open PR.' >&2
-            exit 1
-          fi
+        run: gh pr merge --auto --squash "${{ steps.update.outputs.pull-request-number }}"

@@ -41,7 +41,6 @@ const affectsUpstream = path =>
   ['flake.lock', 'flake.nix', 'modules/checks.nix', '.github/scripts/extra-builds.mjs'].includes(path) ||
   path.startsWith('.github/workflows/') ||
   path.startsWith('.github/scripts/ci-impact') ||
-  path.startsWith('modules/scripts/lock-update') ||
   path.startsWith('.github/upstream/') ||
   path.startsWith('.github/scripts/upstream') ||
   path.startsWith('modules/aspects/upstream/');
