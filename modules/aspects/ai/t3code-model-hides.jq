@@ -2,8 +2,9 @@
 # providerModelPreferences.*.hiddenModels.
 #
 # Inputs:
-#   .          -> models.dev catalog (or {} if offline)
-#   $caches    -> { "<instance>": [...slugs], ... } from ~/.t3/caches/*.json
+#   .          -> models.dev catalog (or {} if offline); metadata overlay only
+#   $caches    -> { "<instance>": [...slugs], ... } from ~/.t3/caches/*.json;
+#                 primary slug source
 #   $drivers   -> { "<instance>": "<driver>", ... } from providerInstances
 
 def is_free:
@@ -11,20 +12,20 @@ def is_free:
 
 def is_deprecated: .status == "deprecated";
 
-def latest_ids:
-  to_entries
-  | map(select(.value | is_deprecated | not) | .value + { __id: .key }) as $live
-  | ($live | map(select((.family // "") == "") | .__id)) as $nofamily
-  | ($live | map(select((.family // "") != "")) | group_by(.family) | map(
-      (map(select(.__id | endswith("-latest")) | .__id)) as $alias
-      | if ($alias | length) > 0 then
-          $alias
-        else
-          (map(.release_date // "") | max) as $newest
-          | map(select((.release_date // "") == $newest) | .__id)
-        end
-    ) | add // []) as $family_keeps
-  | ($nofamily + $family_keeps) | unique;
+def supports_tools: .tool_call == true;
+
+def allowed($models; $hide_families):
+  ($models[.] // null) as $m
+  | ($m == null)
+    or (
+      ($m | is_deprecated | not)
+      and ($m | supports_tools)
+      and ((($hide_families // []) | index($m.family // "")) == null)
+    );
+
+def free_allowed($models):
+  ($models[.] // null) as $m
+  | ($m == null) or ($m | is_free);
 
 def slug_family:
   split("-") as $parts
@@ -45,11 +46,18 @@ def slug_family:
         }
     end;
 
-def latest_per_family:
+def latest_per_family_primary($primary):
   sort_by(.template)
   | group_by(.template)
+  | map(
+      (map(select(.slug as $slug | $primary | index($slug) != null))) as $primary_group
+      | if ($primary_group | length) > 0 then $primary_group else . end
+    )
   | map((map(.version) | max) as $max | map(select(.version == $max) | .slug))
   | add // [];
+
+def latest_per_family:
+  latest_per_family_primary([]);
 
 def with_family:
   slug_family as $f | { slug: ., template: $f.template, version: $f.version };
@@ -68,11 +76,13 @@ def opencode_rules:
     google:                  { mode: "latest", keep_templates: [ "gemini-{v}-neon" ] },
     mistral:                 { mode: "allowlist", keep: [ "mistral-large-latest" ] },
     "cloudflare-workers-ai": { mode: "latest", keep_templates: [ "@cf/thinkingmachines/inkling-{v}-small" ] },
-    nvidia:                  { mode: "latest", keep_templates: [
-                                 "stepfun-ai/step-{v}-preview",
-                                 "stepfun-ai/step-{v}",
-                                 "z-ai/glm-{v}-flash",
-                                 "minimaxai/minimax-m{v}-flash"
+    nvidia:                  { mode: "free", hide_families: [
+                                 "nemotron-bolt",
+                                 "nemotron-nano",
+                                 "nemotron-lightning",
+                                 "laguna-xs",
+                                 "inkling-mini",
+                                 "inkling-small"
                                ] },
     opencode:                { mode: "free", keep: [] },
     orcarouter:              { mode: "free", suffix: "-free", extra_free: [ "orcarouter/free" ], keep: [] },
@@ -97,38 +107,35 @@ def driver_latest_keeps($driver; $slugs):
 
 def eval_opencode_provider($catalog; $live_slugs; $id; $rule):
   ($catalog[$id].models // {}) as $models
-  | ($live_slugs | map(strings | select(startswith($id + "/")) | ltrimstr($id + "/"))) as $live
+  | ($live_slugs | map(strings | select(startswith($id + "/")) | ltrimstr($id + "/")) | unique) as $live
   | ((($models | keys) + $live) | unique) as $all
-  | if $rule.mode == "free" and ($rule.suffix // null) == null and ($models | length) == 0 then
-      {
-        keeps: (($rule.keep // []) | unique | map($id + "/" + .)),
-        hides: []
-      }
-    else
-      (if $rule.mode == "allowlist" then
-         ($rule.keep // []) | unique
-       elif $rule.mode == "latest" then
-         ($live | map(select(($models[.] // null) as $m | ($m == null) or ($m | is_deprecated | not)))) as $live_ok
-         | ($all | map(select(($models[.] // null) as $m | ($m == null) or ($m | is_deprecated | not)))) as $all_ok
-         | latest_families($live_ok; $all_ok; $rule.keep_templates)
-       else
-         ($rule.suffix // null) as $sfx
-         | ($rule.extra_free // []) as $extra
-         | (if $sfx != null then
-              $all | map(select(
-                (endswith($sfx) or (. as $k | $extra | index($k) != null))
-                and (($models[.] // null) as $m | ($m == null) or (($m | is_deprecated | not) and ($m | is_free)))
-              ))
-            else
-              ($models | latest_ids) | map(select($models[.] | is_free))
-            end)
-         | (. + ($rule.keep // [])) | unique
-       end) as $keeps
-      | {
-          keeps: ($keeps | map($id + "/" + .)),
-          hides: (($all - $keeps) | map($id + "/" + .))
-        }
-    end;
+  | ($rule.hide_families // []) as $hide_families
+  | ($live | map(select(allowed($models; $hide_families)))) as $live_ok
+  | ($all | map(select(allowed($models; $hide_families)))) as $all_ok
+  | (if $rule.mode == "allowlist" then
+       ($rule.keep // []) | unique
+     elif $rule.mode == "latest" then
+       latest_families($live_ok; $all_ok; $rule.keep_templates)
+     elif ($rule.suffix // null) != null then
+       ($rule.suffix) as $sfx
+       | ($rule.extra_free // []) as $extra
+       | ($all_ok | map(select(
+           (endswith($sfx) or (. as $k | $extra | index($k) != null))
+           and free_allowed($models)
+         ))
+           + ($rule.keep // []))
+       | unique
+     else
+       ($all_ok | map(select(free_allowed($models))) | map(with_family)
+        | latest_per_family_primary($live_ok))
+       + ($rule.keep // [])
+       | unique
+     end) as $keeps_raw
+  | ($keeps_raw | map(select(allowed($models; $hide_families))) | unique) as $keeps
+  | {
+      keeps: ($keeps | map($id + "/" + .)),
+      hides: (($all - $keeps) | map($id + "/" + .))
+    };
 
 . as $catalog
 | ($drivers | to_entries | map(
