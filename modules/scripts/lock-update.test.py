@@ -15,16 +15,21 @@ UPDATE = WORKFLOW.split("        run: |\n", 1)[1]
 SCRIPT = "\n".join(line.removeprefix("          ") for line in UPDATE.splitlines())
 
 
-def lock_fixture(revision):
+def lock_fixture(revision, *, helium="old"):
     return json.dumps(
         {
             "root": "root",
             "nodes": {
                 "root": {
-                    "inputs": {"nixpkgs": "nixpkgs_3", "home-manager": "home-manager_2"}
+                    "inputs": {
+                        "nixpkgs": "nixpkgs_3",
+                        "home-manager": "home-manager_2",
+                        "helium-nix": "helium-nix",
+                    }
                 },
                 "nixpkgs_3": {"locked": {"rev": revision}},
                 "home-manager_2": {"locked": {"rev": "home-manager"}},
+                "helium-nix": {"locked": {"rev": helium}},
             },
         }
     )
@@ -305,19 +310,18 @@ class LockUpdate(unittest.TestCase):
         )
         self.assertEqual(self.main_sha(), self.branch_sha())
 
-    def test_scheduled_secondary_change_closes_pr_without_publishing(self):
-        updated = json.loads(lock_fixture("old"))
-        updated["nodes"]["secondary"] = {"locked": {"rev": "new"}}
-        (self.root / "next.lock").write_text(json.dumps(updated))
+    def test_scheduled_browser_only_update_publishes(self):
+        updated = lock_fixture("old", helium="new")
+        (self.root / "next.lock").write_text(updated)
         result = self.update(event="schedule", pr="123")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
-            [r[:3] for r in self.requests],
-            [["pr", "list", "--head"], ["pr", "close", "123"]],
+            self.git("--git-dir", str(self.remote), "show", "main:flake.lock"),
+            updated,
         )
-        self.assertEqual(self.main_sha(), self.main)
+        self.assertEqual(self.main_sha(), self.deploy_sha())
 
-    def test_scheduled_primary_change_validates_and_publishes(self):
+    def test_scheduled_nixpkgs_change_validates_and_publishes(self):
         self.git("push", "origin", "main:refs/heads/deploy", cwd=self.checkout)
         result = self.update(event="schedule")
         self.assertEqual(result.returncode, 0, result.stderr)
