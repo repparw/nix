@@ -37,7 +37,6 @@ RELEVANT = (
     "neovim",
     "heroic",
     "jellyfin",
-    "authelia",
 )
 
 HOSTS = ("alpha", "pi", "epsilon")

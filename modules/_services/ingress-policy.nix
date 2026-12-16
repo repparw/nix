@@ -48,12 +48,23 @@ let
     {
       rule =
         "Host(`${service.hostname}.${domain}`)"
-        + lib.optionalString (protected service) " && HeaderRegexp(`Cf-Access-Jwt-Assertion`, `.+`) && HeaderRegexp(`Cf-Access-Authenticated-User-Email`, `.+`)";
+        + lib.optionalString (protected service) (
+          " && HeaderRegexp(`Cf-Access-Jwt-Assertion`, `.+`)"
+          + (
+            if name == "miniflux" then
+              " && Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)"
+            else
+              " && HeaderRegexp(`Cf-Access-Authenticated-User-Email`, `.+`)"
+          )
+        );
       service = name;
     }
     // lib.optionalAttrs (protected service) {
       priority = 100;
       entryPoints = [ "tunnel" ];
+    }
+    // lib.optionalAttrs (name == "miniflux" && protected service) {
+      middlewares = [ "miniflux-user" ];
     };
   healthcheckWebsecureRouters =
     lib.mapAttrs'
@@ -123,6 +134,7 @@ else
           };
         };
       middlewares = {
+        miniflux-user.headers.customRequestHeaders."Remote-User" = "repparw";
         strip-access-headers.headers.customRequestHeaders = {
           "Cf-Access-Authenticated-User-Email" = "";
           "Remote-User" = "";
@@ -131,5 +143,4 @@ else
       };
       services = lib.mapAttrs (name: _: mkBackend name) proxyableDefinitions;
     };
-
   }

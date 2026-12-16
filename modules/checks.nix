@@ -699,8 +699,24 @@
               validationMatches =
                 builtins.all (result: !result.success) invalidDefinitions && !duplicateHostnames.success;
 
+              rss = epsilon.services.traefik.dynamicConfigOptions.http;
+              rssConfig = epsilon.containers.miniflux.config.services.miniflux.config;
+              rssIdentityMatches =
+                rss.routers.miniflux.entryPoints == [ "tunnel" ]
+                && lib.hasInfix "Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)" rss.routers.miniflux.rule
+                && rss.routers.miniflux.middlewares == [ "miniflux-user" ]
+                &&
+                  rss.middlewares.miniflux-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
+                  == "repparw"
+                &&
+                  rss.middlewares.strip-access-headers.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
+                  == ""
+                && rss.routers.miniflux-healthcheck.middlewares == [ "strip-access-headers" ]
+                && rssConfig.AUTH_PROXY_USER_CREATION == 0
+                && rssConfig.TRUSTED_REVERSE_PROXY_NETWORKS == "${epsilon.containers.miniflux.hostAddress}/32";
               ingressPolicyMatches =
-                !(matrixPolicy.traefik.routers.bypass ? middlewares)
+                rssIdentityMatches
+                && !(matrixPolicy.traefik.routers.bypass ? middlewares)
                 &&
                   lib.all
                     (
