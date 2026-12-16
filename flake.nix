@@ -88,6 +88,10 @@
       };
     };
     systems.url = "github:nix-systems/default";
+    t3-pstack = {
+      url = "github:chhoumann/t3-pstack";
+      flake = false;
+    };
     wallpapers = {
       url = "github:repparw/wallpapers";
       flake = false;
