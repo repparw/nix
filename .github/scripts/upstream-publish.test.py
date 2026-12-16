@@ -3,7 +3,6 @@
 
 import importlib.util
 import json
-import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -40,7 +39,6 @@ class Publication(unittest.TestCase):
         self.git("push", "--quiet", "origin", "main")
         self.prs = []
         self.closed = []
-        self.posts = []
         self.automerges = []
         original = publisher.run
 
@@ -66,17 +64,8 @@ class Publication(unittest.TestCase):
             raise AssertionError(arguments)
 
         self.addCleanup(patch.stopall)
-        self.real_discord_post = publisher.discord_post
         patch.object(publisher, "ROOT", self.root).start()
         patch.object(publisher, "run", execute).start()
-        patch.object(
-            publisher, "discord_post", lambda content: self.posts.append(content)
-        ).start()
-        os.environ["DISCORD_BOT_TOKEN"] = "fixture-token"
-        os.environ["DISCORD_CHANNEL_ID"] = "fixture-channel"
-        self.addCleanup(os.environ.pop, "DISCORD_BOT_TOKEN", None)
-        self.addCleanup(os.environ.pop, "DISCORD_CHANNEL_ID", None)
-        self.contract = {"mode": "post-lock"}
 
     def git(self, *args):
         return subprocess.run(
@@ -84,7 +73,7 @@ class Publication(unittest.TestCase):
         ).stdout.strip()
 
     def publish(self):
-        return publisher.publish("fixture", self.contract, "fixture/repo")
+        return publisher.publish("fixture", "fixture/repo")
 
     def test_create_and_reuse_candidate(self):
         first = self.publish()
@@ -337,12 +326,12 @@ class Publication(unittest.TestCase):
 
     def test_waiting_and_unavailable_never_publish(self):
         result, failed = publisher.sweep(
-            {"fixture": self.contract}, {"fixture": "waiting-upstream"}, "fixture/repo"
+            {"fixture": {}}, {"fixture": "waiting-upstream"}, "fixture/repo"
         )
         self.assertFalse(failed)
         self.assertEqual(result["fixture"]["status"], "waiting-upstream")
         self.assertFalse(self.prs)
-        result, failed = publisher.sweep({"fixture": self.contract}, {}, "fixture/repo")
+        result, failed = publisher.sweep({"fixture": {}}, {}, "fixture/repo")
         self.assertTrue(failed)
         self.assertFalse(self.prs)
 
@@ -359,7 +348,7 @@ class Publication(unittest.TestCase):
         )
 
     def test_one_conflict_does_not_block_other_watchers(self):
-        registry = {"broken": {"mode": "post-lock"}, "fixture": self.contract}
+        registry = {"broken": {}, "fixture": {}}
         result, failed = publisher.sweep(
             registry, {name: "PINNED-READY" for name in registry}, "fixture/repo"
         )
@@ -369,61 +358,11 @@ class Publication(unittest.TestCase):
             result["broken"]["status"], "needs-attention (CalledProcessError)"
         )
 
-    def test_notification_is_durable_and_deduplicated(self):
-        self.assertEqual(
-            publisher.notify("fixture", {}, "fixture/repo", "PINNED-READY")["status"],
-            "notified",
-        )
-        self.assertIn("PINNED-READY", self.posts[0])
-        self.assertEqual(
-            publisher.notify("fixture", {}, "fixture/repo", "PINNED-READY")["status"],
-            "already-notified",
-        )
-        self.assertEqual(len(self.posts), 1)
-        # Delivery state lives on the remote ref, not in the local checkout.
-        self.git("update-ref", "-d", f"refs/heads/{publisher.NOTIFY_STATE_REF}")
-        self.assertEqual(
-            publisher.notify("fixture", {}, "fixture/repo", "PINNED-READY")["status"],
-            "already-notified",
-        )
-        self.assertEqual(len(self.posts), 1)
-
-    def test_notification_state_failure_is_reported(self):
-        with patch.object(
-            publisher,
-            "record_notify_state",
-            side_effect=subprocess.CalledProcessError(1, ["git", "push"]),
-        ):
-            result, failed = publisher.sweep(
-                {"fixture": {"mode": "notify-only"}},
-                {"fixture": "PINNED-READY"},
-                "fixture/repo",
-            )
-        self.assertTrue(failed)
-        self.assertEqual(
-            result["fixture"]["status"], "needs-attention (CalledProcessError)"
-        )
-        self.assertEqual(len(self.posts), 1)
-        self.assertEqual(
-            self.git("ls-remote", "origin", f"refs/heads/{publisher.NOTIFY_STATE_REF}"),
-            "",
-        )
-
-    def test_notification_requires_an_identity(self):
-        os.environ.pop("DISCORD_BOT_TOKEN", None)
-        os.environ.pop("DISCORD_CHANNEL_ID", None)
-        registry = {"fixture-ready": {"mode": "notify-only"}}
-        with patch.object(
-            publisher, "discord_post", side_effect=self.real_discord_post
-        ):
-            result, failed = publisher.sweep(
-                registry, {"fixture-ready": "PINNED-READY"}, "fixture/repo"
-            )
-        self.assertTrue(failed)
-        self.assertEqual(
-            result["fixture-ready"]["status"], "needs-attention (ValueError)"
-        )
-        self.assertEqual(self.posts, [])
+    def test_invalid_watcher_cannot_touch_the_tree(self):
+        with self.assertRaises(ValueError):
+            publisher.publish("../fixture", "fixture/repo")
+        self.assertFalse(self.prs)
+        self.assertEqual(self.git("status", "--porcelain"), "")
 
 
 if __name__ == "__main__":

@@ -5,7 +5,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 
@@ -50,10 +49,8 @@ def expected_tree(candidate, base, path):
     return run("git", "write-tree", cwd=candidate, env=environment)
 
 
-def publish(name, spec, repo):
-    if not re.fullmatch(r"[a-z0-9-]+", name):
-        raise ValueError("invalid watcher id")
-    path = module_path(name, spec)
+def publish(name, repo):
+    path = module_path(name)
     paths = {path}
     branch = f"automation/upstream-{name}"
     prs = gh_json(
@@ -142,7 +139,7 @@ def publish(name, spec, repo):
                         main_sha,
                         cwd=candidate,
                     )
-                    remove_module(name, spec, candidate)
+                    remove_module(name, candidate)
                     changed = set(
                         run(
                             "git", "diff", "--cached", "--name-only", cwd=candidate
@@ -174,7 +171,7 @@ def publish(name, spec, repo):
                     )
                     sha = refreshed
             else:
-                remove_module(name, spec, candidate)
+                remove_module(name, candidate)
                 changed = set(
                     run(
                         "git", "diff", "--cached", "--name-only", cwd=candidate
@@ -242,160 +239,14 @@ def publish(name, spec, repo):
             run("git", "worktree", "remove", "--force", str(candidate))
 
 
-NOTIFY_STATE_REF = "automation/upstream-notify-state"
-
-
-def discord_post(content):
-    """Post to the fleet channel through the approved bot identity.
-
-    Every other fleet watcher delivers this way — token in the hermes-env
-    sops secret, channel from modules/service-definitions.nix — instead of
-    per-aspect webhooks. The token stays off argv: curl reads it from a
-    private config file. A missing identity fails the run: a ready notice
-    must not stay silent.
-    """
-    token = os.environ.get("DISCORD_BOT_TOKEN", "").strip()
-    channel = os.environ.get("DISCORD_CHANNEL_ID", "").strip()
-    if not token or not channel:
-        raise ValueError("DISCORD_BOT_TOKEN/DISCORD_CHANNEL_ID are not configured")
-    with tempfile.TemporaryDirectory(prefix="upstream-notify-") as directory:
-        payload = Path(directory) / "payload.json"
-        payload.write_text(json.dumps({"content": content}))
-        config = Path(directory) / "curl-config"
-        config.write_text(
-            f'url = "https://discord.com/api/v10/channels/{channel}/messages"\n'
-            f'header = "Authorization: Bot {token}"\n'
-            'header = "Content-Type: application/json"\n'
-            f'data-binary = "@{payload}"\n'
-        )
-        subprocess.run(
-            [
-                "curl",
-                "--fail",
-                "--silent",
-                "--show-error",
-                "--max-time",
-                "30",
-                "--config",
-                str(config),
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-
-
-def notify_state():
-    listing = run("git", "ls-remote", "origin", f"refs/heads/{NOTIFY_STATE_REF}")
-    if not listing:
-        return None, {}
-    run(
-        "git",
-        "fetch",
-        "--quiet",
-        "--force",
-        "origin",
-        f"refs/heads/{NOTIFY_STATE_REF}:refs/heads/{NOTIFY_STATE_REF}",
-    )
-    return listing.split()[0], json.loads(
-        run("git", "show", f"refs/heads/{NOTIFY_STATE_REF}:state.json")
-    )
-
-
-def record_notify_state(previous, state):
-    # Single-commit state ref. The lease prevents overwriting a concurrent
-    # delivery-state update.
-    with tempfile.TemporaryDirectory(prefix="upstream-notify-state-") as directory:
-        state_file = Path(directory) / "state.json"
-        state_file.write_text(json.dumps(state, sort_keys=True, indent=2) + "\n")
-        environment = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index")}
-        blob = run("git", "hash-object", "-w", str(state_file))
-        run("git", "read-tree", "--empty", env=environment)
-        run(
-            "git",
-            "update-index",
-            "--add",
-            "--cacheinfo",
-            f"100644,{blob},state.json",
-            env=environment,
-        )
-        tree = run("git", "write-tree", env=environment)
-        identity = {
-            "GIT_AUTHOR_NAME": "github-actions[bot]",
-            "GIT_AUTHOR_EMAIL": "41898282+github-actions[bot]@users.noreply.github.com",
-            "GIT_COMMITTER_NAME": "github-actions[bot]",
-            "GIT_COMMITTER_EMAIL": "41898282+github-actions[bot]@users.noreply.github.com",
-        }
-        commit = run(
-            "git",
-            "commit-tree",
-            tree,
-            "-m",
-            "upstream-watch: notify state",
-            env={**environment, **identity},
-        )
-        expected = previous or ""
-        run(
-            "git",
-            "push",
-            f"--force-with-lease=refs/heads/{NOTIFY_STATE_REF}:{expected}",
-            "origin",
-            f"{commit}:refs/heads/{NOTIFY_STATE_REF}",
-        )
-
-
-def notify(name, spec, repo, status):
-    """Deliver a ready notice to Discord once per status change.
-
-    The upstream-watch run summary carries the status every run; the ping
-    exists for time-sensitive candidates. Delivery state lives on the
-    automation/upstream-notify-state ref instead of per-issue comment
-    markers, so no tracked issue is involved. A missing or failing Discord
-    identity fails the run: a ready notice must not stay silent.
-    """
-    previous, state = notify_state()
-    if state.get(name) == status:
-        return {"status": "already-notified"}
-    if name == "free-games-claimer" and status.startswith("upstream-review-required:"):
-        tag = status.split(":", 1)[1]
-        if not re.fullmatch(r"v[0-9]+(?:\.[0-9]+)*", tag):
-            raise ValueError("invalid claimer release")
-        content = (
-            f"Free Games Claimer {tag} includes the Epic checkout fix. "
-            f"Review the dev pin against https://github.com/vogler/free-games-claimer/releases/tag/{tag}"
-        )
-    else:
-        content = (
-            f"CI detected `{status}` for `{name}` on main: the checked-out pin "
-            "contains the upstream fix. Deployment and runtime completion remain "
-            "subject to their own checks. Details: "
-            f"https://github.com/{repo}/actions/workflows/upstream-watch.yml"
-        )
-    discord_post(content)
-    state[name] = status
-    record_notify_state(previous, state)
-    return {"status": "notified"}
-
-
 def sweep(registry, readiness, repo):
     results = {}
     failed = False
-    for name, spec in registry.items():
+    for name in registry:
         status = readiness.get(name, "unavailable (missing detector)")
         try:
-            if spec["mode"] not in ("post-lock", "notify-only"):
-                raise ValueError("unsupported watcher mode")
-            if status == "PINNED-READY" and spec["mode"] == "post-lock":
-                results[name] = publish(name, spec, repo)
-            elif status == "PINNED-READY" and spec["mode"] == "notify-only":
-                results[name] = notify(name, spec, repo, status)
-            elif (
-                name == "free-games-claimer"
-                and spec["mode"] == "notify-only"
-                and status.startswith("upstream-review-required:")
-            ):
-                results[name] = notify(name, spec, repo, status)
+            if status == "PINNED-READY":
+                results[name] = publish(name, repo)
             else:
                 results[name] = {"status": status}
                 if status.startswith("unavailable"):
