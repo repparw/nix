@@ -40,15 +40,13 @@ resource "cloudflare_zero_trust_access_application" "bypass" {
 }
 
 resource "cloudflare_zero_trust_access_application" "service" {
-  for_each                  = var.enable_service_access ? local.protected_services : {}
-  account_id                = var.cf_account_id
-  name                      = each.value.hostname
-  type                      = "self_hosted"
-  domain                    = each.value.hostname
-  allowed_idps              = [var.google_idp_id]
-  auto_redirect_to_identity = true
-  policies                  = [{ id = cloudflare_zero_trust_access_policy.admin.id, precedence = 1 }]
-  session_duration          = contains(var.mfa_services, each.key) ? "4h" : "24h"
+  for_each         = var.enable_service_access ? local.protected_services : {}
+  account_id       = var.cf_account_id
+  name             = each.value.hostname
+  type             = "self_hosted"
+  domain           = each.value.hostname
+  policies         = [{ id = cloudflare_zero_trust_access_policy.admin.id, precedence = 1 }]
+  session_duration = contains(var.mfa_services, each.key) ? "4h" : "24h"
   mfa_config = contains(var.mfa_services, each.key) ? {
     allowed_authenticators = ["totp", "security_key"]
     mfa_disabled           = false
@@ -68,7 +66,8 @@ resource "cloudflare_zero_trust_access_application" "homeassistant" {
   saas_app = {
     auth_type                        = "oidc"
     redirect_uris                    = ["https://${var.services.homeassistant.hostname}/auth/oidc/callback"]
-    grant_types                      = ["authorization_code_with_pkce"]
+    grant_types                      = ["authorization_code"]
+    scopes                           = ["openid", "email", "profile", "groups"]
     allow_pkce_without_client_secret = false
   }
 }
