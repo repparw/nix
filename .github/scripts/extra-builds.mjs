@@ -27,14 +27,19 @@ const hermesBuilds = [
 export function upstreamBuilds(list) {
   const watchers = String(list ?? '').split(',').map(watcher => watcher.trim()).filter(Boolean);
   if (watchers.length === 0) throw new Error('Missing upstream watcher; refusing to skip validation.');
+  const architectures = new Map([
+    ['glance-reddit-proxy', ['arm']],
+  ]);
   const builds = [];
   for (const watcher of watchers) {
     if (!/^[a-z0-9-]+$/.test(watcher)) throw new Error(`Invalid upstream watcher '${watcher}'.`);
-    builds.push({
-      name: `upstream-${watcher}-x86`,
-      runner: 'ubuntu-24.04',
-      command: `python3 .github/scripts/upstream-validate.py ${watcher}`,
-    });
+    for (const arch of architectures.get(watcher) ?? ['x86']) {
+      builds.push({
+        name: `upstream-${watcher}-${arch}`,
+        runner: arch === 'arm' ? 'ubuntu-24.04-arm' : 'ubuntu-24.04',
+        command: `python3 .github/scripts/upstream-validate.py ${watcher}`,
+      });
+    }
   }
   return builds;
 }
