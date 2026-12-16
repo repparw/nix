@@ -16,41 +16,50 @@ export function hermesRevision({ nodes, root }) {
   return locked.rev;
 }
 
-export function stableTags(refs) {
-  const tags = new Map();
-  for (const line of refs.trim().split('\n')) {
-    const [rev, ref] = line.split('\trefs/tags/');
-    if (!ref || !commit.test(rev)) continue;
-    // Annotated tags point at a tag object. Nix locks the peeled commit.
-    const tag = ref.replace(/\^\{\}$/, '');
-    if (stable.test(tag) && (ref !== tag || !tags.has(tag))) tags.set(tag, rev);
-  }
-  return tags;
-}
-
-export function hermesTags() {
-  return stableTags(execFileSync('git', [
-    'ls-remote', '--tags', `https://github.com/${repo}.git`, 'refs/tags/v*',
+export function githubReleases() {
+  const query = `
+    query($endCursor: String) {
+      hermes: repository(owner: "NousResearch", name: "hermes-agent") {
+        latestRelease { ...release }
+        releases(first: 100, after: $endCursor) {
+          nodes { ...release }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+      t3code: repository(owner: "pingdotgg", name: "t3code") {
+        latestRelease { ...release }
+      }
+    }
+    fragment release on Release { tagName isDraft isPrerelease tagCommit { oid } }
+  `;
+  const pages = JSON.parse(execFileSync('gh', [
+    'api', 'graphql', '--paginate', '--slurp', '-f', `query=${query}`,
   ], { encoding: 'utf8' }));
+  return {
+    hermes: pages[0].data.hermes.latestRelease,
+    t3code: pages[0].data.t3code.latestRelease,
+    history: pages.flatMap(page => page.data.hermes.releases.nodes),
+  };
 }
 
-export function stableRelease(name, { tag_name: tag, draft, prerelease }, previous) {
-  if (draft !== false || prerelease !== false || !stable.test(tag)) {
-    throw new Error(`Expected a stable ${name} release, got ${tag}`);
-  }
+function isStable(release) {
+  return release?.isDraft === false && release.isPrerelease === false
+    && stable.test(release.tagName) && commit.test(release.tagCommit?.oid);
+}
+
+export function hermesTag(history, revision) {
+  const release = history.find(item => isStable(item) && item.tagCommit.oid === revision);
+  if (!release) throw new Error(`No stable Hermes release for ${revision}. Use the lock-update workflow.`);
+  return release.tagName;
+}
+
+export function stableRelease(name, release, previous) {
+  if (!isStable(release)) throw new Error(`Expected a stable ${name} release`);
+  const tag = release.tagName;
   if (tag.localeCompare(previous, 'en', { numeric: true }) < 0) {
     throw new Error(`Refusing ${name} downgrade from ${previous} to ${tag}`);
   }
   return tag;
-}
-
-export function selectRelease(release, tags, current) {
-  const previous = [...tags.keys()].find(name => tags.get(name) === current);
-  if (!previous) throw new Error('No stable tag for the current Hermes revision');
-  const tag = stableRelease('Hermes', release, previous);
-  const revision = tags.get(tag);
-  if (!revision) throw new Error(`Missing Hermes tag ${tag}`);
-  return revision;
 }
 
 function t3Url(tag, file) {
@@ -69,10 +78,6 @@ export function t3Release({ nodes, root }) {
   return tag;
 }
 
-function latest(repository) {
-  return JSON.parse(execFileSync('gh', ['api', `repos/${repository}/releases/latest`], { encoding: 'utf8' }));
-}
-
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === '--verify') {
     const candidate = JSON.parse(readFileSync(0, 'utf8'));
@@ -82,14 +87,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(0);
   }
   const lock = JSON.parse(readFileSync('flake.lock', 'utf8'));
-  const release = latest(repo);
-  const revision = selectRelease(release, hermesTags(), hermesRevision(lock));
-  const t3 = stableRelease('T3 Code', latest(t3Repo), t3Release(lock));
+  const { hermes, history, t3code } = githubReleases();
+  const tag = stableRelease('Hermes', hermes, hermesTag(history, hermesRevision(lock)));
+  const revision = hermes.tagCommit.oid;
+  const t3 = stableRelease('T3 Code', t3code, t3Release(lock));
   const options = [
     `--override-input hermes-agent github:${repo}/${revision}`,
     ...Object.entries(manifests).map(([name, file]) => `--override-input ${name} file+${t3Url(t3, file)}`),
   ];
-  console.log(`hermes=${release.tag_name}`);
+  console.log(`hermes=${tag}`);
   console.log(`revision=${revision}`);
   console.log(`t3code=${t3}`);
   console.log(`options=${options.join(' ')}`);
