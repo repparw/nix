@@ -1,66 +1,41 @@
 ---
 name: fleet-operations
-description: Inspect and operate the running NixOS fleet. Use for host diagnostics, retained failures, backup checks and manual runs, production deployment, storage maintenance, or firmware updates; require authorization before changes to live state.
+description: "Inspect running fleet hosts, retained failures, backups or upgrades. Use for authorized live maintenance, deployment, rollback, storage cleanup or firmware work."
 ---
 
-# Fleet operations
+# Operate the running fleet
 
-Use this skill for **live** fleet operations. For proposed configuration
-changes and pre-deployment evaluation, use
-[verify-fleet-change](../verify-fleet-change/SKILL.md). Evaluation and builds
-do not prove runtime health.
+Identify the host, requested outcome and authorization boundary. For proposed changes
+use [verify-fleet-change](../verify-fleet-change/SKILL.md). Inspect first. A
+diagnosis request covers observation only. Starting a service, changing data,
+upgrading, rolling back or rebooting requires authorization for that action.
 
-Discover the actual installed fleet commands instead of assuming this skill
-describes every supported command:
+## Inspect
 
-```sh
-fleet commands --json
-```
+Use `fleet commands --json` to confirm the installed command surface. Select the
+probe that answers the question.
 
-## Select the operation and its boundary
+- `fleet debug <host>` collects a bounded diagnostic bundle. Report unreachable hosts
+  and missing permissions as unknown.
+- `fleet health probe` checks health. Use `--strict` for deployment readiness.
+  Unrelated scheduled jobs and Grafana Cloud availability have separate failure
+  signals. See [monitoring](../../../docs/runbooks/monitoring.md) for missing
+  telemetry.
+- For a
+  [retained failure](../../../docs/runbooks/fleet-operations.md#retained-failures-and-health),
+  inspect `/var/lib/fleet-unit-state/` on the owning host. A successful rerun clears
+  the evidence. Resetting systemd's failed state does not. A missing success stamp
+  leaves health unknown.
+- `fleet backup status` checks the offsite service and timer. Verify
+  [export coverage](../../../docs/runbooks/fleet-operations.md#offsite-backup-coverage-and-consistency)
+  before calling a snapshot complete.
 
-Identify the target host(s), the observed symptom or requested outcome, and
-whether the operation is read-only. Inspect first; do not infer a healthy
-fleet from an unreachable host, a missing status file, or a successful build.
+## Back up or restore
 
-- **Health or alerts:** use `fleet health probe`, `fleet debug <host>`,
-  and the [retained-failure reference](../../../docs/runbooks/fleet-operations.md#retained-failures-and-health).
-- **Backup status or failed exports:** use `fleet backup status`; inspect
-  the [offsite coverage rules](../../../docs/runbooks/fleet-operations.md#offsite-backup-coverage-and-consistency)
-  before taking action.
-- **Upgrades or rollback:** follow
-  [host auto-upgrade](../../../docs/runbooks/fleet-operations.md#host-auto-upgrade).
-- **Storage pressure or generation cleanup:** consult
-  [storage safeguards](../../../docs/runbooks/fleet-operations.md#storage-and-firmware-safeguards).
-- **Firmware maintenance:** discover updates first; treat refresh and install
-  as state-changing operations, separate from ordinary fleet deployments.
-
-Do not start services, back up or prune data, upgrade, roll back,
-collect garbage, or update firmware unless authorized for that action.
-
-## Inspect without changing the fleet
-
-```sh
-fleet health probe
-fleet health probe --strict
-fleet backup status
-fleet debug alpha
-```
-
-Choose only the relevant command(s) and replace `alpha` with the affected
-host. `--strict` checks deployment readiness; it does not make unrelated
-failed jobs or Grafana Cloud availability deployment prerequisites. `fleet
-debug` produces a bounded host diagnostic bundle. Report unreachable or
-permission-limited observations as unknown, not as passing.
-
-For retained scheduled-job failures, inspect
-`/var/lib/fleet-unit-state/` on the owning host. A successful rerun clears
-retained failure evidence; `systemctl reset-failed` alone does not. Read
-[monitoring](../../../docs/runbooks/monitoring.md) for missing telemetry.
-
-## Run a requested backup and establish completeness
-
-On the host that owns the relevant backup unit, after authorization:
+For an authorized offsite run on the owning host, check for overlapping state changes
+first. After an OpenTofu apply, import or repair on Alpha, follow the
+[state recovery procedure](../../../docs/runbooks/host-recovery.md#restore-the-opentofu-state).
+Keep backup execution separate from the infrastructure operation.
 
 ```sh
 sudo systemctl start --wait restic-backups-offsite.service
@@ -68,54 +43,32 @@ journalctl -u restic-backups-offsite.service -n 100 --no-pager
 sudo cat /var/lib/backup-exports/offsite.json
 ```
 
-Inspect both the unit result and export report. An uploaded Restic snapshot
-does not establish a **complete** application backup: stale or failed
-producers can mark the report incomplete and prevent pruning. A successful
-unit status is not a substitute for checking export coverage and freshness.
+Check the unit result, snapshot and matching export report for freshness and failed
+producers. A degraded export can leave an uploaded snapshot incomplete. Preserve
+earlier complete snapshots and the pruning safeguards.
 
-After an authorized OpenTofu state change on Alpha, run the backup
-units in the documented order for offsite staging and upload. Use the [state recovery reference](../../../docs/runbooks/host-recovery.md#restore-the-opentofu-state);
-do not attach backups as hooks to `tofu apply`.
-
-Restoring host or service data is a separate, higher-risk workflow. Read
+Restore requires separate authorization. Use
 [host recovery](../../../docs/runbooks/host-recovery.md) or
-[service restore](../../../docs/runbooks/restore-service-backups.md), and
-prefer isolated restore rehearsal over overwriting live state.
+[service restoration](../../../docs/runbooks/restore-service-backups.md). Rehearse in
+isolation before replacing live data.
 
-## Upgrade only with explicit approval
+## Upgrade or maintain
 
-Each host upgrades itself via `nixos-upgrade.service` (configured in
-`modules/aspects/auto-upgrade.nix`), from the CI-promoted `deploy` branch with
-live-switch rollback. Application health is monitored independently. On the
-target host, the authorized operation to trigger an immediate upgrade is:
+Check the
+[CI-promoted revision](../../../docs/runbooks/fleet-operations.md#host-auto-upgrade)
+on `deploy` against the intended change before an approved upgrade. On the selected
+host run `sudo systemctl start nixos-upgrade.service`. Inspect
+`journalctl -u nixos-upgrade -b --no-pager`, the active revision and service health.
+Check for automatic rollback after activation or connectivity failures. Verify
+affected applications independently. Manual rollback is a separate operation.
 
-```sh
-sudo systemctl start nixos-upgrade.service
-```
+On Pi, preview retention with `pi-generation-retention plan`. Preserve protected
+generations. Avoid `nix-collect-garbage -d`. For firmware, use `fwupdmgr get-updates`
+to inspect available updates. Separate refresh, installation and restart from
+ordinary deployment. Follow the
+[storage and firmware safeguards](../../../docs/runbooks/fleet-operations.md#storage-and-firmware-safeguards)
+before making changes.
 
-Inspect `journalctl -u nixos-upgrade -b --no-pager` and `fleet debug <host>`
-after a failure. Standard NixOS generation rollback (`nixos-rebuild switch
---rollback` or selecting an earlier boot entry) applies if a manual rollback is
-needed.
-
-## Maintain only the requested resource
-
-Preview Pi generation retention first (on Pi):
-
-```sh
-pi-generation-retention plan
-```
-
-Apply retention or run `nix-gc.service` only with authorization. Avoid
-`nix-collect-garbage -d`, which bypasses Pi's retention policy.
-For firmware, inspect with `fwupdmgr get-updates`; refresh, installation,
-and any required restart must be separately scheduled and authorized.
-Use the [storage/firmware reference](../../../docs/runbooks/fleet-operations.md#storage-and-firmware-safeguards)
-for host-specific constraints.
-
-## Report
-
-Record target hosts, operation, approval boundary, commands, before/after
-observations, actual exit statuses, missing evidence, and remaining risks.
-For deployment include the exact revision, reached hosts, and
-post-activation health; never claim fleet-wide success from one healthy host.
+Report each target, approved operation, observed before and after state, exit status,
+missing evidence and recovery action. For upgrades include the actual revision
+reached per host.

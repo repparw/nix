@@ -1,42 +1,44 @@
 ---
 name: manage-page-watchers
-description: Add or debug HTTP page watchers, runtime overrides, silent baselines and failed Discord deliveries on Epsilon.
+description: "Add or debug Epsilon's HTTP page watchers, runtime overrides, silent baselines and queued Discord deliveries."
 ---
 
-# Manage page watchers
+# Manage Epsilon page watchers
 
-For upstream dependency fixes, use [watch-upstream](../watch-upstream/SKILL.md).
+For a flake dependency fix use [watch-upstream](../watch-upstream/SKILL.md). For a
+page change, distinguish a tracked
+[default](../../../modules/aspects/services/automations/_package.nix) from a live
+override. Use [fleet-operations](../fleet-operations/SKILL.md) for authorized host
+work. Starting `urlwatch.service` can deliver every pending report, even if the
+current page check fails.
 
-## Change a watcher
+## Configure and verify
 
-Edit the [defaults](../../../modules/aspects/services/automations/_package.nix)
-or the runtime array in `/home/containers/config/automations/change-watchers.json`.
-Keep the file in place with `[]` when there are no overrides. An entry replaces
-the entire default with the same slug. Use `{"slug":"example","enabled":false}`
-to disable one. Removing that override restores the default.
+The runtime array at `/home/containers/config/automations/change-watchers.json` must
+exist. Keep `[]` when empty. A matching slug replaces the entire default. Use
+`{"slug":"example","enabled":false}` to disable one. Removing the override restores
+its default.
 
-Keep the visible URL stable. urlwatch uses it for cache identity, so two
-active jobs must have distinct visible URLs. Set `fetchUrl` when the request
-target differs. Keep credentials out of reports and URLs.
+Keep each active visible URL unique and stable. It identifies the cache entry. Use
+`fetchUrl` for a different request target. Keep credentials out of URLs, fixtures and
+reports.
 
-Require extractors to exit nonzero without printing a value on incomplete
-pages. Add malformed and successful fixtures. Run the packaged command with
-loopback pages and stub Discord through the flake check.
+Check the [runner](../../../modules/aspects/services/automations/watch.py) for
+supported extraction modes. An incomplete page must make the extractor fail without
+printing a value. Add valid and malformed fixtures. Exercise the packaged runner with
+loopback pages and stubbed Discord from the repo root.
 
 ```sh
 nix build --no-link --no-update-lock-file -L .#checks.x86_64-linux.automations
 ```
 
-## Diagnose delivery
+## Diagnose a missing or repeated message
 
-The first successful observation of a new location is silent. The old
-`change-detection-state.json` remains available for rollback. Preserve
-`cache.db` when correcting a parser so changes remain visible.
-
-After three consecutive failures, urlwatch reports the error to Discord.
-A failed Discord post leaves a private `pending-*.txt` report for the next
-run. Preserve these files. A restart after Discord accepts a message but
-before the file is removed can repeat that message.
-
-Use [fleet-operations](../fleet-operations/SKILL.md) for authorized live
-checks. Starting the service can deliver every queued report.
+- A new location's first successful observation is silent. After three consecutive
+  failures urlwatch reports an error. Preserve `cache.db` across parser repairs. The
+  old `change-detection-state.json` is rollback state.
+- The runner queues a report before advancing the cache. Check for private
+  `pending-*.txt` files and the service's journal. A delivery failure retains the
+  file for retry. Preserve it and redact its contents.
+- If Discord accepted a post before the file was removed, a retry can repeat it.
+  Check delivery evidence before triggering another run.
