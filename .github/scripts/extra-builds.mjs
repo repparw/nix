@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { hermesRevision, hermesTags } from './lock-update.mjs';
+import { githubReleases, hermesRevision, hermesTag } from './lock-update.mjs';
 
 // Caller-side policy for generic extra builds. revision-validation only
 // executes the JSON this planner emits; automation branch names and the
@@ -95,9 +95,7 @@ function hermesChangedInMerge(headRef) {
   const base = JSON.parse(git('show', 'HEAD^1:flake.lock'));
   const revision = hermesRevision(JSON.parse(readFileSync('flake.lock', 'utf8')));
   if (hermesRevision(base) === revision) return false;
-  if (![...hermesTags().values()].includes(revision)) {
-    throw new Error('Hermes must stay on a stable tag. Use the lock-update workflow to select a release.');
-  }
+  hermesTag(githubReleases().history, revision);
   return true;
 }
 
