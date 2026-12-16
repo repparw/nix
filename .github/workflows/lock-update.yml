@@ -1,8 +1,4 @@
 name: lock-update
-# Update flake.lock with DeterminateSystems/update-flake-lock and enable
-# native auto-merge (squash) on the resulting PR. The PR's required checks
-# (validate / gate, conventional-title) gate the merge, and ci.yml promotes
-# deploy on pushes to main, so no custom CI polling or atomic push is needed.
 on:
   schedule:
     - cron: '15 4 * * *'
@@ -41,8 +37,6 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token }}
           branch: automation/flake-lock
-          pr-title: 'chore: update flake inputs'
-          commit-msg: 'chore: update flake inputs'
           pr-body: |
             Automated flake.lock update by DeterminateSystems/update-flake-lock.
 
