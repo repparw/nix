@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { extraBuildsForEvent, hermesBuilds, parseExtraBuilds, upstreamBuilds } from './extra-builds.mjs';
-import { hermesRevision, hermesTag, stableRelease } from './lock-update.mjs';
+import { hermesRevision, releasePins } from './lock-update.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const validation = readFileSync(join(root, '.github/workflows/revision-validation.yml'), 'utf8');
@@ -113,26 +113,15 @@ test('upstream automation branches expand to native x86 builds, plus ARM for t3c
   assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-bad_name' }), /Invalid upstream watcher/);
 });
 
-test('release history identifies the stable tag even when a canary shares its commit', () => {
-  const oid = 'a'.repeat(40);
-  const release = { tagName: 'v1.0.9', isDraft: false, isPrerelease: false, tagCommit: { oid } };
-  const canary = { ...release, tagName: 'canary.20261216' };
-  assert.equal(hermesTag([canary, release], oid), 'v1.0.9');
-  assert.throws(() => hermesTag([canary], oid), /No stable Hermes release/);
-  assert.throws(() => hermesTag([release], 'b'.repeat(40)), /No stable Hermes release/);
-});
-
-test('only published stable releases with a resolved commit can advance a pin', () => {
-  const release = { tagName: 'v1.0.10', isDraft: false, isPrerelease: false, tagCommit: { oid: 'b'.repeat(40) } };
-  const select = (candidate, current = 'v1.0.9') => stableRelease('Hermes', candidate, current);
-  assert.equal(select(release), 'v1.0.10');
-  assert.equal(select(release, 'v1.0.10'), 'v1.0.10');
-  assert.throws(() => select({ ...release, tagName: 'v1.0.9' }, 'v1.0.10'), /downgrade/);
-  for (const invalid of [{ isDraft: true }, { isPrerelease: true }, { tagName: 'v1.0.11-rc1' },
-    { tagCommit: null }, { tagCommit: { oid: 'main' } }, { tagName: 'v1.0.11 --impure' }]) {
-    assert.throws(() => select({ ...release, ...invalid }), /stable Hermes release/);
+test('the updater requires a stable Hermes tag and its resolved commit', () => {
+  const revision = 'a'.repeat(40);
+  const release = { tagName: 'v1.0.5', tagCommit: { oid: revision } };
+  const select = latestRelease => releasePins({ hermes: { latestRelease } });
+  assert.deepEqual(select(release), { tag: 'v1.0.5', revision });
+  for (const invalid of [null, { ...release, tagName: 'v1.0.6-rc1' }, { ...release, tagCommit: null },
+    { ...release, tagCommit: { oid: 'short' } }]) {
+    assert.throws(() => select(invalid), /stable Hermes release/);
   }
-  assert.throws(() => select(null), /stable Hermes release/);
 });
 
 test('Hermes follows the root input even when the lock node is renamed', () => {

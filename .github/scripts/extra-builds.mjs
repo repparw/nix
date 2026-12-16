@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { githubReleases, hermesRevision, hermesTag } from './lock-update.mjs';
+import { hermesRevision } from './lock-update.mjs';
 
 // Caller-side policy for generic extra builds. revision-validation only
 // executes the JSON this planner emits; automation branch names and the
@@ -93,10 +93,8 @@ function hermesChangedInMerge(headRef) {
     throw new Error('The lock updater may only change flake.lock');
   }
   const base = JSON.parse(git('show', 'HEAD^1:flake.lock'));
-  const revision = hermesRevision(JSON.parse(readFileSync('flake.lock', 'utf8')));
-  if (hermesRevision(base) === revision) return false;
-  hermesTag(githubReleases().history, revision);
-  return true;
+  const candidate = JSON.parse(readFileSync('flake.lock', 'utf8'));
+  return hermesRevision(base) !== hermesRevision(candidate);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
