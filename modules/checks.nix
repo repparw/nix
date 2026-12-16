@@ -583,8 +583,6 @@
               registryNames = config: lib.attrNames config.modules.services.definitions;
               fleetRegistryMatches =
                 registryNames alpha == registryNames pi && registryNames alpha == registryNames epsilon;
-              accessControl =
-                epsilon.containers.authelia.config.services.authelia.instances.main.settings.access_control;
 
               evalDefinition =
                 definition:
@@ -683,10 +681,10 @@
                 };
               };
 
-              hasAccessPolicy =
-                rules: host: policy:
-                builtins.any (rule: builtins.elem host rule.domain && rule.policy == policy) rules;
-
+              epsilonPolicy = mkIngressPolicy {
+                inherit definitions domain;
+                serviceUrl = name: "http://${name}";
+              };
               healthcheckBypassMatches = lib.all (
                 name:
                 let
@@ -695,12 +693,7 @@
                 service.healthcheck == null
                 || service.auth == "bypass"
                 || service.hostname == null
-                || builtins.any (
-                  rule:
-                  rule.domain == [ "${service.hostname}.${domain}" ]
-                  && rule.policy == "bypass"
-                  && builtins.elem "^${lib.escapeRegex service.healthcheck}([?].*)?$" (rule.resources or [ ])
-                ) accessControl.rules
+                || builtins.elem service.healthcheck epsilonPolicy.tunnel.services.${name}.bypass_paths
               ) (lib.attrNames definitions);
 
               validationMatches =
@@ -730,11 +723,13 @@
                 &&
                   epsilon.services.traefik.dynamicConfigOptions.http.middlewares.strip-access-headers.headers.customRequestHeaders."Cf-Access-Authenticated-User-Email"
                   == ""
-                && hasAccessPolicy matrixPolicy.authelia.rules "bypass.example.test" "bypass"
-                && hasAccessPolicy matrixPolicy.authelia.rules "one.example.test" "one_factor"
-                && hasAccessPolicy matrixPolicy.authelia.rules "two.example.test" "two_factor"
+                && matrixPolicy.tunnel.services.bypass.auth == "bypass"
+                && matrixPolicy.tunnel.services.one.auth == "one_factor"
+                && matrixPolicy.tunnel.services.two.auth == "two_factor"
                 && !unsupportedExternal.success
-                && !(builtins.any (rule: builtins.elem "null.example.test" rule.domain) sparsePolicy.authelia.rules)
+                && !(sparsePolicy.tunnel.services ? paperless)
+                && !(epsilonPolicy.tunnel.services ? authelia)
+                && !(epsilonPolicy.tunnel.services ? jellyfin)
                 && healthcheckBypassMatches;
 
               remoteConnector = epsilon.systemd.services.cloudflared-tunnel-epsilon-edge-remote.serviceConfig;
