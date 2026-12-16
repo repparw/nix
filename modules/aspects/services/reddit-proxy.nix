@@ -34,7 +34,10 @@
             };
           };
 
-          systemd.services.tinyproxy.after = [ "tailscaled.service" ];
+          systemd.services.tinyproxy = {
+            after = [ "tailscaled.service" ];
+            serviceConfig.RestartSec = "10s";
+          };
         };
       };
   };
