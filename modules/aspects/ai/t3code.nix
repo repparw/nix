@@ -134,7 +134,10 @@
           enableMcpIntegration = true;
           package = lib.mkDefault (if pkgs ? t3code-desktop then pkgs.t3code-desktop else pkgs.t3code);
 
-          userSettings.providerInstances = providerInstances;
+          userSettings = {
+            inherit providerInstances;
+            workflowsEnabled = true;
+          };
 
           server.enable = true;
         };
@@ -145,6 +148,8 @@
           '')
           osConfig.sops.secrets.instaboxEnv.path
         ];
+
+        home.file.".t3/workflows/t3-link-renewal.ts".source = ../../scripts/t3-link-renewal.ts;
       };
   };
 
