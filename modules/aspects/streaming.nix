@@ -14,12 +14,13 @@ let
     fi
   '';
 
-  moonshineStreaming = ''
+  moonshineStreaming = user: ''
     moonshine_streaming() {
       local since last
-      systemctl is-active --quiet moonshine || return 1
-      since=$(date -d "$(systemctl show moonshine -p ActiveEnterTimestamp --value 2>/dev/null)" +%s 2>/dev/null) || return 1
-      last=$(journalctl -u moonshine --no-pager -o short-unix --since "@$since" \
+      local unit=${lib.escapeShellArg "moonshine@${user}.service"}
+      systemctl is-active --quiet "$unit" || return 1
+      since=$(date -d "$(systemctl show "$unit" -p ActiveEnterTimestamp --value 2>/dev/null)" +%s 2>/dev/null) || return 1
+      last=$(journalctl -u "$unit" --no-pager -o short-unix --since "@$since" \
         --grep "session::manager: (Starting session streams|Session stopped (by user|unexpectedly))" -n 1 2>/dev/null |
         awk -v s="$since" '$1 >= s' |
         tail -n 1) || return 1
@@ -194,7 +195,7 @@ in
             printf 'steam-tray: %s\n' "$*" >&2
           }
 
-          ${moonshineStreaming}
+          ${moonshineStreaming osConfig.services.moonshine.user}
 
           sleep 10
 
@@ -215,6 +216,8 @@ in
       systemd.user.services.steam-tray = {
         Unit = {
           Description = "Desktop Steam (tray)";
+          # Restarting this unit during activation can terminate a local game.
+          X-SwitchMethod = "keep-old";
           After = [ "graphical-session.target" ];
           PartOf = [ "graphical-session.target" ];
         };
