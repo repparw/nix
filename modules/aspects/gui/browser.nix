@@ -27,7 +27,7 @@ in
   };
 
   den.aspects.gui.provides.browser = {
-    nixos = { config, ... }: {
+    nixos = {
       nixpkgs.overlays = [
         inputs.firefox-addons.overlays.default
         (final: prev: {
@@ -42,14 +42,9 @@ in
         })
       ];
 
-      # Chromium settles policy reloads using file mtimes. Store symlinks keep
-      # epoch mtimes and let a directory-enumeration race publish empty policy.
+      # We generate this file ourselves. Chromium needs a fresh mtime to
+      # settle policy reloads, so copy it even after NixOS fixes its files.
       environment.etc."chromium/policies/managed/helium-nixos.json".mode = "0644";
-      environment.etc."chromium/policies/managed/extra.json" =
-        lib.mkIf (config.programs.chromium.enable && config.programs.chromium.extraOpts != { })
-          {
-            mode = "0644";
-          };
       environment.etc."chromium/policies/managed/helium-nixos.json".text = builtins.toJSON {
         BrowserSignin = 0;
         PasswordManagerEnabled = false;
