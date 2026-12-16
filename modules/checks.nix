@@ -708,8 +708,18 @@
 
               ingressPolicyMatches =
                 !(matrixPolicy.traefik.routers.bypass ? middlewares)
-                && matrixPolicy.traefik.routers.one.middlewares == [ "authelia" ]
-                && matrixPolicy.traefik.routers.two.middlewares == [ "authelia" ]
+                &&
+                  lib.all
+                    (
+                      router:
+                      !(router ? middlewares)
+                      && lib.hasInfix "Cf-Access-Jwt-Assertion" router.rule
+                      && lib.hasInfix "Cf-Access-Authenticated-User-Email" router.rule
+                    )
+                    [
+                      matrixPolicy.traefik.routers.one
+                      matrixPolicy.traefik.routers.two
+                    ]
                 && matrixPolicy.traefik.routers.one.entryPoints == [ "tunnel" ]
                 && matrixPolicy.traefik.routers.two.entryPoints == [ "tunnel" ]
                 && epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless.entryPoints == [ "tunnel" ]
@@ -727,16 +737,29 @@
                 && !(builtins.any (rule: builtins.elem "null.example.test" rule.domain) sparsePolicy.authelia.rules)
                 && healthcheckBypassMatches;
 
-              edgeTunnel = epsilon.services.cloudflared.tunnels.epsilon-edge;
+              remoteConnector = epsilon.systemd.services.cloudflared-tunnel-epsilon-edge-remote.serviceConfig;
               tunnelRoutingMatches =
-                builtins.hasAttr domain edgeTunnel.ingress
-                && lib.all (
-                  host:
-                  edgeTunnel.ingress.${host}.service == "https://127.0.0.1:8443"
-                  && edgeTunnel.ingress.${host}.originRequest.originServerName == host
-                  && edgeTunnel.ingress.${host}.originRequest.noTLSVerify != true
-                ) (lib.attrNames edgeTunnel.ingress)
-                && edgeTunnel.default == "http_status:404"
+                !(epsilon.systemd.services ? cloudflared-tunnel-epsilon-edge)
+                && lib.hasInfix "--disable-path-normalization=false" remoteConnector.ExecStart
+                && lib.hasInfix "--token-file %d/token" remoteConnector.ExecStart
+                &&
+                  lib.all
+                    (
+                      name:
+                      let
+                        routers = epsilon.services.traefik.dynamicConfigOptions.http.routers;
+                        bypass = routers."${name}-bypass";
+                      in
+                      bypass.priority > routers.${name}.priority
+                      && bypass.entryPoints == [ "tunnel" ]
+                      && bypass.middlewares == [ "strip-access-headers" ]
+                    )
+                    [
+                      "prowlarr"
+                      "paperless"
+                      "miniflux"
+                      "wealthfolio"
+                    ]
                 && epsilon.services.traefik.staticConfigOptions.entryPoints.tunnel.address == "127.0.0.1:8443"
                 && !epsilon.services.ddclient.enable;
 
