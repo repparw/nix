@@ -37,11 +37,11 @@ export TF_VAR_enable_remote_tunnel=true
 tofu plan -out=change.tfplan
 ```
 
-Review the plan before applying it. The proxied apex targets `epsilon-edge-remote` and the wildcard follows the apex. Keep Jellyfin outside the tunnel. Restore a known good ingress configuration through this root if a route breaks. Changing DNS back to the old tunnel would require restoring its connector first.
+Review the plan before applying it. The proxied apex targets `epsilon-edge-remote` and the wildcard follows the apex. Keep Jellyfin outside the tunnel. Restore a known good ingress configuration through this root if a route breaks. The former local tunnel has been deleted. Its UUID cannot serve as a DNS rollback target.
 
 The connector validates the application audience before Traefik handles a protected request. Keep the listener on loopback. Miniflux maps the owner's Access email to the existing account and trusts only the host side of its container link. Keep API and health routes separate and strip identity headers on them. Disabling local authentication globally in Miniflux also disables Basic Auth for API clients.
 
-To roll back the Miniflux change, restore the previous Epsilon generation. Verify the RSS web page still requires Access, the health check returns 200 and an anonymous request to `/v1/me` returns 401. To restore the former auth hostname as well, restore its registry entry and apply the reviewed tunnel plan after the origin is healthy.
+To roll back Miniflux proxy login, restore an Epsilon generation that still uses the remote tunnel and predates proxy login. Verify the RSS web page still requires Access, the health check returns 200 and an anonymous request to `/v1/me` returns 401.
 
 ## Regenerate the service inputs
 
