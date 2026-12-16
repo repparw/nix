@@ -116,6 +116,12 @@ let
 in
 {
   options.modules.services = {
+    extraReservedPorts = mkOption {
+      type = types.listOf types.port;
+      default = [ ];
+      description = "Additional fixed host ports to exclude from automatic local port allocation.";
+    };
+
     rootDir = mkOption {
       type = types.path;
       default = "/home/containers";

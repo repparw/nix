@@ -5,6 +5,8 @@
   ...
 }:
 let
+  hosts = lib.concatMapAttrs (_system: hosts: hosts) den.hosts;
+
   gitAliases = {
     g = "git";
 
@@ -120,6 +122,10 @@ in
         lib,
         ...
       }:
+      let
+        moshAlias =
+          name: "${lib.getExe' pkgs.mosh "mosh"} --port=${toString hosts.${name}.moshPort} ${name}";
+      in
       {
         programs.btop.enable = true;
 
@@ -196,9 +202,9 @@ in
           df = "${lib.getExe duf} -hide-mp /home/containers/\\* -only local";
           du = "${lib.getExe dust} -x";
 
-          rpi = "${lib.getExe' mosh "mosh"} -P 60001 pi";
-          pc = "${lib.getExe' mosh "mosh"} -P 60000 alpha";
-          eps = "${lib.getExe' mosh "mosh"} -P 60002 epsilon";
+          rpi = moshAlias "pi";
+          pc = moshAlias "alpha";
+          eps = moshAlias "epsilon";
 
           ns = "${lib.getExe nix-search-tv} print | fzf --preview '${lib.getExe nix-search-tv} preview {}' --scheme history";
         });
