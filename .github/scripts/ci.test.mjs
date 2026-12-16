@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { extraBuildsForEvent, hermesBuilds, parseExtraBuilds, upstreamBuilds } from './extra-builds.mjs';
+import { hermesRevision, releasePins } from './lock-update.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const validation = readFileSync(join(root, '.github/workflows/revision-validation.yml'), 'utf8');
@@ -112,8 +113,28 @@ test('upstream automation branches expand to native x86 builds, plus ARM for t3c
   assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-bad_name' }), /Invalid upstream watcher/);
 });
 
-test('hermes automation branches expand to native ARM and x86 package builds', () => {
-  const builds = extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/hermes-stable' });
+test('the updater requires a stable Hermes tag and its resolved commit', () => {
+  const revision = 'a'.repeat(40);
+  const release = { tagName: 'v1.0.5', tagCommit: { oid: revision } };
+  const select = latestRelease => releasePins({ hermes: { latestRelease } });
+  assert.deepEqual(select(release), { tag: 'v1.0.5', revision });
+  for (const invalid of [null, { ...release, tagName: 'v1.0.6-rc1' }, { ...release, tagCommit: null },
+    { ...release, tagCommit: { oid: 'short' } }]) {
+    assert.throws(() => select(invalid), /stable Hermes release/);
+  }
+});
+
+test('Hermes follows the root input even when the lock node is renamed', () => {
+  const locked = { type: 'github', owner: 'NousResearch', repo: 'hermes-agent', rev: 'a'.repeat(40) };
+  const lock = { root: 'root', nodes: { root: { inputs: { 'hermes-agent': 'agent_2' } }, agent_2: { locked } } };
+  assert.equal(hermesRevision(lock), locked.rev);
+  locked.owner = 'someone-else';
+  assert.throws(() => hermesRevision(lock));
+});
+
+test('a Hermes revision change selects native ARM and x86 builds on the lock PR', () => {
+  const event = { eventName: 'pull_request', headRef: 'automation/flake-lock' };
+  const builds = extraBuildsForEvent({ ...event, hermesChanged: true });
   assert.deepEqual(builds, hermesBuilds);
   assert.deepEqual(builds.map(build => [build.name, build.runner]), [
     ['hermes-epsilon-server', 'ubuntu-24.04-arm'],
@@ -121,8 +142,9 @@ test('hermes automation branches expand to native ARM and x86 package builds', (
   ]);
   assert.match(builds[0].command, /\.epsilon\.config\.containers\.hermes\.config\.services\.hermes-agent\.package/);
   assert.match(builds[1].command, /\.alpha\.config\.home-manager\.users\.repparw\.modules\.hermes-desktop\.package/);
-  assert.deepEqual(extraBuildsForEvent({ eventName: 'pull_request', headRef: 'feat/example' }), []);
-  assert.deepEqual(extraBuildsForEvent({ eventName: 'push', headRef: 'automation/hermes-stable' }), []);
+  assert.deepEqual(extraBuildsForEvent(event), []);
+  assert.deepEqual(extraBuildsForEvent({ ...event, headRef: 'feat/example', hermesChanged: true }), builds);
+  assert.deepEqual(extraBuildsForEvent({ eventName: 'push', hermesChanged: true }), []);
 });
 
 test('manual dispatch extra builds are validated JSON with a runner allowlist', () => {
@@ -131,7 +153,7 @@ test('manual dispatch extra builds are validated JSON with a runner allowlist', 
   assert.deepEqual(
     extraBuildsForEvent({
       eventName: 'workflow_dispatch',
-      headRef: 'automation/hermes-stable',
+      headRef: 'automation/flake-lock',
       extraBuilds: '[{"name":"mine","runner":"ubuntu-24.04-arm","command":"true","ignored":1}]',
     }),
     [{ name: 'mine', runner: 'ubuntu-24.04-arm', command: 'true' }],

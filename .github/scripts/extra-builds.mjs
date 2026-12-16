@@ -1,5 +1,7 @@
-import { appendFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { hermesRevision } from './lock-update.mjs';
 
 // Caller-side policy for generic extra builds. revision-validation only
 // executes the JSON this planner emits; automation branch names and the
@@ -75,14 +77,24 @@ export function parseExtraBuilds(raw) {
   });
 }
 
-export function extraBuildsForEvent({ eventName, headRef = '', extraBuilds = '' } = {}) {
+export function extraBuildsForEvent({ eventName, headRef = '', extraBuilds = '', hermesChanged = false } = {}) {
   if (eventName === 'workflow_dispatch') return parseExtraBuilds(extraBuilds);
   if (eventName !== 'pull_request') return [];
-  if (headRef === 'automation/hermes-stable') return hermesBuilds.map(build => ({ ...build }));
+  const builds = hermesChanged ? [...hermesBuilds] : [];
   if (headRef.startsWith('automation/upstream-')) {
-    return upstreamBuilds(headRef.slice('automation/upstream-'.length));
+    builds.push(...upstreamBuilds(headRef.slice('automation/upstream-'.length)));
   }
-  return [];
+  return builds;
+}
+
+function hermesChangedInMerge(headRef) {
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+  if (headRef === 'automation/flake-lock' && git('diff', '--name-only', 'HEAD^1', 'HEAD').trim() !== 'flake.lock') {
+    throw new Error('The lock updater may only change flake.lock');
+  }
+  const base = JSON.parse(git('show', 'HEAD^1:flake.lock'));
+  const candidate = JSON.parse(readFileSync('flake.lock', 'utf8'));
+  return hermesRevision(base) !== hermesRevision(candidate);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -90,6 +102,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const builds = extraBuildsForEvent({
       eventName: process.env.EVENT_NAME,
       headRef: process.env.HEAD_REF ?? '',
+      hermesChanged: process.env.EVENT_NAME === 'pull_request' && hermesChangedInMerge(process.env.HEAD_REF),
       extraBuilds: process.env.EXTRA_BUILDS_INPUT ?? '',
     });
     const output = `extra_builds=${JSON.stringify(builds)}\n`;

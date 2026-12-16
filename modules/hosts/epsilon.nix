@@ -5,7 +5,7 @@
 }:
 {
   flake-file.inputs.hermes-agent = {
-    url = "github:NousResearch/hermes-agent/v1.0.4";
+    url = "github:NousResearch/hermes-agent";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 

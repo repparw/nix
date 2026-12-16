@@ -312,7 +312,6 @@
       },
       "original": {
         "owner": "NousResearch",
-        "ref": "v1.0.4",
         "repo": "hermes-agent",
         "type": "github"
       }
