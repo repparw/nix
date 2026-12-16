@@ -596,11 +596,11 @@
     "personal-skills": {
       "flake": false,
       "locked": {
-        "lastModified": 1797457379,
+        "lastModified": 1797457395,
         "narHash": "sha256-6SJnxchoOJlw/KN+I6U62UxOJsD9PFGOGpiOvDQwQ5s=",
         "owner": "repparw",
         "repo": "skills",
-        "rev": "ae80147eeeb35ce93ce90b86768e1ac712d0e2ff",
+        "rev": "33bbc1a01b0f3269d776026f449f25064f762205",
         "type": "github"
       },
       "original": {
