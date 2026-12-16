@@ -21,7 +21,12 @@ BODY = "set -euo pipefail\n" + "\n".join(LINES[CUT:])
 
 def instance(ids):
     """A /api/model snapshot in the shape the watcher consumes."""
-    return {"data": [{"id": i, "enabled": True, "status": "active"} for i in ids]}
+    return {
+        "data": [
+            {"providerID": provider, "id": model, "enabled": True, "status": "active"}
+            for provider, model in (key.split("/", 1) for key in ids)
+        ]
+    }
 
 
 INSTANCE = instance(
@@ -59,8 +64,13 @@ case "$*" in
 esac
 """
 
+ID = """#!/usr/bin/env bash
+[ "$*" = "-g repparw" ] || exit 80
+echo "$PRIMARY_GID"
+"""
+
 SETPRIV = """#!/usr/bin/env bash
-[ "$1" = "--reuid=repparw" ] && [ "$2" = "--regid=repparw" ] &&
+[ "$1" = "--reuid=repparw" ] && [ "$2" = "--regid=$PRIMARY_GID" ] &&
   [ "$3" = "--init-groups" ] && [ "$4" = "--" ] || exit 81
 shift 4
 exec "$@"
@@ -86,6 +96,7 @@ class FreeModelWatch(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(prefix="free-model-watch-test-"))
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.root)]))
         for name, text in (
+            ("id", ID),
             ("opencode", OPENCODE),
             ("setpriv", SETPRIV),
             ("discord-notify", NOTIFY),
@@ -103,6 +114,7 @@ class FreeModelWatch(unittest.TestCase):
             "CALLS": str(self.calls),
             "STATE_DIRECTORY": str(self.root / "state"),
             "HOSTNAME": "test-host",
+            "PRIMARY_GID": "7301",
             "INSTANCE_FIXTURE": str(self.root / "absent"),
             "OPENCODE_BIN": str(self.root / "bin" / "opencode"),
             "OPENCODE_HOME": str(self.root),
@@ -157,12 +169,30 @@ cat "$SEQUENCE_DIR/$count.json"
 
     def assert_unavailable_keeps_baseline(self):
         result = self.run_watch()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("no free-model catalog change", result.stdout)
         self.assertIn("instance-free catalog unavailable", result.stderr)
         self.assertEqual(self.snapshot().splitlines(), BASELINE)
         self.assertEqual(
             [line for line in self.actions() if line.startswith("post")], []
         )
+
+    def test_provider_identity_and_primary_group(self):
+        self.env["PRIMARY_GID"] = "9202"
+        self.fixture(instance(("a/vendor/model:free", "b/vendor/model:free")))
+        result = self.run_watch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.snapshot().splitlines(), ["a/vendor/model:free", "b/vendor/model:free"]
+        )
+
+    def test_empty_or_unqualified_catalog_is_not_a_removal(self):
+        self.fixture(INSTANCE)
+        self.assertEqual(self.run_watch().returncode, 0)
+        for payload in (instance(()), {"data": [{"id": "model:free"}]}):
+            with self.subTest(payload=payload):
+                self.fixture(payload)
+                self.assert_unavailable_keeps_baseline()
 
     def test_appearance_and_disappearance_notify(self):
         self.fixture(INSTANCE)
@@ -302,7 +332,7 @@ cat "$SEQUENCE_DIR/$count.json"
         valid = json.dumps(INSTANCE_NEW)
         # Cut mid-record: the surviving prefix still parses as far as
         # "nous-portal/three:free" under a streaming parser.
-        truncated = valid[: valid.index("opencode/model-newthing-free") - 2]
+        truncated = valid[: valid.index("model-newthing-free") - 2]
         path = self.root / "truncated.json"
         path.write_text(truncated)
         self.env["INSTANCE_FIXTURE"] = str(path)
@@ -316,7 +346,7 @@ cat "$SEQUENCE_DIR/$count.json"
         self.assertEqual(self.run_watch().returncode, 0)
 
         valid = json.dumps(INSTANCE_NEW)
-        truncated = valid[: valid.index("opencode/model-newthing-free") - 2]
+        truncated = valid[: valid.index("model-newthing-free") - 2]
         self.scripted_instance([truncated, INSTANCE_NEW, INSTANCE_NEW])
 
         result = self.run_watch()
@@ -352,7 +382,7 @@ cat "$SEQUENCE_DIR/$count.json"
         self.fixture(INSTANCE)
         self.assertEqual(self.run_watch().returncode, 0)
         self.calls.write_text("")
-        self.fixture(instance(()))
+        self.fixture(instance(("opencode/paid",)))
         result = self.run_watch()
         self.assertEqual(result.returncode, 0, result.stderr)
         posts = [line for line in self.actions() if line.startswith("post ")]
