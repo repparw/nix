@@ -5,7 +5,6 @@ description: "Add, track or retire a temporary workaround, override, patch or he
 
 # Track an upstream fix
 
-For HTTP page changes use [manage-page-watchers](../manage-page-watchers/SKILL.md).
 For a dependency issue, check upstream reports and the exact locked revision first.
 Establish what behavior is missing and what would prove the workaround obsolete.
 

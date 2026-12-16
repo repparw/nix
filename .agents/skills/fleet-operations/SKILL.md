@@ -32,10 +32,7 @@ probe that answers the question.
 
 ## Back up or restore
 
-For an authorized offsite run on the owning host, check for overlapping state changes
-first. After an OpenTofu apply, import or repair on Alpha, follow the
-[state recovery procedure](../../../docs/runbooks/host-recovery.md#restore-the-opentofu-state).
-Keep backup execution separate from the infrastructure operation.
+Before an authorized offsite run, check for overlapping state changes on the owning host.
 
 ```sh
 sudo systemctl start --wait restic-backups-offsite.service
