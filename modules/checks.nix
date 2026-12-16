@@ -710,6 +710,16 @@
                 !(matrixPolicy.traefik.routers.bypass ? middlewares)
                 && matrixPolicy.traefik.routers.one.middlewares == [ "authelia" ]
                 && matrixPolicy.traefik.routers.two.middlewares == [ "authelia" ]
+                && matrixPolicy.traefik.routers.one.entryPoints == [ "tunnel" ]
+                && matrixPolicy.traefik.routers.two.entryPoints == [ "tunnel" ]
+                && epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless.entryPoints == [ "tunnel" ]
+                &&
+                  epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless-bypass.middlewares == [
+                    "strip-access-headers"
+                  ]
+                &&
+                  epsilon.services.traefik.dynamicConfigOptions.http.middlewares.strip-access-headers.headers.customRequestHeaders."Cf-Access-Authenticated-User-Email"
+                  == ""
                 && hasAccessPolicy matrixPolicy.authelia.rules "bypass.example.test" "bypass"
                 && hasAccessPolicy matrixPolicy.authelia.rules "one.example.test" "one_factor"
                 && hasAccessPolicy matrixPolicy.authelia.rules "two.example.test" "two_factor"

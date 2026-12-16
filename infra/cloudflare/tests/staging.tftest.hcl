@@ -36,8 +36,8 @@ run "stage1_policies_and_ha_oidc" {
   }
 
   assert {
-    condition     = cloudflare_zero_trust_access_application.homeassistant.saas_app.grant_types == tolist(["authorization_code_with_pkce"]) && cloudflare_zero_trust_access_application.homeassistant.saas_app.allow_pkce_without_client_secret == false
-    error_message = "Home Assistant OIDC must require authorization_code_with_pkce with a client secret."
+    condition     = cloudflare_zero_trust_access_application.homeassistant.saas_app.grant_types == tolist(["authorization_code"]) && cloudflare_zero_trust_access_application.homeassistant.saas_app.allow_pkce_without_client_secret == false
+    error_message = "Home Assistant OIDC must advertise authorization_code with a client secret for auth_oidc discovery compatibility."
   }
 
   assert {
@@ -78,9 +78,9 @@ run "stage2_default_one_factor_and_tight_bypasses" {
   assert {
     condition = alltrue([
       for _, app in cloudflare_zero_trust_access_application.service :
-      app.allowed_idps == toset(["11111111-2222-3333-4444-555555555555"]) && app.auto_redirect_to_identity == true
+      app.allowed_idps == null && app.auto_redirect_to_identity == null
     ])
-    error_message = "Every protected service must allow only the Google IdP (no Cloudflare Account IdP or One-Time PIN)."
+    error_message = "Self-hosted apps must inherit all configured Cloudflare Access IdPs (managed in Zero Trust dashboard)."
   }
 
   assert {

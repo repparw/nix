@@ -88,8 +88,45 @@ let
       service = name;
     }
     // lib.optionalAttrs (authMiddleware service != [ ]) {
+      entryPoints = [ "tunnel" ];
       middlewares = authMiddleware service;
     };
+  healthcheckWebsecureRouters =
+    lib.mapAttrs'
+      (
+        name: service:
+        lib.nameValuePair "${name}-healthcheck" {
+          entryPoints = [ "websecure" ];
+          rule = "Host(`${service.hostname}.${domain}`) && Path(`${service.healthcheck}`)";
+          service = name;
+          middlewares = [ "strip-access-headers" ];
+        }
+      )
+      (
+        lib.filterAttrs (
+          _: service:
+          service.hostname != null && (service.healthcheck or null) != null && authMiddleware service != [ ]
+        ) definitions
+      );
+  paperlessBypassRouter = lib.optionalAttrs (hasServiceHost "paperless") {
+    paperless-bypass = {
+      entryPoints = [ "tunnel" ];
+      rule =
+        "Host(`${serviceHost "paperless"}`) && ("
+        + lib.concatStringsSep " || " (
+          [
+            "PathPrefix(`/api/`)"
+            "PathPrefix(`/share/`)"
+          ]
+          ++ lib.optional (
+            (definitions.paperless.healthcheck or null) != null
+          ) "Path(`${definitions.paperless.healthcheck}`)"
+        )
+        + ")";
+      service = "paperless";
+      middlewares = [ "strip-access-headers" ];
+    };
+  };
   mkBackend = name: {
     loadBalancer.servers = [ { url = serviceUrl name; } ];
   };
@@ -127,13 +164,21 @@ else
     };
 
     traefik = {
-      routers = lib.mapAttrs mkRouter routableDefinitions // {
-        glance = {
-          rule = "Host(`${domain}`)";
-          service = "glance";
+      routers =
+        lib.mapAttrs mkRouter routableDefinitions
+        // healthcheckWebsecureRouters
+        // paperlessBypassRouter
+        // {
+          glance = {
+            rule = "Host(`${domain}`)";
+            service = "glance";
+          };
         };
-      };
       middlewares = {
+        strip-access-headers.headers.customRequestHeaders = {
+          "Cf-Access-Authenticated-User-Email" = "";
+          "Remote-User" = "";
+        };
         authelia.forwardAuth = {
           address = "${serviceUrl "authelia"}/api/authz/forward-auth";
           trustForwardHeader = true;
