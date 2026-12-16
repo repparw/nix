@@ -76,6 +76,16 @@
       let
         json5 = pkgs.python3Packages.toPythonApplication pkgs.python3Packages.json5;
 
+        bashEnv = pkgs.writeText "t3code-bash-env" ''
+          # Pass through launcher scripts and activate once in the command shell.
+          [[ -n ''${BASH_EXECUTION_STRING-} ]] || return 0
+          unset BASH_ENV
+          # direnv sets DIRENV_WATCHES before it starts Bash to evaluate an .envrc.
+          [[ -v DIRENV_WATCHES && ! -v DIRENV_DIR ]] && return 0
+          # Even a blocked .envrc can emit the commands to unload the previous directory.
+          eval "$(${lib.getExe config.programs.direnv.package} export bash)"
+        '';
+
         antigravity = {
           driver = "antigravity";
           enabled = true;
@@ -190,6 +200,7 @@
         systemd.user.services.t3code.Service.EnvironmentFile = [
           (pkgs.writeText "t3code-environment" ''
             CODEX_HOME=${config.xdg.configHome}/codex
+            ${lib.optionalString config.programs.direnv.enable "BASH_ENV=${bashEnv}"}
           '')
           osConfig.sops.secrets.instaboxEnv.path
         ];

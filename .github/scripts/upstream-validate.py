@@ -107,6 +107,11 @@ def validate(name):
         )
     elif name == "ardia-bin":
         build("alpha.pkgs.ardia-bin")
+    elif name == "chromium-policy-mode":
+        for filename in ("extra.json", "helium-nixos.json"):
+            path = f"chromium/policies/managed/{filename}"
+            mode = evaluate(f'alpha.config.environment.etc."{path}".mode')
+            require(mode == "0644", f"Alpha must copy /etc/{path}, got mode {mode}")
     else:
         raise ValueError(f"no package validation for {name}")
 

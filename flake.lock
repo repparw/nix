@@ -68,22 +68,6 @@
         "type": "github"
       }
     },
-    "cursor-plugins": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797406399,
-        "narHash": "sha256-XQUH3/ZX6ZBbgRhx6F/h7C547eqPr30eeje4vzFHINA=",
-        "owner": "cursor",
-        "repo": "plugins",
-        "rev": "ddb8f8d2a0ba1b73f23431b5f03c80a3dfc6a108",
-        "type": "github"
-      },
-      "original": {
-        "owner": "cursor",
-        "repo": "plugins",
-        "type": "github"
-      }
-    },
     "den": {
       "locked": {
         "lastModified": 1794889876,
@@ -426,22 +410,6 @@
         "type": "github"
       }
     },
-    "mattpocock-skills": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797408440,
-        "narHash": "sha256-V1gRjNynwS7h9vvNZFKvV4q9OqxQ4WM87QyYiLeGOP8=",
-        "owner": "mattpocock",
-        "repo": "skills",
-        "rev": "0cf239c83ccd814b53e8d526dd7bef0e9a49aca3",
-        "type": "github"
-      },
-      "original": {
-        "owner": "mattpocock",
-        "repo": "skills",
-        "type": "github"
-      }
-    },
     "nix-darwin": {
       "inputs": {
         "nixpkgs": [
@@ -625,6 +593,22 @@
         "type": "github"
       }
     },
+    "personal-skills": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797388515,
+        "narHash": "sha256-FjoH8K0VVqTmlIzcUT9An2yEWuxyz2cV+0URz2iJaYg=",
+        "owner": "repparw",
+        "repo": "skills",
+        "rev": "f3af2ae162cb5daa2e66cc4e8b930e6c7ce348b7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "repparw",
+        "repo": "skills",
+        "type": "github"
+      }
+    },
     "pyproject-build-systems": {
       "inputs": {
         "nixpkgs": [
@@ -677,7 +661,6 @@
     },
     "root": {
       "inputs": {
-        "cursor-plugins": "cursor-plugins",
         "den": "den",
         "firefox-addons": "firefox-addons",
         "flake-file": "flake-file",
@@ -694,12 +677,12 @@
         "home-manager": "home-manager_2",
         "impermanence": "impermanence",
         "import-tree": "import-tree",
-        "mattpocock-skills": "mattpocock-skills",
         "nix-index-database": "nix-index-database",
         "nixcord": "nixcord",
         "nixpkgs": "nixpkgs",
         "nixvim": "nixvim",
         "nixvim-config": "nixvim-config",
+        "personal-skills": "personal-skills",
         "sops-nix": "sops-nix",
         "stylix": "stylix",
         "systems": "systems",
