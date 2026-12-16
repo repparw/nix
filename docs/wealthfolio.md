@@ -11,14 +11,15 @@ tags: [wealthfolio, finance, backup, recovery, runbook]
 
 ## Before the first import
 
-Restrict access to trusted administrators using Authelia two-factor
-authentication. Create one profile per owner. Each profile has its own
+Keep the Cloudflare Access allowlist limited to trusted administrators.
+Create one profile per owner. Each profile has its own
 database, and the same authenticated session can switch between profiles.
 
-Verify that `portfolio.repparw.com` sends anonymous users to Authelia and
-denies anonymous API and MCP requests. Verify that the backend listens on
+Verify that `portfolio.repparw.com` redirects signed-out users to Cloudflare
+Access and blocks anonymous MCP and private API requests. The authentication
+status endpoint is an intentional health check exception. Verify that the backend listens on
 Epsilon's loopback interface. Use that listener for MCP with a separate token for
-each profile and its `X-WF-Profile-Id` header. Keep MCP behind Authelia on
+each profile and its `X-WF-Profile-Id` header. Keep MCP behind Cloudflare Access on
 the public hostname.
 
 ## Argentine trades and prices
