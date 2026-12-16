@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { githubReleases, hermesRevision, hermesTag, t3Release } from './lock-update.mjs';
+import { hermesRevision, t3Release } from './lock-update.mjs';
 
 // Caller-side policy for generic extra builds. revision-validation only
 // executes the JSON this planner emits; automation branch names and the
@@ -110,9 +110,7 @@ function releasesInMerge(headRef) {
   }
   const base = JSON.parse(git('show', 'HEAD^1:flake.lock'));
   const candidate = JSON.parse(readFileSync('flake.lock', 'utf8'));
-  const revision = hermesRevision(candidate);
-  const hermesChanged = hermesRevision(base) !== revision;
-  if (hermesChanged) hermesTag(githubReleases().history, revision);
+  const hermesChanged = hermesRevision(base) !== hermesRevision(candidate);
   const changed = t3Changed(base, candidate);
   return { hermesChanged, t3Tag: paths.includes('modules/_packages/t3code.nix') ? t3Release(candidate) : changed };
 }

@@ -16,50 +16,13 @@ export function hermesRevision({ nodes, root }) {
   return locked.rev;
 }
 
-export function githubReleases() {
-  const query = `
-    query($endCursor: String) {
-      hermes: repository(owner: "NousResearch", name: "hermes-agent") {
-        latestRelease { ...release }
-        releases(first: 100, after: $endCursor) {
-          nodes { ...release }
-          pageInfo { hasNextPage endCursor }
-        }
-      }
-      t3code: repository(owner: "pingdotgg", name: "t3code") {
-        latestRelease { ...release }
-      }
-    }
-    fragment release on Release { tagName isDraft isPrerelease tagCommit { oid } }
-  `;
-  const pages = JSON.parse(execFileSync('gh', [
-    'api', 'graphql', '--paginate', '--slurp', '-f', `query=${query}`,
-  ], { encoding: 'utf8' }));
-  return {
-    hermes: pages[0].data.hermes.latestRelease,
-    t3code: pages[0].data.t3code.latestRelease,
-    history: pages.flatMap(page => page.data.hermes.releases.nodes),
-  };
-}
-
-function isStable(release) {
-  return release?.isDraft === false && release.isPrerelease === false
-    && stable.test(release.tagName) && commit.test(release.tagCommit?.oid);
-}
-
-export function hermesTag(history, revision) {
-  const release = history.find(item => isStable(item) && item.tagCommit.oid === revision);
-  if (!release) throw new Error(`No stable Hermes release for ${revision}. Use the lock-update workflow.`);
-  return release.tagName;
-}
-
-export function stableRelease(name, release, previous) {
-  if (!isStable(release)) throw new Error(`Expected a stable ${name} release`);
-  const tag = release.tagName;
-  if (tag.localeCompare(previous, 'en', { numeric: true }) < 0) {
-    throw new Error(`Refusing ${name} downgrade from ${previous} to ${tag}`);
-  }
-  return tag;
+export function releasePins({ hermes, t3code }) {
+  const tag = hermes?.latestRelease?.tagName;
+  const revision = hermes?.latestRelease?.tagCommit?.oid;
+  if (!stable.test(tag) || !commit.test(revision)) throw new Error('Expected a stable Hermes release with a commit');
+  const t3 = t3code?.latestRelease?.tagName;
+  if (!stable.test(t3)) throw new Error('Expected a stable T3 Code release');
+  return { tag, revision, t3 };
 }
 
 function t3Url(tag, file) {
@@ -86,11 +49,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     process.exit(0);
   }
-  const lock = JSON.parse(readFileSync('flake.lock', 'utf8'));
-  const { hermes, history, t3code } = githubReleases();
-  const tag = stableRelease('Hermes', hermes, hermesTag(history, hermesRevision(lock)));
-  const revision = hermes.tagCommit.oid;
-  const t3 = stableRelease('T3 Code', t3code, t3Release(lock));
+  const query = `{
+    hermes: repository(owner: "NousResearch", name: "hermes-agent") {
+      latestRelease { tagName tagCommit { oid } }
+    }
+    t3code: repository(owner: "pingdotgg", name: "t3code") {
+      latestRelease { tagName }
+    }
+  }`;
+  const { data } = JSON.parse(execFileSync('gh', ['api', 'graphql', '-f', `query=${query}`], { encoding: 'utf8' }));
+  const { tag, revision, t3 } = releasePins(data);
   const options = [
     `--override-input hermes-agent github:${repo}/${revision}`,
     ...Object.entries(manifests).map(([name, file]) => `--override-input ${name} file+${t3Url(t3, file)}`),
