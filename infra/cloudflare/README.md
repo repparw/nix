@@ -27,32 +27,21 @@ Both `terraform.tfstate` and saved `*.tfplan` files are encrypted via PBKDF2 + A
 tofu state list
 ```
 
-## Staged cutover and rollback checklist
+## Production changes and recovery
 
-Keep Authelia and the local `epsilon-edge` tunnel active until every verification step below passes.
+Set both flags before planning against production. They default to false for an empty account. Disabling Access on a running installation would remove the login gate.
 
-0. **Pre-cutover read-only check (no mutations):**
-   - Run the IdP lookup above plus a read-only listing of existing Access applications and tunnels to confirm zero overlap with the planned resource names.
-   - Run `tofu plan` with `enable_service_access = false` and `enable_remote_tunnel = false` and review the exact diff before applying anything.
-1. **Stage 1 — Policies and Home Assistant OIDC (`enable_service_access = false`, `enable_remote_tunnel = false`):**
-   - Apply the reusable policies (`Fleet admin` allow `ubritos@gmail.com`; `Public path bypass`) and `homeassistant` OIDC SaaS app. The SaaS app issues OIDC tokens while leaving Home Assistant's HTTP routes and Authelia untouched.
-   - Store the generated HA OIDC client credentials in sops. Use Authorization Code with PKCE (`code_challenge_method=S256`) and keep Google as the sole IdP so `iss`/`sub` stay stable.
-   - Update `/home/repparw/services/hass/configuration.yaml` (`auth_oidc`: `discovery_url`, `client_id`, `client_secret`) and adjust `roles` (`admin: admins` / `user: not_allowed` currently depends on Authelia's `groups` claim, which personal Google OAuth via Cloudflare Access does not emit). Verify OIDC login and callback before retiring Authelia.
-   - **Rollback:** Point `auth_oidc` back to `https://auth.repparw.com/.well-known/openid-configuration`; no live service ingress was altered.
-2. **Stage 2 — Self-hosted Access apps alongside Authelia (`enable_service_access = true`, `enable_remote_tunnel = false`):**
-   - By default, all 5 protected services (`paperless`, `miniflux`, `prowlarr`, `wealthfolio`, `market-desk`) use owner email allowlist (`24h` session). To require TOTP/security-key MFA selectively on specific apps (without org-wide enforcement), set `mfa_services = ["..."]` using those registry keys (`4h` session + `totp`/`security_key`).
-   - Apply `enable_service_access = true`. The 7 verified path-bypass apps (`paper`: `/accounts/login/`, `/api/*`, `/share/*`; `portfolio`: `/api/v1/auth/status`; `prowlarr`: `/ping`; `rss`: `/healthcheck`, `/v1/*`) are created before the 5 hostname-wide apps.
-   - Verify authorized Google browser logins, denied unauthenticated requests on all 5 protected hostnames, active API clients (`paper.repparw.com/api/*`, `rss.repparw.com/v1/*`), Paperless share links (`paper.repparw.com/share/*`), and unauthenticated healthchecks (`/accounts/login/`, `/api/v1/auth/status`, `/ping`, `/healthcheck`). Expect the existing Authelia prompt at the origin during this overlap stage.
-   - Confirm Paperless maps the Access email to the existing administrator and retains document ownership. Check that bypass routes strip identity headers and protected routers only listen on the tunnel entry point.
-   - Before Stage 3, roll back by disabling service Access only if Authelia still protects every route. Review the saved plan before applying.
-3. **Parallel tunnel cutover**
-   - Keep both `TF_VAR_enable_service_access=true` and `TF_VAR_enable_remote_tunnel=true` set for every subsequent plan. The first tunnel plan should create only `epsilon-edge-remote` and its ingress configuration. Never import or replace the local tunnel. Save its UUID and the original proxied apex and wildcard records.
-   - Encrypt the new connector token with SOPS for Epsilon. Deploy the [connector](../../modules/aspects/edge-tunnel.nix) alongside the original. Check both services and verify that the remote configuration matches the intended hostnames, path order, Access audiences and final 404. Check the normalization settings at the edge and origin before relying on path exclusions.
-   - Add a temporary proxied CNAME for `prowlarr` to the new UUID under `cfargotunnel.com`. Verify a signed-out redirect, a successful Google login through to the origin, and a successful `/ping`. Confirm the new connector's request counters increase. Remove this override to test rollback through the wildcard.
-   - Once the persistent connector is healthy, change only the proxied apex tunnel target. Preserve the wildcard and all unrelated records. Repeat the Stage 2 checks and verify Home Assistant, the apex, monitoring, and private-only Jellyfin.
-   - **Rollback** by restoring the old proxied apex target and removing any temporary Prowlarr override. Keep both connectors running through DNS propagation. Confirm requests reach the original connector. Leave the remote resources in state and both flags enabled.
-4. **Retire Authelia**
-   - Verify Home Assistant browser and native login, existing roles, logout and fallback access. Check Paperless identity and clients and all remaining Authelia dependencies. Remove forward-auth only after proving the replacement checks, with the previous generation available for rollback. Repeat the protected and bypass checks before stopping Authelia for a soak. Restart Authelia and restore the previous routing and middleware if a check fails.
+```sh
+export TF_VAR_enable_service_access=true
+export TF_VAR_enable_remote_tunnel=true
+tofu plan -out=change.tfplan
+```
+
+Review the plan before applying it. The proxied apex targets `epsilon-edge-remote` and the wildcard follows the apex. Keep Jellyfin outside the tunnel. Restore a known good ingress configuration through this root if a route breaks. Changing DNS back to the old tunnel would require restoring its connector first.
+
+The connector validates the application audience before Traefik handles a protected request. Keep the listener on loopback. Miniflux maps the owner's Access email to the existing account and trusts only the host side of its container link. Keep API and health routes separate and strip identity headers on them. Disabling local authentication globally in Miniflux also disables Basic Auth for API clients.
+
+To roll back the Miniflux change, restore the previous Epsilon generation. Verify the RSS web page still requires Access, the health check returns 200 and an anonymous request to `/v1/me` returns 401. To restore the former auth hostname as well, restore its registry entry and apply the reviewed tunnel plan after the origin is healthy.
 
 ## Regenerate the service inputs
 
