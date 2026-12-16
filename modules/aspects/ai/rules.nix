@@ -4,10 +4,7 @@
     homeManager =
       let
         instructions = "${inputs.personal-skills}/instructions";
-        base = builtins.readFile "${instructions}/base.md" + ''
-
-          Resolve missing standalone tools through `,` or `nix shell`.
-        '';
+        base = builtins.readFile "${instructions}/base.md";
         communication = builtins.readFile "${instructions}/communication.md";
         opencodeAndCodex = "${base}\n${communication}";
       in
