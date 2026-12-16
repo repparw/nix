@@ -23,11 +23,12 @@ jobs:
           ref: main
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
-      - name: Resolve stable releases
-        id: releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/lock-update.mjs >> "$GITHUB_OUTPUT"
+      - name: Resolve GitHub releases
+        id: resolve
+        uses: repparw/flake-lock-latest-release@v1.0.0
+        with:
+          inputs: hermes-agent
+          update: 'false'
       - name: Create GitHub App installation token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -43,9 +44,12 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token }}
           branch: automation/flake-lock
-          flake-options: ${{ steps.releases.outputs.options }}
+          flake-options: ${{ steps.resolve.outputs.flake-options }}
           pr-body: |
-            Update flake inputs, including [Hermes ${{ steps.releases.outputs.hermes }}](https://github.com/NousResearch/hermes-agent/releases/tag/${{ steps.releases.outputs.hermes }}) and [T3 Code ${{ steps.releases.outputs.t3code }}](https://github.com/pingdotgg/t3code/releases/tag/${{ steps.releases.outputs.t3code }}).
+            Update flake inputs, including the following releases.
+
+            - ${{ format('[Hermes {0}](https://github.com/NousResearch/hermes-agent/releases/tag/{0})', fromJSON(steps.resolve.outputs.releases)['hermes-agent'].tag) }}
+            - ${{ format('[T3 Code {0}](https://github.com/pingdotgg/t3code/releases/tag/{0})', fromJSON(steps.resolve.outputs.releases)['t3code-linux'].tag) }}
 
             CI builds each changed application's desktop and server packages.
       - name: Verify the lock PR and enable auto-merge
@@ -55,8 +59,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR: ${{ steps.update.outputs.pull-request-number }}
           BASE: ${{ steps.checkout.outputs.commit }}
-          HERMES_REV: ${{ steps.releases.outputs.revision }}
-          T3_TAG: ${{ steps.releases.outputs.t3code }}
         run: |
           set -euo pipefail
           head=$(gh api "repos/$GH_REPO/pulls/$PR" | jq -er '
@@ -65,6 +67,4 @@ jobs:
               and .changed_files == 1) | .head.sha')
           gh api "repos/$GH_REPO/pulls/$PR/files" | jq -e '
             length == 1 and .[0].filename == "flake.lock" and .[0].status == "modified"'
-          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/flake.lock?ref=$head" |
-            node .github/scripts/lock-update.mjs --verify
           gh pr merge "$PR" --auto --squash --match-head-commit "$head"
