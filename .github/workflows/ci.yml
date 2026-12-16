@@ -26,9 +26,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
-  # Translates automation branch names and manual dispatch JSON into the
-  # generic extra_builds consumed by revision-validation. The reusable
-  # workflow itself stays updater-agnostic.
   extra-builds:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -37,6 +34,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # Compare the proposed merge with its first parent on main.
+          fetch-depth: 2
           persist-credentials: false
       - name: Plan extra builds
         id: plan

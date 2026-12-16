@@ -5,8 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: lock-update
@@ -19,10 +18,16 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        id: checkout
         with:
           ref: main
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
+      - name: Resolve stable releases
+        id: releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/lock-update.mjs >> "$GITHUB_OUTPUT"
       - name: Create GitHub App installation token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -33,17 +38,32 @@ jobs:
           permission-pull-requests: write
       - name: Update flake.lock
         id: update
-        uses: DeterminateSystems/update-flake-lock@da03c0f078bc4b2c37ee4f7e072d34bf8f188bb3 # v29
+        # DeterminateSystems/update-flake-lock#333 adds flake-options.
+        uses: repparw/update-flake-lock@bbf1b7f0c78c7128776bad57304268e5035478d0
         with:
           token: ${{ steps.app-token.outputs.token }}
           branch: automation/flake-lock
+          flake-options: ${{ steps.releases.outputs.options }}
           pr-body: |
-            Automated flake.lock update by DeterminateSystems/update-flake-lock.
+            Update flake inputs. Hermes tracks [${{ steps.releases.outputs.hermes }}](https://github.com/NousResearch/hermes-agent/releases/tag/${{ steps.releases.outputs.hermes }}).
 
-            Native auto-merge (squash) is enabled on this PR: it merges once the required checks (`validate / gate`, `conventional-title`) pass. ci.yml promotes `deploy` on pushes to `main` after merge.
-      - name: Enable auto-merge
+            CI builds the desktop and server packages when the Hermes revision changes.
+      - name: Verify the lock PR and enable auto-merge
         if: steps.update.outputs.pull-request-number != '' && steps.update.outputs.pull-request-operation != 'closed'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh pr merge --auto --squash "${{ steps.update.outputs.pull-request-number }}"
+          PR: ${{ steps.update.outputs.pull-request-number }}
+          BASE: ${{ steps.checkout.outputs.commit }}
+          HERMES_REV: ${{ steps.releases.outputs.revision }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GH_REPO/pulls/$PR" | jq -er '
+            select(.state == "open" and .base.ref == "main" and .base.sha == env.BASE
+              and .head.repo.full_name == env.GH_REPO and .head.ref == "automation/flake-lock"
+              and .changed_files == 1) | .head.sha')
+          gh api "repos/$GH_REPO/pulls/$PR/files" | jq -e '
+            length == 1 and .[0].filename == "flake.lock" and .[0].status == "modified"'
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/flake.lock?ref=$head" |
+            jq -e '.nodes[.nodes[.root].inputs["hermes-agent"]].locked.rev == env.HERMES_REV'
+          gh pr merge "$PR" --auto --squash --match-head-commit "$head"

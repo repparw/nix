@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { extraBuildsForEvent, hermesBuilds, parseExtraBuilds, upstreamBuilds } from './extra-builds.mjs';
+import { hermesRevision, selectRelease, stableTags } from './lock-update.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const validation = readFileSync(join(root, '.github/workflows/revision-validation.yml'), 'utf8');
@@ -112,8 +113,39 @@ test('upstream automation branches expand to native x86 builds, plus ARM for t3c
   assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-bad_name' }), /Invalid upstream watcher/);
 });
 
-test('hermes automation branches expand to native ARM and x86 package builds', () => {
-  const builds = extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/hermes-stable' });
+test('stable releases resolve to commits, including annotated tags, without downgrades', () => {
+  const old = 'a'.repeat(40);
+  const next = 'b'.repeat(40);
+  const refs = stableTags([
+    `${old}\trefs/tags/v1.0.9`,
+    `${'c'.repeat(40)}\trefs/tags/v1.0.10`,
+    `${next}\trefs/tags/v1.0.10^{}`,
+    `${next}\trefs/tags/v1.0.11-rc1`,
+  ].join('\n'));
+  assert.deepEqual([...refs.values()], [old, next]);
+  const release = { tag_name: 'v1.0.10', draft: false, prerelease: false };
+  assert.equal(selectRelease(release, refs, old), next);
+  assert.equal(selectRelease(release, refs, next), next);
+  assert.equal(selectRelease({ ...release, tag_name: 'v1.0.9' }, refs, old), old);
+  assert.throws(() => selectRelease({ ...release, tag_name: 'v1.0.9' }, refs, next), /downgrade/);
+  assert.throws(() => selectRelease(release, refs, 'd'.repeat(40)), /current/);
+  for (const invalid of [{ draft: true }, { prerelease: true }, { tag_name: 'v1.0.11-rc1' },
+    { tag_name: 'v1.0.12' }, { tag_name: 'v1.0.10 --impure' }]) {
+    assert.throws(() => selectRelease({ ...release, ...invalid }, refs, old));
+  }
+});
+
+test('Hermes follows the root input even when the lock node is renamed', () => {
+  const locked = { type: 'github', owner: 'NousResearch', repo: 'hermes-agent', rev: 'a'.repeat(40) };
+  const lock = { root: 'root', nodes: { root: { inputs: { 'hermes-agent': 'agent_2' } }, agent_2: { locked } } };
+  assert.equal(hermesRevision(lock), locked.rev);
+  locked.owner = 'someone-else';
+  assert.throws(() => hermesRevision(lock));
+});
+
+test('a Hermes revision change selects native ARM and x86 builds on the lock PR', () => {
+  const event = { eventName: 'pull_request', headRef: 'automation/flake-lock' };
+  const builds = extraBuildsForEvent({ ...event, hermesChanged: true });
   assert.deepEqual(builds, hermesBuilds);
   assert.deepEqual(builds.map(build => [build.name, build.runner]), [
     ['hermes-epsilon-server', 'ubuntu-24.04-arm'],
@@ -121,8 +153,9 @@ test('hermes automation branches expand to native ARM and x86 package builds', (
   ]);
   assert.match(builds[0].command, /\.epsilon\.config\.containers\.hermes\.config\.services\.hermes-agent\.package/);
   assert.match(builds[1].command, /\.alpha\.config\.home-manager\.users\.repparw\.modules\.hermes-desktop\.package/);
-  assert.deepEqual(extraBuildsForEvent({ eventName: 'pull_request', headRef: 'feat/example' }), []);
-  assert.deepEqual(extraBuildsForEvent({ eventName: 'push', headRef: 'automation/hermes-stable' }), []);
+  assert.deepEqual(extraBuildsForEvent(event), []);
+  assert.deepEqual(extraBuildsForEvent({ ...event, headRef: 'feat/example', hermesChanged: true }), builds);
+  assert.deepEqual(extraBuildsForEvent({ eventName: 'push', hermesChanged: true }), []);
 });
 
 test('manual dispatch extra builds are validated JSON with a runner allowlist', () => {
@@ -131,7 +164,7 @@ test('manual dispatch extra builds are validated JSON with a runner allowlist', 
   assert.deepEqual(
     extraBuildsForEvent({
       eventName: 'workflow_dispatch',
-      headRef: 'automation/hermes-stable',
+      headRef: 'automation/flake-lock',
       extraBuilds: '[{"name":"mine","runner":"ubuntu-24.04-arm","command":"true","ignored":1}]',
     }),
     [{ name: 'mine', runner: 'ubuntu-24.04-arm', command: 'true' }],

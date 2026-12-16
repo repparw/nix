@@ -16,10 +16,6 @@ on:
 permissions:
   contents: read
 
-# The lock updater fast-forwards the PR head itself, not GitHub's merge commit.
-env:
-  VALIDATION_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'automation/flake-lock' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha || github.sha }}
-
 jobs:
   changes:
     runs-on: ubuntu-24.04
@@ -36,7 +32,7 @@ jobs:
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.VALIDATION_SHA }}
+          persist-credentials: false
       - name: Detect affected validation
         id: impact
         env:
@@ -68,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.VALIDATION_SHA }}
+          persist-credentials: false
       - uses: ./.github/actions/nix-setup
       - name: Run attributed checks
         env:
@@ -98,7 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.VALIDATION_SHA }}
+          persist-credentials: false
       - uses: ./.github/actions/nix-setup
       - name: Exercise persistence in disposable VMs
         env:
@@ -134,7 +130,7 @@ jobs:
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: ./.github/actions/nix-setup
       - name: Run extra build
         env:
@@ -155,7 +151,7 @@ jobs:
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.VALIDATION_SHA }}
+          persist-credentials: false
       - name: Require every validation group
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
