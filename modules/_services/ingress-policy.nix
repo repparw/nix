@@ -49,12 +49,12 @@ let
           ]
         ) definitions
       );
-  authMiddleware =
+  protected =
     service:
-    lib.optional (builtins.elem service.auth [
+    builtins.elem service.auth [
       "one_factor"
       "two_factor"
-    ]) "authelia";
+    ];
   publicTunnelRoute = hostname: {
     inherit hostname;
     auth = "bypass";
@@ -79,17 +79,19 @@ let
       inherit healthcheck;
       bypass_paths =
         (tunnelApiPaths.${name} or [ ])
-        ++ lib.optional (healthcheck != null && authMiddleware service != [ ]) healthcheck;
+        ++ lib.optional (healthcheck != null && protected service) healthcheck;
     };
   mkRouter =
     name: service:
     {
-      rule = "Host(`${service.hostname}.${domain}`)";
+      rule =
+        "Host(`${service.hostname}.${domain}`)"
+        + lib.optionalString (protected service) " && HeaderRegexp(`Cf-Access-Jwt-Assertion`, `.+`) && HeaderRegexp(`Cf-Access-Authenticated-User-Email`, `.+`)";
       service = name;
     }
-    // lib.optionalAttrs (authMiddleware service != [ ]) {
+    // lib.optionalAttrs (protected service) {
+      priority = 100;
       entryPoints = [ "tunnel" ];
-      middlewares = authMiddleware service;
     };
   healthcheckWebsecureRouters =
     lib.mapAttrs'
@@ -104,29 +106,32 @@ let
       )
       (
         lib.filterAttrs (
-          _: service:
-          service.hostname != null && (service.healthcheck or null) != null && authMiddleware service != [ ]
+          _: service: service.hostname != null && (service.healthcheck or null) != null && protected service
         ) definitions
       );
-  paperlessBypassRouter = lib.optionalAttrs (hasServiceHost "paperless") {
-    paperless-bypass = {
-      entryPoints = [ "tunnel" ];
-      rule =
-        "Host(`${serviceHost "paperless"}`) && ("
-        + lib.concatStringsSep " || " (
-          [
-            "PathPrefix(`/api/`)"
-            "PathPrefix(`/share/`)"
-          ]
-          ++ lib.optional (
-            (definitions.paperless.healthcheck or null) != null
-          ) "Path(`${definitions.paperless.healthcheck}`)"
-        )
-        + ")";
-      service = "paperless";
-      middlewares = [ "strip-access-headers" ];
-    };
-  };
+  bypassRouters =
+    lib.mapAttrs'
+      (
+        name: service:
+        let
+          paths = (tunnelRoute name service).bypass_paths;
+          pathRule =
+            path:
+            if lib.hasSuffix "/*" path then "PathPrefix(`${lib.removeSuffix "*" path}`)" else "Path(`${path}`)";
+        in
+        lib.nameValuePair "${name}-bypass" {
+          entryPoints = [ "tunnel" ];
+          rule = "Host(`${serviceHost name}`) && (${lib.concatMapStringsSep " || " pathRule paths})";
+          priority = 200;
+          service = name;
+          middlewares = [ "strip-access-headers" ];
+        }
+      )
+      (
+        lib.filterAttrs (
+          name: service: protected service && (tunnelRoute name service).bypass_paths != [ ]
+        ) routableDefinitions
+      );
   mkBackend = name: {
     loadBalancer.servers = [ { url = serviceUrl name; } ];
   };
@@ -167,7 +172,7 @@ else
       routers =
         lib.mapAttrs mkRouter routableDefinitions
         // healthcheckWebsecureRouters
-        // paperlessBypassRouter
+        // bypassRouters
         // {
           glance = {
             rule = "Host(`${domain}`)";
@@ -178,16 +183,7 @@ else
         strip-access-headers.headers.customRequestHeaders = {
           "Cf-Access-Authenticated-User-Email" = "";
           "Remote-User" = "";
-        };
-        authelia.forwardAuth = {
-          address = "${serviceUrl "authelia"}/api/authz/forward-auth";
-          trustForwardHeader = true;
-          authResponseHeaders = [
-            "Remote-User"
-            "Remote-Groups"
-            "Remote-Email"
-            "Remote-Name"
-          ];
+          "Cf-Access-Jwt-Assertion" = "";
         };
       };
       services = lib.mapAttrs (name: _: mkBackend name) proxyableDefinitions;
