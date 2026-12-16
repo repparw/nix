@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
 
       - id: flakevuln
-        uses: tiiuae/flakevuln@afa2f711721defe4eb0ddc6fc30d304bb3ecdc54 # main (2026-11-17)
+        uses: tiiuae/flakevuln@91b778c4c9a6f993d74035f2d0402c360ee0f377 # main (2026-11-17)
         with:
           targets: ${{ matrix.targets }}
           cachix-caches: repparw nix-community
@@ -50,7 +50,7 @@ jobs:
 
       - name: Upload SARIF
         if: ${{ !cancelled() && steps.flakevuln.outputs.sarif != '' }}
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ steps.flakevuln.outputs.sarif }}
           category: flakevuln-${{ matrix.host }}

@@ -319,6 +319,8 @@ in
             opencode_bin="''${OPENCODE_BIN:-/etc/profiles/per-user/repparw/bin/opencode}"
             opencode_home="''${OPENCODE_HOME:-/home/repparw}"
 
+            opencode_gid=$(id -g repparw)
+
             # The notifier needs the root-only hermes-env secret, so only the
             # OpenCode command runs as repparw. Plugins must not run as root.
             fetch_instance() {
@@ -326,14 +328,16 @@ in
               # Model snapshots may precede plugin activation. Confirm a
               # complete JSON response twice before accepting any changes.
               for attempt in 1 2 3; do
-                payload=$(timeout 20 setpriv --reuid=repparw --regid=repparw --init-groups -- env HOME="$opencode_home" "$opencode_bin" api get '/api/model?types=chat' 2>/dev/null) || payload=
+                payload=$(timeout 20 setpriv --reuid=repparw --regid="$opencode_gid" --init-groups -- env HOME="$opencode_home" "$opencode_bin" api get '/api/model?types=chat') || payload=
                 if [ -n "$payload" ] &&
                   printf '%s\n' "$payload" | jq -e '
                     type == "object" and
-                    (.data | type == "array") and
-                    all(.data[]; .id | type == "string")
+                    (.data | type == "array" and length > 0) and
+                    all(.data[];
+                      (.providerID | type == "string" and length > 0) and
+                      (.id | type == "string" and length > 0))
                   ' >/dev/null 2>&1; then
-                  ids=$(printf '%s\n' "$payload" | jq -r '.data[].id | select(contains("free"))' |
+                  ids=$(printf '%s\n' "$payload" | jq -r '.data[] | select(.id | contains("free")) | .providerID + "/" + .id' |
                     LC_ALL=C sort -u) || return 1
                   if [ "$have_previous" = 1 ] && [ "$ids" = "$previous_ids" ]; then
                     printf '%s' "$ids"
@@ -396,6 +400,7 @@ in
               record_source "instance-free" "$current"
             else
               echo "free-model-watch: instance-free catalog unavailable; keeping the previous snapshot" >&2
+              exit 1
             fi
 
             if [ "$changed" = 0 ]; then

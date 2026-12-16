@@ -107,7 +107,8 @@
             else
               caches='{}'
             fi
-            result=$(({ ${curl} -fsS -m 60 https://models.dev/api.json 2>/dev/null || echo '{}'; }) \
+            catalog=$(${curl} -fsS -m 5 https://models.dev/api.json 2>/dev/null) || catalog='{}'
+            result=$(printf '%s' "$catalog" \
               | ${jq} -c --argjson caches "$caches" --argjson drivers ${driversJson} -f ${modelHidesJq} 2>/dev/null) || result=
             if [ -n "''${result:-}" ]; then
               tmp=$(mktemp "$settings.XXXXXX")

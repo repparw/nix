@@ -76,8 +76,8 @@
               };
               settings = {
                 PAPERLESS_ENABLE_HTTP_REMOTE_USER = "true";
-                PAPERLESS_HTTP_REMOTE_USER_HEADER_NAME = "HTTP_REMOTE_USER";
-                PAPERLESS_LOGOUT_REDIRECT_URL = "https://auth.${cfg.domain}/logout";
+                PAPERLESS_HTTP_REMOTE_USER_HEADER_NAME = "HTTP_CF_ACCESS_AUTHENTICATED_USER_EMAIL";
+                PAPERLESS_LOGOUT_REDIRECT_URL = "https://${service.hostname}.${cfg.domain}/cdn-cgi/access/logout";
                 PAPERLESS_URL = "https://${service.hostname}.${cfg.domain}";
                 PAPERLESS_DISABLE_REGULAR_LOGIN = "1";
               };
