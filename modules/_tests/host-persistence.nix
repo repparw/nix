@@ -37,27 +37,39 @@ let
         { fileSystems."/".device = lib.mkForce pi.fileSystems."/persist".device; }
       ];
     }).config;
+  extraFile = {
+    file = "/var/lib/persistence-schema-test";
+    method = "symlink";
+  };
   withExtraFile =
+    (hosts.pi.extendModules {
+      modules = [
+        {
+          modules.persistence.persistRandomSeed = false;
+          modules.persistence.files = [ extraFile ];
+        }
+      ];
+    }).config;
+  invalidPersistence =
     (hosts.epsilon.extendModules {
       modules = [
         {
-          modules.persistence.files = [
-            {
-              file = "/etc/persistence-schema-test";
-              method = "symlink";
-            }
+          modules.persistence.directories = [
+            "/var/lib/fleet-unit-state"
+            "/var//lib/test"
           ];
+          modules.persistence.files = [
+            "/etc/persistence-schema-test"
+            "/var/lib/nixos"
+            "/var/lib/./systemd/random-seed"
+            "/var/lib/systemd/random-seed"
+          ];
+          modules.persistence.persistRandomSeed = false;
         }
       ];
     }).config;
-  withDuplicateDir =
-    (hosts.epsilon.extendModules {
-      modules = [
-        {
-          modules.persistence.directories = [ "/var/lib/fleet-unit-state" ];
-        }
-      ];
-    }).config;
+  persistenceErrors = map (a: a.message) (lib.filter (a: !a.assertion) invalidPersistence.assertions);
+  rejects = path: lib.any (lib.hasInfix path) persistenceErrors;
   assertPersistenceWiring =
     {
       host,
@@ -79,17 +91,13 @@ let
     assert require host (lib.any (
       entry: entry.file == "/var/lib/systemd/random-seed" && entry.method == "symlink"
     ) persistence.files) "the random seed must persist as a symlink";
-    assert require host (
-      lib.all (
-        dir: lib.any (mount: mount.where == dir) mounts
-      ) [
-        "/var/lib/fleet-unit-state"
-        "/var/lib/fleet-health-metrics"
-        "/var/lib/backup-exports"
-        "/var/lib/host-recovery"
-        "/var/lib/private/alloy"
-      ]
-    ) "aspect-declared persistence directories must produce mounts";
+    assert require host (lib.all (dir: lib.any (mount: mount.where == dir) mounts) [
+      "/var/lib/fleet-unit-state"
+      "/var/lib/fleet-health-metrics"
+      "/var/lib/backup-exports"
+      "/var/lib/host-recovery"
+      "/var/lib/private/alloy"
+    ]) "aspect-declared persistence directories must produce mounts";
     true;
   mkPersistenceResult =
     {
@@ -142,12 +150,21 @@ assert require "epsilon without mutable accounts" (lib.any (
 assert require "pi with root and persistence on the same filesystem" (
   sameFs.environment.persistence."/persist".files == [ ]
 ) "persistence must declare no file entries";
-assert require "epsilon with modules.persistence.files entry" (lib.any (
-  entry: entry.file == "/etc/persistence-schema-test" && entry.method == "symlink"
-) withExtraFile.environment.persistence."/persist".files) "modules.persistence.files must feed environment.persistence";
-assert require "epsilon with duplicate persisted directory" (lib.any (
-  assertion: !assertion.assertion && lib.hasPrefix "Duplicate persisted directories declared:" assertion.message
-) withDuplicateDir.assertions) "duplicate persisted directories must fail assertions";
+assert require "pi without random seed" (
+  map (entry: { inherit (entry) file method; }) withExtraFile.environment.persistence."/persist".files
+  == [ extraFile ]
+  && lib.all (a: a.assertion) withExtraFile.assertions
+) "unrelated files must persist when the random seed is disabled";
+assert require "epsilon with duplicate persisted directory"
+  (lib.any (lib.hasPrefix "Duplicate persisted directories declared:") persistenceErrors)
+  "duplicate persisted directories must fail assertions";
+assert require "epsilon" (rejects "/etc/persistence-schema-test")
+  "files beneath persisted directories must fail";
+assert require "epsilon" (rejects "/var/lib/nixos") "a directory cannot also be a file";
+assert require "epsilon" (rejects "/var/lib/./systemd/random-seed") "file paths must be canonical";
+assert require "epsilon" (rejects "/var//lib/test") "directory paths must be canonical";
+assert require "epsilon" (rejects "/var/lib/systemd/random-seed")
+  "a disabled seed cannot be added explicitly";
 pkgs.writeText "host-persistence-evaluation.json" (
   builtins.toJSON {
     pi = piResult;

@@ -104,8 +104,11 @@ in
       }:
       let
         cfg = config.modules.persistence;
-        separateFilesystems =
-          cfg.enable && config.fileSystems."/".device != config.fileSystems."/persist".device;
+        randomSeed = "/var/lib/systemd/random-seed";
+        persistSeed =
+          cfg.enable
+          && cfg.persistRandomSeed
+          && config.fileSystems."/".device != config.fileSystems."/persist".device;
         toImpermanenceFile =
           entry:
           {
@@ -114,18 +117,21 @@ in
           // lib.optionalAttrs (entry.parentDirectory != null) {
             inherit (entry) parentDirectory;
           };
-        normalizePath = path: lib.removeSuffix "/" path;
+        persistence = config.environment.persistence."/persist";
+        directories = map (entry: entry.directory) persistence.directories;
+        files = map (entry: entry.file) persistence.files;
+        invalidPaths = lib.filter (path: path == "/" || path != toString (/. + path)) (
+          directories ++ files
+        );
+        coveredByDirectory = path: lib.any (dir: path == dir || lib.hasPrefix "${dir}/" path) directories;
+        coveredFiles = lib.filter coveredByDirectory files;
         duplicatePaths =
           paths:
           lib.attrNames (
             lib.filterAttrs (_: entries: builtins.length entries > 1) (lib.groupBy lib.id paths)
           );
-        duplicateDirs = duplicatePaths (
-          map (entry: normalizePath entry.directory) config.environment.persistence."/persist".directories
-        );
-        duplicateFiles = duplicatePaths (
-          map (entry: normalizePath entry.file) config.environment.persistence."/persist".files
-        );
+        duplicateDirs = duplicatePaths directories;
+        duplicateFiles = duplicatePaths files;
       in
       {
         # `key` in schemaModule deduplicates against the fleet-wide
@@ -152,6 +158,19 @@ in
             {
               assertion = !cfg.enable || !config.users.mutableUsers || cfg.mutableAccounts;
               message = "Mutable passwords require modules.persistence.mutableAccounts = true, which retains all of /etc. Review this explicit tradeoff before enabling persistence.";
+            }
+            {
+              assertion = invalidPaths == [ ];
+              message = "Persistence requires canonical absolute paths below /: ${lib.concatStringsSep ", " invalidPaths}";
+            }
+            {
+              assertion = coveredFiles == [ ];
+              message = "Persisted files conflict with persisted directories: ${lib.concatStringsSep ", " coveredFiles}";
+            }
+            {
+              assertion =
+                !cfg.enable || persistSeed || !(lib.elem randomSeed files || coveredByDirectory randomSeed);
+              message = "Cannot persist ${randomSeed} when random seed persistence is disabled.";
             }
             {
               assertion = duplicateDirs == [ ];
@@ -205,8 +224,8 @@ in
             ++ cfg.directories;
             files =
               lib.optional (!cfg.mutableAccounts) "/etc/machine-id"
-              ++ lib.optional (separateFilesystems && cfg.persistRandomSeed) {
-                file = "/var/lib/systemd/random-seed";
+              ++ lib.optional persistSeed {
+                file = randomSeed;
                 method = "symlink";
               }
               ++ map toImpermanenceFile cfg.files;
