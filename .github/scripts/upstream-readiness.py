@@ -74,20 +74,6 @@ def package_contains(package, repository, merge, revision):
     return contains(repository, merge, source_ref(package_text))
 
 
-T3CODE_PACKAGE = "pkgs/by-name/t3/t3code/package.nix"
-
-
-def t3code_browser_wrapped(revision):
-    # The system-wide list is only redundant when upstream's t3code wrapper
-    # itself prefixes LD_LIBRARY_PATH with the browser library set
-    # (NixOS/nixpkgs#575675). A merge that merely touches the package would
-    # leave the downloaded headless browser broken after cleanup.
-    text = source("NixOS/nixpkgs", T3CODE_PACKAGE, revision)
-    return "LD_LIBRARY_PATH" in text and all(
-        library in text for library in ("libgbm", "nss", "libxkbcommon")
-    )
-
-
 def detect(name, lock):
     if name == "free-games-claimer":
         repo = "vogler/free-games-claimer"
@@ -178,14 +164,6 @@ def detect(name, lock):
             if contains(repo, pr["merge_commit_sha"], pin(lock, input_name))
             else "merged-not-pinned"
         )
-    if name == "t3code-browser-libs":
-        pr = api("repos/NixOS/nixpkgs/pulls/575675")
-        if not pr.get("merged"):
-            return "waiting-upstream"
-        revision = pin(lock, "nixpkgs")
-        if not contains("NixOS/nixpkgs", pr["merge_commit_sha"], revision):
-            return "merged-not-pinned"
-        return "PINNED-READY" if t3code_browser_wrapped(revision) else "waiting-source"
     revision = pin(lock, "nixpkgs")
     if name == "wpaperd-fix":
         fixed = package_contains(

@@ -1,10 +1,23 @@
 {
   den,
+  inputs,
   lib,
   pkgs,
   ...
 }:
 {
+  flake-file.inputs = {
+    fromYaml.follows = "stylix/base16/fromYaml";
+    t3code-sums = {
+      url = "file+https://github.com/pingdotgg/t3code/releases/latest/download/SHA256SUMS";
+      flake = false;
+    };
+    t3code-linux = {
+      url = "file+https://github.com/pingdotgg/t3code/releases/latest/download/latest-linux.yml";
+      flake = false;
+    };
+  };
+
   den.aspects.ai.provides.t3code = {
     # The Stylix theme is a style concern, but it follows this application.
     includes = [
@@ -13,8 +26,43 @@
       ) den.aspects.style.provides.t3code-theme)
     ];
 
-    provides.to-hosts.nixos = {
+    provides.to-hosts.nixos = { pkgs, ... }: {
+      nixpkgs.overlays = [
+        (final: _: {
+          t3code = if final.stdenv.hostPlatform.isx86_64 then final.t3code-desktop else final.t3code-cli;
+          inherit
+            (final.callPackage ../../_packages/t3code.nix {
+              fromYaml = import (inputs.fromYaml + "/fromYaml.nix") { inherit lib; };
+              sums = inputs.t3code-sums;
+              linux = inputs.t3code-linux;
+            })
+            t3code-cli
+            t3code-desktop
+            ;
+        })
+      ];
+      # The server downloads chrome-headless-shell at runtime.
       programs.nix-ld.enable = true;
+      programs.nix-ld.libraries = with pkgs; [
+        alsa-lib
+        at-spi2-core
+        dbus
+        expat
+        glib
+        libgbm
+        libgcc
+        libx11
+        libxcb
+        libxcomposite
+        libxdamage
+        libxext
+        libxfixes
+        libxkbcommon
+        libxrandr
+        nspr
+        nss
+        systemdLibs
+      ];
     };
 
     homeManager =
@@ -172,6 +220,7 @@
     let
       launcher = pkgs.writeShellScriptBin "t3code-desktop-connect" ''
         export CODEX_HOME=${lib.escapeShellArg config.home.sessionVariables.CODEX_HOME}
+        export T3CODE_DESKTOP_LAUNCHER_PATH="$0"
         exec ${lib.getExe' config.programs.t3code.package "t3code-desktop"} "$@"
       '';
     in
@@ -180,9 +229,6 @@
 
       # Browsers resolve URL schemes through GIO, which only consults
       # `mimeinfo.cache` associations when `mimeapps.list` names a default.
-      # The app's own `xdg-mime default` call is skipped while Electron runs
-      # unpackaged, so declare the handler instead of relying on runtime
-      # registration.
       xdg.mimeApps = {
         enable = true;
         defaultApplications."x-scheme-handler/t3code" = "t3code.desktop";

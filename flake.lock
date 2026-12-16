@@ -666,6 +666,11 @@
         "flake-file": "flake-file",
         "flake-parts": "flake-parts",
         "flake-utils": "flake-utils",
+        "fromYaml": [
+          "stylix",
+          "base16",
+          "fromYaml"
+        ],
         "git-hooks": "git-hooks",
         "helium-nix": "helium-nix",
         "hermes-agent": "hermes-agent",
@@ -681,6 +686,8 @@
         "sops-nix": "sops-nix",
         "stylix": "stylix",
         "systems": "systems",
+        "t3code-linux": "t3code-linux",
+        "t3code-sums": "t3code-sums",
         "wallpapers": "wallpapers"
       }
     },
@@ -754,6 +761,30 @@
         "owner": "nix-systems",
         "repo": "default",
         "type": "github"
+      }
+    },
+    "t3code-linux": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-5iv8UHJk1ndH4NP/ryg+qnlBGjykmj5YKLfa8nS5AwU=",
+        "type": "file",
+        "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.16/latest-linux.yml"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://github.com/pingdotgg/t3code/releases/latest/download/latest-linux.yml"
+      }
+    },
+    "t3code-sums": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-KsWvsbQdlGLEYLfA5f0CWiK4REliU5GNOa4NE29VaB8=",
+        "type": "file",
+        "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.16/SHA256SUMS"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://github.com/pingdotgg/t3code/releases/latest/download/SHA256SUMS"
       }
     },
     "tinted-kitty": {
