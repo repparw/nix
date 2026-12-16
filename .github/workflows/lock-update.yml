@@ -23,10 +23,16 @@ jobs:
           ref: main
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
-      - name: Resolve stable releases
+      - name: Resolve GitHub releases
+        id: resolve
+        uses: repparw/flake-lock-latest-release@873b812ee09e5898400a1a745e4497d88b55fe5d # v1.0.0
+        with:
+          inputs: hermes-agent
+          update: 'false'
+      - name: Validate Hermes and T3 Code pins
         id: releases
         env:
-          GH_TOKEN: ${{ github.token }}
+          RELEASES: ${{ steps.resolve.outputs.releases }}
         run: node .github/scripts/lock-update.mjs >> "$GITHUB_OUTPUT"
       - name: Create GitHub App installation token
         id: app-token
@@ -43,7 +49,7 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token }}
           branch: automation/flake-lock
-          flake-options: ${{ steps.releases.outputs.options }}
+          flake-options: ${{ steps.resolve.outputs.flake-options }}
           pr-body: |
             Update flake inputs, including [Hermes ${{ steps.releases.outputs.hermes }}](https://github.com/NousResearch/hermes-agent/releases/tag/${{ steps.releases.outputs.hermes }}) and [T3 Code ${{ steps.releases.outputs.t3code }}](https://github.com/pingdotgg/t3code/releases/tag/${{ steps.releases.outputs.t3code }}).
 

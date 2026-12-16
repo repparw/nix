@@ -101,21 +101,37 @@ test('upstream automation branches expand to native x86 builds', () => {
   assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-bad_name' }), /Invalid upstream watcher/);
 });
 
-test('the updater requires a stable Hermes tag and its resolved commit', () => {
-  const revision = 'a'.repeat(40);
-  const release = { tagName: 'v1.0.5', tagCommit: { oid: revision } };
-  const select = latestRelease => releasePins({ hermes: { latestRelease }, t3code: { latestRelease: { tagName: 'v0.1.16' } } });
-  assert.deepEqual(select(release), { tag: 'v1.0.5', revision, t3: 'v0.1.16' });
-  for (const invalid of [null, { ...release, tagName: 'v1.0.6-rc1' }, { ...release, tagCommit: null },
-    { ...release, tagCommit: { oid: 'short' } }]) {
-    assert.throws(() => select(invalid), /stable Hermes release/);
+function resolvedReleases() {
+  const asset = file => ({
+    tag: 'v0.1.16',
+    url: `file+https://github.com/pingdotgg/t3code/releases/download/v0.1.16/${file}`,
+  });
+  return {
+    'hermes-agent': { tag: 'v1.0.5', url: `github:NousResearch/hermes-agent/${'a'.repeat(40)}` },
+    't3code-linux': asset('latest-linux.yml'),
+    't3code-sums': asset('SHA256SUMS'),
+  };
+}
+
+test('the updater accepts a stable Hermes commit and discovered T3 assets', () => {
+  const releases = resolvedReleases();
+  assert.deepEqual(releasePins(releases), { tag: 'v1.0.5', revision: 'a'.repeat(40), t3: 'v0.1.16' });
+  const hermes = releases['hermes-agent'];
+  for (const invalid of [null, { ...hermes, tag: 'v1.0.6-rc1' }, { ...hermes, url: 'github:NousResearch/hermes-agent/main' },
+    { ...hermes, url: hermes.url.replace('NousResearch', 'someone-else') }]) {
+    assert.throws(() => releasePins({ ...releases, 'hermes-agent': invalid }), /stable Hermes release/);
   }
 });
 
-test('the updater rejects an invalid T3 release tag before generating options', () => {
-  const hermes = { latestRelease: { tagName: 'v1.0.5', tagCommit: { oid: 'a'.repeat(40) } } };
-  for (const tagName of ['v0.1.17-rc1', 'v0.1.16 --impure']) {
-    assert.throws(() => releasePins({ hermes, t3code: { latestRelease: { tagName } } }), /stable T3 Code release/);
+test('the updater rejects missing, mixed or misdirected T3 release assets before opening a PR', () => {
+  const releases = resolvedReleases();
+  const sums = releases['t3code-sums'];
+  for (const invalid of [null, { ...sums, tag: 'v0.1.17' }, releases['t3code-linux'],
+    { ...sums, url: sums.url.replace('pingdotgg', 'someone-else') }]) {
+    assert.throws(() => releasePins({ ...releases, 't3code-sums': invalid }), /stable T3 Code release/);
+  }
+  for (const tag of ['v0.1.17-rc1', 'v0.1.16 --impure']) {
+    assert.throws(() => releasePins({ ...releases, 't3code-linux': { tag } }), /stable T3 Code release/);
   }
 });
 

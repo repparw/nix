@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -16,12 +15,18 @@ export function hermesRevision({ nodes, root }) {
   return locked.rev;
 }
 
-export function releasePins({ hermes, t3code }) {
-  const tag = hermes?.latestRelease?.tagName;
-  const revision = hermes?.latestRelease?.tagCommit?.oid;
-  if (!stable.test(tag) || !commit.test(revision)) throw new Error('Expected a stable Hermes release with a commit');
-  const t3 = t3code?.latestRelease?.tagName;
-  if (!stable.test(t3)) throw new Error('Expected a stable T3 Code release');
+export function releasePins(releases) {
+  const { tag, url } = releases['hermes-agent'] ?? {};
+  const revision = url?.split('/').at(-1);
+  if (!stable.test(tag) || !commit.test(revision) || url !== `github:${repo}/${revision}`) {
+    throw new Error('Expected a stable Hermes release with a commit');
+  }
+  const t3 = releases['t3code-linux']?.tag;
+  for (const [name, file] of Object.entries(manifests)) {
+    if (!stable.test(t3) || releases[name]?.tag !== t3 || releases[name].url !== `file+${t3Url(t3, file)}`) {
+      throw new Error('Expected both manifests from the same stable T3 Code release');
+    }
+  }
   return { tag, revision, t3 };
 }
 
@@ -49,22 +54,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     process.exit(0);
   }
-  const query = `{
-    hermes: repository(owner: "NousResearch", name: "hermes-agent") {
-      latestRelease { tagName tagCommit { oid } }
-    }
-    t3code: repository(owner: "pingdotgg", name: "t3code") {
-      latestRelease { tagName }
-    }
-  }`;
-  const { data } = JSON.parse(execFileSync('gh', ['api', 'graphql', '-f', `query=${query}`], { encoding: 'utf8' }));
-  const { tag, revision, t3 } = releasePins(data);
-  const options = [
-    `--override-input hermes-agent github:${repo}/${revision}`,
-    ...Object.entries(manifests).map(([name, file]) => `--override-input ${name} file+${t3Url(t3, file)}`),
-  ];
+  const { tag, revision, t3 } = releasePins(JSON.parse(process.env.RELEASES));
   console.log(`hermes=${tag}`);
   console.log(`revision=${revision}`);
   console.log(`t3code=${t3}`);
-  console.log(`options=${options.join(' ')}`);
 }
