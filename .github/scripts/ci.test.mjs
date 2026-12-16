@@ -4,8 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { extraBuildsForEvent, hermesBuilds, parseExtraBuilds, t3Changed, upstreamBuilds } from './extra-builds.mjs';
-import { hermesRevision, t3Release } from './lock-update.mjs';
+import { extraBuildsForEvent, parseExtraBuilds, upstreamBuilds } from './extra-builds.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const validation = readFileSync(join(root, '.github/workflows/revision-validation.yml'), 'utf8');
@@ -101,77 +100,33 @@ test('upstream automation branches expand to native x86 builds', () => {
   assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-bad_name' }), /Invalid upstream watcher/);
 });
 
-test('Hermes follows the root input even when the lock node is renamed', () => {
-  const locked = { type: 'github', owner: 'NousResearch', repo: 'hermes-agent', rev: 'a'.repeat(40) };
-  const lock = { root: 'root', nodes: { root: { inputs: { 'hermes-agent': 'agent_2' } }, agent_2: { locked } } };
-  assert.equal(hermesRevision(lock), locked.rev);
-  locked.owner = 'someone-else';
-  assert.throws(() => hermesRevision(lock));
-});
-
-test('a Hermes revision change selects native ARM and x86 builds on the lock PR', () => {
-  const event = { eventName: 'pull_request', headRef: 'automation/flake-lock' };
-  const builds = extraBuildsForEvent({ ...event, hermesChanged: true });
-  assert.deepEqual(builds, hermesBuilds);
+test('Hermes input changes select native ARM and x86 builds on PRs', () => {
+  const event = { eventName: 'pull_request', headRef: 'automation/flake-lock', inputChanged: name => name === 'hermes-agent' };
+  const builds = extraBuildsForEvent(event);
   assert.deepEqual(builds.map(build => [build.name, build.runner]), [
     ['hermes-epsilon-server', 'ubuntu-24.04-arm'],
     ['hermes-alpha-desktop', 'ubuntu-24.04'],
   ]);
   assert.match(builds[0].command, /\.epsilon\.config\.containers\.hermes\.config\.services\.hermes-agent\.package/);
   assert.match(builds[1].command, /\.alpha\.config\.home-manager\.users\.repparw\.modules\.hermes-desktop\.package/);
-  assert.deepEqual(extraBuildsForEvent(event), []);
-  assert.deepEqual(extraBuildsForEvent({ ...event, headRef: 'feat/example', hermesChanged: true }), builds);
-  assert.deepEqual(extraBuildsForEvent({ eventName: 'push', hermesChanged: true }), []);
+  assert.deepEqual(extraBuildsForEvent({ ...event, headRef: 'feat/example' }), builds);
+  assert.deepEqual(extraBuildsForEvent({ ...event, eventName: 'push' }), []);
 });
 
-function t3Lock(tag) {
-  const manifest = file => ({
-    locked: { type: 'file', narHash: 'hash', url: `https://github.com/pingdotgg/t3code/releases/download/${tag}/${file}` },
-  });
-  return {
-    root: 'root',
-    nodes: {
-      root: { inputs: { 't3code-linux': 'desktop', 't3code-sums': 'sums' } },
-      desktop: manifest('latest-linux.yml'),
-      sums: manifest('SHA256SUMS'),
-    },
-  };
-}
-
-test('T3 requires two immutable manifests from the same stable release', () => {
-  const lock = t3Lock('v0.1.16');
-  assert.equal(t3Release(lock), 'v0.1.16');
-  for (const tag of ['latest', 'v0.1.16-rc.1', 'v0.1.16 --impure']) {
-    assert.throws(() => t3Release(t3Lock(tag)), /stable release/);
-  }
-  for (const url of [
-    'https://github.com/pingdotgg/t3code/releases/latest/download/SHA256SUMS',
-    'https://github.com/untrusted/t3code/releases/download/v0.1.16/SHA256SUMS',
-    t3Lock('v0.1.15').nodes.sums.locked.url,
-  ]) {
-    lock.nodes.sums.locked.url = url;
-    assert.throws(() => t3Release(lock), /stable release/);
-  }
-  delete lock.nodes.sums;
-  assert.throws(() => t3Release(lock), /stable release/);
-});
-
-test('T3 updates build the selected ARM CLI and x86 desktop alongside any Hermes jobs', () => {
-  const current = t3Lock('v0.1.16');
-  const event = { eventName: 'pull_request', headRef: 'automation/flake-lock' };
-  assert.deepEqual(extraBuildsForEvent({ ...event, t3Tag: t3Changed(current, current) }), []);
-  const t3Tag = t3Changed(t3Lock('v0.1.15'), current);
-  assert.equal(t3Changed({ root: 'root', nodes: { root: { inputs: {} } } }, current), t3Tag);
-  const builds = extraBuildsForEvent({ ...event, hermesChanged: true, t3Tag });
-  assert.deepEqual(builds.slice(0, 2), hermesBuilds);
-  assert.deepEqual(builds.slice(2).map(b => [b.name, b.runner]), [
+test('either T3 input or the recipe selects both native builds once', () => {
+  const event = { eventName: 'pull_request' };
+  const builds = extraBuildsForEvent({ ...event, paths: ['modules/_packages/t3code.nix'] });
+  assert.deepEqual(builds.map(b => [b.name, b.runner]), [
     ['t3code-alpha-desktop', 'ubuntu-24.04'],
     ['t3code-epsilon-cli', 'ubuntu-24.04-arm'],
   ]);
-  assert.match(builds[2].command, /alpha\.config\.home-manager\.users\.repparw\.programs\.t3code\.package/);
-  assert.match(builds[3].command, /epsilon\.config\.home-manager\.users\.repparw\.programs\.t3code\.package/);
-  current.nodes.sums.locked.narHash = 'changed';
-  assert.throws(() => t3Changed(t3Lock('v0.1.16'), current), /existing tag/);
+  assert.match(builds[0].command, /alpha\.config\.home-manager\.users\.repparw\.programs\.t3code\.package/);
+  assert.match(builds[1].command, /epsilon\.config\.home-manager\.users\.repparw\.programs\.t3code\.package/);
+  for (const input of ['t3code-linux', 't3code-sums']) {
+    assert.deepEqual(extraBuildsForEvent({ ...event, inputChanged: name => name === input }), builds);
+  }
+  assert.deepEqual(extraBuildsForEvent({ ...event, inputChanged: name => name.startsWith('t3code-') }), builds);
+  assert.deepEqual(extraBuildsForEvent(event), []);
 });
 
 test('manual dispatch extra builds are validated JSON with a runner allowlist', () => {

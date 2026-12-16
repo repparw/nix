@@ -59,7 +59,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR: ${{ steps.update.outputs.pull-request-number }}
           BASE: ${{ steps.checkout.outputs.commit }}
-          RELEASES: ${{ steps.resolve.outputs.releases }}
         run: |
           set -euo pipefail
           head=$(gh api "repos/$GH_REPO/pulls/$PR" | jq -er '
@@ -68,6 +67,4 @@ jobs:
               and .changed_files == 1) | .head.sha')
           gh api "repos/$GH_REPO/pulls/$PR/files" | jq -e '
             length == 1 and .[0].filename == "flake.lock" and .[0].status == "modified"'
-          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/flake.lock?ref=$head" |
-            node .github/scripts/lock-update.mjs
           gh pr merge "$PR" --auto --squash --match-head-commit "$head"
