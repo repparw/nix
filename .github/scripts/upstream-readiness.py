@@ -74,40 +74,6 @@ def package_contains(package, repository, merge, revision):
     return contains(repository, merge, source_ref(package_text))
 
 
-def t3code_yaml_matches(*command):
-    # Probe the opt-in feature without enabling it for normal fleet evaluations.
-    expression = """
-      let
-        inputs = (builtins.getFlake (toString ./.)).inputs;
-        yaml = builtins.readFile inputs.t3code-linux;
-        fallback = import (inputs.fromYaml + "/fromYaml.nix") { inherit (inputs.nixpkgs) lib; };
-        assets = parse: let m = parse yaml; in {
-          inherit (m) version;
-          files = map (f: { inherit (f) url sha512; }) m.files;
-        };
-      in builtins ? fromYAML && assets builtins.fromYAML == assets fallback
-    """
-    result = subprocess.run(
-        [
-            *command,
-            "eval",
-            "--extra-experimental-features",
-            "from-yaml",
-            "--impure",
-            "--no-update-lock-file",
-            "--json",
-            "--expr",
-            expression,
-        ],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=True,
-    )
-    return json.loads(result.stdout) is True
-
-
 def detect(name, lock):
     if name == "free-games-claimer":
         repo = "vogler/free-games-claimer"
@@ -193,20 +159,6 @@ def detect(name, lock):
         pr = api(f"repos/{repo}/pulls/{number}")
         if not pr.get("merged"):
             return "waiting-upstream"
-        if name == "t3code-from-yaml":
-            # The installer supplies CI's Nix independently of the fleet pin.
-            if not t3code_yaml_matches("nix"):
-                return "waiting-ci"
-            if not t3code_yaml_matches(
-                "nix",
-                "shell",
-                "--no-update-lock-file",
-                ".#nixosConfigurations.alpha.config.nix.package",
-                "-c",
-                "nix",
-            ):
-                return "merged-not-pinned"
-            return "PINNED-READY"
         return (
             "PINNED-READY"
             if contains(repo, pr["merge_commit_sha"], pin(lock, input_name))

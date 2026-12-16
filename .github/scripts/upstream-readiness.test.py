@@ -167,28 +167,6 @@ class Readiness(unittest.TestCase):
             watch.source_ref('version = "1.3.0"; tag = finalAttrs.version;'), "1.3.0"
         )
 
-    def test_t3code_yaml_waits_for_both_evaluators(self):
-        name = "t3code-from-yaml"
-        self.assertEqual(watch.load_registry()[name]["mode"], "notify-only")
-        with (
-            patch.object(watch, "api", return_value={"merged": False}) as api,
-            patch.object(watch, "t3code_yaml_matches") as probe,
-        ):
-            self.assertEqual(watch.detect(name, LOCK), "waiting-upstream")
-            api.assert_called_once_with("repos/NixOS/nix/pulls/17040")
-            probe.assert_not_called()
-        for matches, expected in (
-            ([False], "waiting-ci"),
-            ([True, False], "merged-not-pinned"),
-            ([True, True], "PINNED-READY"),
-        ):
-            with (
-                self.subTest(matches=matches),
-                patch.object(watch, "api", return_value={"merged": True}),
-                patch.object(watch, "t3code_yaml_matches", side_effect=matches),
-            ):
-                self.assertEqual(watch.detect(name, LOCK), expected)
-
     def test_t3code_mcp_integration_is_a_plain_pr_wait(self):
         merged = {"merged": True, "merge_commit_sha": "merge-sha"}
         with patch.object(watch, "api", return_value={"merged": False}) as api:

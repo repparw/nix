@@ -3,12 +3,6 @@
     "mode": "notify-only",
     "input": "modules/_packages/free-games-claimer.nix"
   },
-  "t3code-from-yaml": {
-    "mode": "notify-only",
-    "input": "nixpkgs",
-    "repo": "NixOS/nix",
-    "pr": 17040
-  },
   "t3code-mcp-integration": {
     "mode": "post-lock",
     "input": "home-manager",
