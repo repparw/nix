@@ -105,10 +105,10 @@ let
   };
 in
 rec {
-  t3code-cli-bin = stdenv.mkDerivation (
+  t3code-cli = stdenv.mkDerivation (
     common
     // {
-      pname = "t3code-cli-bin";
+      pname = "t3code-cli";
       src = fetchurl {
         url = "${base}/${cli.url}";
         inherit (cli) sha256;
@@ -144,10 +144,10 @@ rec {
     }
   );
 
-  t3code-desktop-bin = stdenv.mkDerivation (
+  t3code-desktop = stdenv.mkDerivation (
     common
     // {
-      pname = "t3code-desktop-bin";
+      pname = "t3code-desktop";
       src = fetchurl {
         url = "${base}/${deb.url}";
         hash = "sha512-${deb.sha512}";
@@ -197,7 +197,7 @@ rec {
         mv opt/T3*/ "$out/libexec/t3code"
         mv usr/share/icons "$out/share/"
         # Home Manager starts the server from the selected desktop package.
-        ln -s ${lib.getExe t3code-cli-bin} "$out/bin/t3"
+        ln -s ${lib.getExe t3code-cli} "$out/bin/t3"
         runHook postInstall
       '';
       preFixup = common.preFixup + ''

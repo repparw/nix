@@ -29,14 +29,15 @@
     provides.to-hosts.nixos = { pkgs, ... }: {
       nixpkgs.overlays = [
         (final: _: {
+          t3code = if final.stdenv.hostPlatform.isx86_64 then final.t3code-desktop else final.t3code-cli;
           inherit
             (final.callPackage ../../_packages/t3code.nix {
               fromYaml = import (inputs.fromYaml + "/fromYaml.nix") { inherit lib; };
               sums = inputs.t3code-sums;
               linux = inputs.t3code-linux;
             })
-            t3code-cli-bin
-            t3code-desktop-bin
+            t3code-cli
+            t3code-desktop
             ;
         })
       ];
@@ -179,7 +180,7 @@
         programs.t3code = {
           enable = true;
           enableMcpIntegration = true;
-          package = lib.mkDefault pkgs.t3code-desktop-bin;
+          package = lib.mkDefault (if pkgs ? t3code-desktop then pkgs.t3code-desktop else pkgs.t3code);
 
           userSettings.providerInstances = providerInstances;
 

@@ -82,7 +82,7 @@ export function extraBuildsForEvent({ eventName, headRef = '', extraBuilds = '',
       builds.push({
         name: `t3code-${host}-${variant}`,
         runner,
-        command: `out=$(nix build --no-link --print-out-paths --print-build-logs --no-update-lock-file "${attr}")\n[[ "$out" == *-t3code-${variant}-bin-${t3Tag.slice(1)} ]]`,
+        command: `out=$(nix build --no-link --print-out-paths --print-build-logs --no-update-lock-file "${attr}")\n[[ "$out" == *-t3code-${variant}-${t3Tag.slice(1)} ]]`,
       });
     }
   }
