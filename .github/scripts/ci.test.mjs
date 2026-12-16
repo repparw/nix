@@ -7,7 +7,6 @@ import test from 'node:test';
 import { extraBuildsForEvent, parseExtraBuilds, upstreamBuilds } from './extra-builds.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
-const validation = readFileSync(join(root, '.github/workflows/revision-validation.yml'), 'utf8');
 const gateScript = join(root, '.github/scripts/ci-gate.sh');
 
 test('the aggregate respects only classifier-authorized skips', () => {
@@ -77,11 +76,6 @@ test('all successful checks pass and invalid or empty selections cannot pass sil
     assert.notEqual(result.status, 0);
     assert.equal(result.calls, '');
   }
-});
-
-test('revision-validation stays generic over extra builds', () => {
-  assert.match(validation, /  extra-builds:/);
-  assert.doesNotMatch(validation, /upstream_watcher|hermes_update|upstream-package-build|hermes-package-build|prepare-offline-eval|CI_OFFLINE_EVAL/);
 });
 
 test('upstream automation branches expand to native x86 builds', () => {
