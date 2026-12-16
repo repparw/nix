@@ -4,7 +4,7 @@ let
   # (29b68c65ef58eac03f4eba271aa0da821005307d) rather than importing from a
   # fetchFromGitHub derivation (IFD breaks CI's `nix eval --offline` checks,
   # which disable binary caches and cannot build fetchFromGitHub's stdenv
-  # closure during evaluation), following t3code-bump. The only omission is
+  # closure during evaluation). The only omission is
   # `passthru.updateScript = ./update.sh`, whose relative script cannot be
   # retained by the single-file cleanup that retires this watcher.
   ardiaBin =

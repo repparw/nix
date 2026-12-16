@@ -45,9 +45,9 @@ jobs:
           branch: automation/flake-lock
           flake-options: ${{ steps.releases.outputs.options }}
           pr-body: |
-            Update flake inputs. Hermes tracks [${{ steps.releases.outputs.hermes }}](https://github.com/NousResearch/hermes-agent/releases/tag/${{ steps.releases.outputs.hermes }}).
+            Update flake inputs, including [Hermes ${{ steps.releases.outputs.hermes }}](https://github.com/NousResearch/hermes-agent/releases/tag/${{ steps.releases.outputs.hermes }}) and [T3 Code ${{ steps.releases.outputs.t3code }}](https://github.com/pingdotgg/t3code/releases/tag/${{ steps.releases.outputs.t3code }}).
 
-            CI builds the desktop and server packages when the Hermes revision changes.
+            CI builds each changed application's desktop and server packages.
       - name: Verify the lock PR and enable auto-merge
         if: steps.update.outputs.pull-request-number != '' && steps.update.outputs.pull-request-operation != 'closed'
         env:
@@ -56,6 +56,7 @@ jobs:
           PR: ${{ steps.update.outputs.pull-request-number }}
           BASE: ${{ steps.checkout.outputs.commit }}
           HERMES_REV: ${{ steps.releases.outputs.revision }}
+          T3_TAG: ${{ steps.releases.outputs.t3code }}
         run: |
           set -euo pipefail
           head=$(gh api "repos/$GH_REPO/pulls/$PR" | jq -er '
@@ -65,5 +66,5 @@ jobs:
           gh api "repos/$GH_REPO/pulls/$PR/files" | jq -e '
             length == 1 and .[0].filename == "flake.lock" and .[0].status == "modified"'
           gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/flake.lock?ref=$head" |
-            jq -e '.nodes[.nodes[.root].inputs["hermes-agent"]].locked.rev == env.HERMES_REV'
+            node .github/scripts/lock-update.mjs --verify
           gh pr merge "$PR" --auto --squash --match-head-commit "$head"

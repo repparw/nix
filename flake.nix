@@ -25,6 +25,7 @@
       url = "github:numtide/flake-utils";
       inputs.systems.follows = "systems";
     };
+    fromYaml.follows = "stylix/base16/fromYaml";
     git-hooks = {
       url = "github:cachix/git-hooks.nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -88,6 +89,14 @@
       };
     };
     systems.url = "github:nix-systems/default";
+    t3code-linux = {
+      url = "file+https://github.com/pingdotgg/t3code/releases/latest/download/latest-linux.yml";
+      flake = false;
+    };
+    t3code-sums = {
+      url = "file+https://github.com/pingdotgg/t3code/releases/latest/download/SHA256SUMS";
+      flake = false;
+    };
     wallpapers = {
       url = "github:repparw/wallpapers";
       flake = false;

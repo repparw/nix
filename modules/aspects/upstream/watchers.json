@@ -3,31 +3,6 @@
     "mode": "notify-only",
     "input": "modules/_packages/free-games-claimer.nix"
   },
-  "t3code-connect": {
-    "mode": "post-lock",
-    "input": "nixpkgs",
-    "repo": "NixOS/nixpkgs",
-    "pr": 555921
-  },
-  "t3code-bump": {
-    "mode": "post-lock",
-    "input": "nixpkgs",
-    "repo": "NixOS/nixpkgs",
-    "pr": 589125
-  },
-  "t3code-browser-libs": {
-    "mode": "post-lock",
-    "input": "nixpkgs"
-  },
-  "t3code-split": {
-    "mode": "post-lock",
-    "input": "nixpkgs",
-    "validation": [
-      "native-arm-cli"
-    ],
-    "repo": "NixOS/nixpkgs",
-    "pr": 555814
-  },
   "t3code-mcp-integration": {
     "mode": "post-lock",
     "input": "home-manager",

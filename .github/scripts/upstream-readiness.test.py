@@ -167,27 +167,6 @@ class Readiness(unittest.TestCase):
             watch.source_ref('version = "1.3.0"; tag = finalAttrs.version;'), "1.3.0"
         )
 
-    def test_t3code_bump_is_a_plain_pr_wait(self):
-        merged = {"merged": True, "merge_commit_sha": "merge-sha"}
-        with patch.object(watch, "api", return_value={"merged": False}) as api:
-            self.assertEqual(watch.detect("t3code-bump", LOCK), "waiting-upstream")
-            api.assert_called_once_with("repos/NixOS/nixpkgs/pulls/589125")
-        for included, expected in (
-            (False, "merged-not-pinned"),
-            (True, "PINNED-READY"),
-        ):
-            with (
-                self.subTest(included=included),
-                patch.object(watch, "api", return_value=merged),
-                patch.object(watch, "contains", return_value=included) as contains,
-                patch.object(watch, "source") as source,
-            ):
-                self.assertEqual(watch.detect("t3code-bump", LOCK), expected)
-                contains.assert_called_once_with(
-                    "NixOS/nixpkgs", "merge-sha", "nix-pin"
-                )
-                source.assert_not_called()
-
     def test_t3code_mcp_integration_is_a_plain_pr_wait(self):
         merged = {"merged": True, "merge_commit_sha": "merge-sha"}
         with patch.object(watch, "api", return_value={"merged": False}) as api:
