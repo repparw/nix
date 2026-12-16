@@ -62,10 +62,37 @@ def profile_running(profile_dir):
     return b"helium" in cmdline.lower()
 
 
-def ensure_browser(browse, helium, profile_dir):
+def runtime_dir():
+    return os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+
+
+def launch_helium(helium, systemd_run):
+    if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
+        subprocess.Popen(
+            [helium],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return
+
+    # Some MCP clients strip the display and session bus variables. The user
+    # manager already has the active desktop's environment.
+    subprocess.run(
+        [systemd_run, "--user", "--quiet", "--collect", "--service-type=exec", helium],
+        env={**os.environ, "XDG_RUNTIME_DIR": runtime_dir()},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        timeout=5,
+        check=True,
+    )
+
+
+def ensure_browser(browse, helium, profile_dir, systemd_run):
     if connected(browse):
         return
-    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/tmp/browse-{os.getuid()}"))
+    runtime = Path(runtime_dir())
     runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (runtime / "browse-helium.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -86,14 +113,8 @@ def ensure_browser(browse, helium, profile_dir):
             return
         if not profile_running(profile_dir):
             try:
-                subprocess.Popen(
-                    [helium],
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-            except OSError as error:
+                launch_helium(helium, systemd_run)
+            except (OSError, subprocess.SubprocessError) as error:
                 print(f"browse-mcp: could not start Helium: {error}", file=sys.stderr)
                 return
         deadline = time.monotonic() + 12
@@ -107,7 +128,7 @@ def ensure_browser(browse, helium, profile_dir):
 
 
 def main():
-    browse, helium, profile_dir = sys.argv[1:]
+    browse, helium, profile_dir, systemd_run = sys.argv[1:]
     child = subprocess.Popen(
         [browse, "mcp"],
         stdin=subprocess.PIPE,
@@ -117,7 +138,7 @@ def main():
     try:
         for line in sys.stdin.buffer:
             if needs_browser(line):
-                ensure_browser(browse, helium, profile_dir)
+                ensure_browser(browse, helium, profile_dir, systemd_run)
             try:
                 child.stdin.write(line)
                 child.stdin.flush()

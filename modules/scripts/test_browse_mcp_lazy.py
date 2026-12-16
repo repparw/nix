@@ -95,6 +95,7 @@ class StdioTest(unittest.TestCase):
                     str(fake),
                     str(fake_helium),
                     str(root / "profile"),
+                    "/missing-systemd-run",
                 ],
                 input=request_line("initialize", {}, 1)
                 + request_line("tools/list", {}, 2),
@@ -125,6 +126,7 @@ class StdioTest(unittest.TestCase):
                     browse_bin,
                     "/missing-helium",
                     f"{directory}/.config/net.imput.helium",
+                    "/missing-systemd-run",
                 ],
                 input=(
                     request_line(
@@ -175,13 +177,46 @@ class EnsureBrowserTest(unittest.TestCase):
             real_sleep(0.02)
 
         with (
-            mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": directory}),
+            mock.patch.dict(
+                os.environ, {"XDG_RUNTIME_DIR": directory, "DISPLAY": ":1"}
+            ),
             mock.patch.object(browse.time, "monotonic", side_effect=fake_monotonic),
             mock.patch.object(browse.time, "sleep", side_effect=fake_sleep),
         ):
             browse.ensure_browser(
-                str(browse_script), str(helium_script), str(profile_dir)
+                str(browse_script),
+                str(helium_script),
+                str(profile_dir),
+                "/missing-systemd-run",
             )
+
+    def test_filtered_mcp_environment_launches_in_desktop_session(self):
+        with (
+            mock.patch.dict(os.environ, {"HOME": "/home/test"}, clear=True),
+            mock.patch.object(browse.subprocess, "run") as run,
+            mock.patch.object(browse.subprocess, "Popen") as popen,
+        ):
+            browse.launch_helium("/helium", "/systemd-run")
+            popen.assert_not_called()
+            run.assert_called_once()
+            args = run.call_args.args[0]
+            self.assertEqual(args[0], "/systemd-run")
+            self.assertIn("--user", args)
+            self.assertEqual(args[-1], "/helium")
+            self.assertEqual(
+                run.call_args.kwargs["env"]["XDG_RUNTIME_DIR"],
+                f"/run/user/{os.getuid()}",
+            )
+
+    def test_wayland_environment_launches_directly(self):
+        with (
+            mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-2"}, clear=True),
+            mock.patch.object(browse.subprocess, "run") as run,
+            mock.patch.object(browse.subprocess, "Popen") as popen,
+        ):
+            browse.launch_helium("/helium", "/systemd-run")
+            run.assert_not_called()
+            self.assertEqual(popen.call_args.args[0], ["/helium"])
 
     def start_dummy_helium(self):
         return subprocess.Popen(
