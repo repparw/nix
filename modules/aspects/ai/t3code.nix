@@ -107,23 +107,7 @@
             else
               caches='{}'
             fi
-            catalog='{}'
-            candidate_catalog=
-            for candidate in \
-              "${config.xdg.cacheHome}/opencode/models.json" \
-              "${config.xdg.cacheHome}/opencode/models.dev.json" \
-              "${config.xdg.cacheHome}/opencode/models-cache.json"; do
-              if [ -f "$candidate" ]; then
-                candidate_catalog=$(${jq} -c 'select(type == "object" and length > 0)' "$candidate" 2>/dev/null) || candidate_catalog=
-                if [ -n "$candidate_catalog" ]; then
-                  catalog="$candidate_catalog"
-                  break
-                fi
-              fi
-            done
-            if [ "$catalog" = '{}' ]; then
-              catalog=$(${curl} -fsS -m 60 https://models.dev/api.json 2>/dev/null) || catalog='{}'
-            fi
+            catalog=$(${curl} -fsS -m 5 https://models.dev/api.json 2>/dev/null) || catalog='{}'
             result=$(printf '%s' "$catalog" \
               | ${jq} -c --argjson caches "$caches" --argjson drivers ${driversJson} -f ${modelHidesJq} 2>/dev/null) || result=
             if [ -n "''${result:-}" ]; then

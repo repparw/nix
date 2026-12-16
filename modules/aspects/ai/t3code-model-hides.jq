@@ -4,7 +4,7 @@
 # Inputs:
 #   .          -> models.dev catalog (or {} if offline); metadata overlay only
 #   $caches    -> { "<instance>": [...slugs], ... } from ~/.t3/caches/*.json;
-#                 primary slug source
+#                 sole slug source
 #   $drivers   -> { "<instance>": "<driver>", ... } from providerInstances
 
 def is_free:
@@ -46,30 +46,13 @@ def slug_family:
         }
     end;
 
-def latest_per_family_primary($primary):
-  sort_by(.template)
-  | group_by(.template)
-  | map(
-      (map(select(.slug as $slug | $primary | index($slug) != null))) as $primary_group
-      | if ($primary_group | length) > 0 then $primary_group else . end
-    )
+def latest_per_family:
+  group_by(.template)
   | map((map(.version) | max) as $max | map(select(.version == $max) | .slug))
   | add // [];
 
-def latest_per_family:
-  latest_per_family_primary([]);
-
 def with_family:
   slug_family as $f | { slug: ., template: $f.template, version: $f.version };
-
-def latest_families($primary; $fallback; $templates):
-  ($primary | map(with_family)) as $p
-  | ($fallback | map(with_family)) as $f
-  | [ $templates[] as $t
-      | ($p | map(select(.template == $t))) as $pm
-      | (if ($pm | length) > 0 then $pm else ($f | map(select(.template == $t))) end)
-      | latest_per_family[] ]
-  | unique;
 
 def opencode_rules:
   {
@@ -84,8 +67,8 @@ def opencode_rules:
                                  "inkling-mini",
                                  "inkling-small"
                                ] },
-    opencode:                { mode: "free", keep: [] },
-    orcarouter:              { mode: "free", suffix: "-free", extra_free: [ "orcarouter/free" ], keep: [] },
+    opencode:                { mode: "free" },
+    orcarouter:              { mode: "free", suffix: "-free", extra_free: [ "orcarouter/free" ] },
     openrouter:              { mode: "free", suffix: ":free", extra_free: [ "openrouter/free" ], keep: [ "meta/muse-ember" ] }
   };
 
@@ -108,33 +91,22 @@ def driver_latest_keeps($driver; $slugs):
 def eval_opencode_provider($catalog; $live_slugs; $id; $rule):
   ($catalog[$id].models // {}) as $models
   | ($live_slugs | map(strings | select(startswith($id + "/")) | ltrimstr($id + "/")) | unique) as $live
-  | ((($models | keys) + $live) | unique) as $all
-  | ($rule.hide_families // []) as $hide_families
-  | ($live | map(select(allowed($models; $hide_families)))) as $live_ok
-  | ($all | map(select(allowed($models; $hide_families)))) as $all_ok
+  | ($live | map(select(allowed($models; $rule.hide_families)))) as $eligible
   | (if $rule.mode == "allowlist" then
-       ($rule.keep // []) | unique
+       $eligible | map(select(IN($rule.keep[])))
      elif $rule.mode == "latest" then
-       latest_families($live_ok; $all_ok; $rule.keep_templates)
-     elif ($rule.suffix // null) != null then
-       ($rule.suffix) as $sfx
-       | ($rule.extra_free // []) as $extra
-       | ($all_ok | map(select(
-           (endswith($sfx) or (. as $k | $extra | index($k) != null))
-           and free_allowed($models)
-         ))
-           + ($rule.keep // []))
-       | unique
+       $eligible | map(with_family | select(.template | IN($rule.keep_templates[]))) | latest_per_family
+     elif $rule.suffix != null then
+       $eligible | map(select(
+         IN($rule.keep[]?) or
+         ((endswith($rule.suffix) or IN($rule.extra_free[])) and free_allowed($models))
+       ))
      else
-       ($all_ok | map(select(free_allowed($models))) | map(with_family)
-        | latest_per_family_primary($live_ok))
-       + ($rule.keep // [])
-       | unique
-     end) as $keeps_raw
-  | ($keeps_raw | map(select(allowed($models; $hide_families))) | unique) as $keeps
+       $eligible | map(select(free_allowed($models)) | with_family) | latest_per_family
+     end) as $keeps
   | {
       keeps: ($keeps | map($id + "/" + .)),
-      hides: (($all - $keeps) | map($id + "/" + .))
+      hides: (($live - $keeps) | map($id + "/" + .))
     };
 
 . as $catalog

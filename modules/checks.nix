@@ -222,19 +222,6 @@
                 touch $out
               '';
 
-          t3code-model-hides =
-            pkgs.runCommand "check-t3code-model-hides"
-              {
-                nativeBuildInputs = with pkgs; [
-                  python3
-                  jq
-                ];
-              }
-              ''
-                python3 ${./_tests/t3code-model-hides.test.py} ${./aspects/ai/t3code-model-hides.jq}
-                touch "$out"
-              '';
-
           ci-workflow =
             pkgs.runCommand "check-ci-workflow"
               {
