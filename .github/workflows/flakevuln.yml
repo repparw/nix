@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
 
       - id: flakevuln
-        uses: tiiuae/flakevuln@afa2f711721defe4eb0ddc6fc30d304bb3ecdc54 # main (2026-11-17)
+        uses: tiiuae/flakevuln@91b778c4c9a6f993d74035f2d0402c360ee0f377 # main (2026-11-17)
         with:
           targets: ${{ matrix.targets }}
           cachix-caches: repparw nix-community
