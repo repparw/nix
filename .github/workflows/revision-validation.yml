@@ -37,6 +37,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.VALIDATION_SHA }}
+      - name: Freeze modules/checks.nix
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.event_name == 'push' && github.event.before || '') }}
+        run: |
+          if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            bash modules/scripts/check-checks-freeze.sh . "$BASE_SHA"
+          else
+            bash modules/scripts/check-checks-freeze.sh .
+          fi
       - name: Detect affected validation
         id: impact
         env:

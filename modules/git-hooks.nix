@@ -34,6 +34,18 @@
         fi
         test -f .pre-commit-config.yaml
       '';
+      checksFreeze = pkgs.writeShellApplication {
+        name = "checks-freeze";
+        runtimeInputs = with pkgs; [
+          coreutils
+          findutils
+          gawk
+          git
+        ];
+        text = pkgs.lib.removePrefix "#!/usr/bin/env bash\n" (
+          builtins.readFile ./scripts/check-checks-freeze.sh
+        );
+      };
     in
     {
       pre-commit = {
@@ -76,6 +88,14 @@
               language = "system";
               pass_filenames = false;
               files = "^(AGENTS\\.md|docs/.*\\.md|\\.agents/.*\\.md|modules/scripts/check-agent-docs(\\.test)?\\.py)$";
+            };
+            checks-freeze = {
+              enable = true;
+              name = "checks-freeze";
+              entry = "${pkgs.lib.getExe checksFreeze} .";
+              language = "system";
+              pass_filenames = false;
+              files = "^(modules/checks\\.nix|modules/aspects/.*\\.nix|modules/scripts/check-checks-freeze\\.sh)$";
             };
             shellcheck = {
               enable = true;
