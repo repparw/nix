@@ -1,0 +1,47 @@
+name: AI review fallback
+
+on:
+  check_run:
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  greptile-fallback:
+    # GitHub App ID for coderabbitai, independent of its display name.
+    if: >-
+      github.event.check_run.app.id == 347564 &&
+      github.event.check_run.conclusion == 'neutral' &&
+      startsWith(github.event.check_run.output.title, 'Review rate limited')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: greptile-fallback-${{ github.event.check_run.head_sha }}
+    steps:
+      - name: Request one Greptile review per open PR
+        env:
+          GH_TOKEN: ${{ secrets.AI_REVIEW_FALLBACK_PAT }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.check_run.head_sha }}
+        shell: bash
+        run: |
+          : "${GH_TOKEN:?Set AI_REVIEW_FALLBACK_PAT before enabling the fallback}"
+          prs=$(gh api --paginate "repos/$REPO/commits/$SHA/pulls" |
+            jq -r --arg sha "$SHA" '.[] | select(.state == "open" and .head.sha == $sha) | .number')
+          if [[ -z "$prs" ]]; then
+            echo "No open PR has $SHA as its current head."
+            exit 0
+          fi
+
+          marker='<!-- ai-review-fallback:greptileai -->'
+          body=$(printf '@greptileai review\n\nCodeRabbit reached its review limit for %s.\n\n%s' "$SHA" "$marker")
+          while read -r pr; do
+            endpoint="repos/$REPO/issues/$pr/comments"
+            existing=$(gh api --paginate "$endpoint" |
+              jq -r --arg marker "$marker" --arg owner "${REPO%/*}" \
+                '.[] | select(.user.login == $owner and (.body | contains($marker))) | .id')
+            if [[ -n "$existing" ]]; then
+              echo "Already requested a review on PR #$pr."
+              continue
+            fi
+            gh api -X POST "$endpoint" -f body="$body" --jq '.html_url'
+          done <<< "$prs"
