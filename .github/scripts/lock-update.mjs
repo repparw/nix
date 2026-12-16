@@ -15,21 +15,6 @@ export function hermesRevision({ nodes, root }) {
   return locked.rev;
 }
 
-export function releasePins(releases) {
-  const { tag, url } = releases['hermes-agent'] ?? {};
-  const revision = url?.split('/').at(-1);
-  if (!stable.test(tag) || !commit.test(revision) || url !== `github:${repo}/${revision}`) {
-    throw new Error('Expected a stable Hermes release with a commit');
-  }
-  const t3 = releases['t3code-linux']?.tag;
-  for (const [name, file] of Object.entries(manifests)) {
-    if (!stable.test(t3) || releases[name]?.tag !== t3 || releases[name].url !== `file+${t3Url(t3, file)}`) {
-      throw new Error('Expected both manifests from the same stable T3 Code release');
-    }
-  }
-  return { tag, revision, t3 };
-}
-
 function t3Url(tag, file) {
   return `https://github.com/${t3Repo}/releases/download/${tag}/${file}`;
 }
@@ -47,15 +32,11 @@ export function t3Release({ nodes, root }) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv[2] === '--verify') {
-    const candidate = JSON.parse(readFileSync(0, 'utf8'));
-    if (hermesRevision(candidate) !== process.env.HERMES_REV || t3Release(candidate) !== process.env.T3_TAG) {
-      throw new Error('Lock PR does not contain the selected releases');
-    }
-    process.exit(0);
+  const releases = JSON.parse(process.env.RELEASES);
+  const candidate = JSON.parse(readFileSync(0, 'utf8'));
+  const hermes = `github:${repo}/${hermesRevision(candidate)}`;
+  const t3 = t3Release(candidate);
+  if (releases['hermes-agent']?.url !== hermes || Object.keys(manifests).some(name => releases[name]?.tag !== t3)) {
+    throw new Error('Lock PR does not contain the selected releases');
   }
-  const { tag, revision, t3 } = releasePins(JSON.parse(process.env.RELEASES));
-  console.log(`hermes=${tag}`);
-  console.log(`revision=${revision}`);
-  console.log(`t3code=${t3}`);
 }

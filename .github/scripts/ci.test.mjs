@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { extraBuildsForEvent, hermesBuilds, parseExtraBuilds, t3Changed, upstreamBuilds } from './extra-builds.mjs';
-import { hermesRevision, releasePins, t3Release } from './lock-update.mjs';
+import { hermesRevision, t3Release } from './lock-update.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const validation = readFileSync(join(root, '.github/workflows/revision-validation.yml'), 'utf8');
@@ -99,40 +99,6 @@ test('upstream automation branches expand to native x86 builds', () => {
   );
   assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-' }), /Missing upstream watcher/);
   assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-bad_name' }), /Invalid upstream watcher/);
-});
-
-function resolvedReleases() {
-  const asset = file => ({
-    tag: 'v0.1.16',
-    url: `file+https://github.com/pingdotgg/t3code/releases/download/v0.1.16/${file}`,
-  });
-  return {
-    'hermes-agent': { tag: 'v1.0.5', url: `github:NousResearch/hermes-agent/${'a'.repeat(40)}` },
-    't3code-linux': asset('latest-linux.yml'),
-    't3code-sums': asset('SHA256SUMS'),
-  };
-}
-
-test('the updater accepts a stable Hermes commit and discovered T3 assets', () => {
-  const releases = resolvedReleases();
-  assert.deepEqual(releasePins(releases), { tag: 'v1.0.5', revision: 'a'.repeat(40), t3: 'v0.1.16' });
-  const hermes = releases['hermes-agent'];
-  for (const invalid of [null, { ...hermes, tag: 'v1.0.6-rc1' }, { ...hermes, url: 'github:NousResearch/hermes-agent/main' },
-    { ...hermes, url: hermes.url.replace('NousResearch', 'someone-else') }]) {
-    assert.throws(() => releasePins({ ...releases, 'hermes-agent': invalid }), /stable Hermes release/);
-  }
-});
-
-test('the updater rejects missing, mixed or misdirected T3 release assets before opening a PR', () => {
-  const releases = resolvedReleases();
-  const sums = releases['t3code-sums'];
-  for (const invalid of [null, { ...sums, tag: 'v0.1.17' }, releases['t3code-linux'],
-    { ...sums, url: sums.url.replace('pingdotgg', 'someone-else') }]) {
-    assert.throws(() => releasePins({ ...releases, 't3code-sums': invalid }), /stable T3 Code release/);
-  }
-  for (const tag of ['v0.1.17-rc1', 'v0.1.16 --impure']) {
-    assert.throws(() => releasePins({ ...releases, 't3code-linux': { tag } }), /stable T3 Code release/);
-  }
 });
 
 test('Hermes follows the root input even when the lock node is renamed', () => {
