@@ -16,6 +16,11 @@ Contribute through `provides` to an already included Den aspect. Explain the rea
 in that file. Keep permanent behavior in its owning aspect so deleting the file
 leaves defaults, roles and includes intact.
 
+When the locked input exposes a reliable signal, let Nix select the fallback.
+Check packages on `prev` and probe options without importing the backport itself.
+A version change can stop a patch applying without proving the fix landed.
+Use a build or behavior check for that distinction.
+
 Record the locked input. For a straightforward PR wait, add `repo` and `pr`.
 Use a custom [detector](../../../.github/scripts/upstream-readiness.py) only when
 the pinned source or behavior needs additional checks. Track migrations requiring

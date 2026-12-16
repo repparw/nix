@@ -7,8 +7,11 @@ let
 in
 {
   den.aspects.gui.provides.guiApps.nixos.nixpkgs.overlays = [
-    (final: _prev: {
-      tasks-org = final.callPackage tasksOrgPackage { };
-    })
+    (
+      final: prev:
+      prev.lib.optionalAttrs (!(prev ? tasks-org)) {
+        tasks-org = final.callPackage tasksOrgPackage { };
+      }
+    )
   ];
 }

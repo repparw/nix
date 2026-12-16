@@ -1,6 +1,26 @@
-{ den, ... }:
 {
-  den.aspects.ai.provides.t3code.provides.to-users.homeManager =
+  den,
+  inputs,
+  lib,
+  ...
+}:
+let
+  # Probe only the pinned module's option declarations in unmodified
+  # Home Manager. A full homeManagerConfiguration would instantiate an
+  # extra x86_64-linux package set and configuration on every evaluation.
+  # The fallback declares the same option.
+  t3codePath = "${inputs.home-manager}/modules/programs/t3code.nix";
+  upstreamOptions =
+    if builtins.pathExists t3codePath then
+      (import t3codePath {
+        config = { };
+        pkgs = { };
+        inherit lib;
+      }).options
+    else
+      { };
+  hasMcpIntegration = (upstreamOptions.programs.t3code or { }) ? enableMcpIntegration;
+  backport =
     {
       config,
       lib,
@@ -119,4 +139,9 @@
         };
       };
     };
+in
+{
+  den.aspects.ai.provides.t3code.provides.to-users.homeManager.imports = lib.optional (
+    !hasMcpIntegration
+  ) backport;
 }

@@ -45,7 +45,9 @@ def require(condition, message):
 
 
 def validate(name):
-    if name == "t3code-mcp-integration":
+    if name == "glance-reddit-proxy":
+        build("epsilon.config.containers.glance.config.services.glance.package")
+    elif name == "t3code-mcp-integration":
         for host in ("alpha", "epsilon", "pi"):
             require(
                 evaluate(
@@ -91,13 +93,14 @@ def validate(name):
             "generated T3 Code settings missing the InstaBox X-API-Key header",
         )
         build("alpha.config.home-manager.users.repparw.programs.t3code.package")
-    elif name == "opencode-browse":
+    elif name in ("opencode-browse", "auto-upgrade-rollback"):
+        check = "browse-mcp" if name == "opencode-browse" else name
         command(
             "nix",
             "build",
             "--no-link",
             "--no-update-lock-file",
-            ".#checks.x86_64-linux.browse-mcp",
+            f".#checks.x86_64-linux.{check}",
         )
     elif name in ("tasks-org", "wpaperd-fix"):
         build(

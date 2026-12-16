@@ -78,7 +78,12 @@ test('all successful checks pass and invalid or empty selections cannot pass sil
   }
 });
 
-test('upstream automation branches expand to native x86 builds', () => {
+test('upstream cleanup runs on the architectures that use each package', () => {
+  assert.deepEqual(upstreamBuilds('glance-reddit-proxy'), [{
+    name: 'upstream-glance-reddit-proxy-arm',
+    runner: 'ubuntu-24.04-arm',
+    command: 'python3 .github/scripts/upstream-validate.py glance-reddit-proxy',
+  }]);
   assert.deepEqual(extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-tasks-org' }), [
     {
       name: 'upstream-tasks-org-x86',
