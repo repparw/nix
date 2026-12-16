@@ -501,12 +501,19 @@
               '';
 
           automations =
+            let
+              watcher = import ./aspects/services/automations/_package.nix { inherit pkgs; };
+            in
             pkgs.runCommand "check-automations"
               {
                 nativeBuildInputs = [
-                  (pkgs.python3.withPackages (ps: [ ps.lxml ]))
-                  (import ./aspects/services/automations/_package.nix { inherit pkgs; })
+                  (pkgs.python3.withPackages (ps: [
+                    ps.lxml
+                    ps.pyyaml
+                  ]))
+                  watcher
                 ];
+                watcherUrls = watcher.urls;
               }
               ''
                 export PYTHONDONTWRITEBYTECODE=1

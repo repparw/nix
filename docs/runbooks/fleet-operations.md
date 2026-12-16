@@ -26,6 +26,21 @@ require Grafana Cloud availability or unrelated scheduled jobs to pass.
 Missing telemetry and unreachable hosts are _unknown_, not green. Consult
 [monitoring](monitoring.md) before deciding an alert has been resolved.
 
+## Page watcher delivery
+
+On Epsilon, inspect `systemctl cat urlwatch.service`. To test a single public page,
+use the first two paths from `ExecStart` with `--test-filter` and the visible URL.
+This fetches the page with a temporary cache and leaves Discord and queued reports alone.
+
+```sh
+<runner> <urls.yaml> --test-filter '<visible URL>'
+```
+
+Starting the service retries queued reports even when the current check fails.
+If a post succeeded just before an interruption, retrying can duplicate it.
+Compare the service journal with Discord before a manual retry. Keep the pending
+files private and preserve them for delivery.
+
 ## Offsite backup coverage and consistency
 
 A successful Restic upload does not guarantee a complete application restore.

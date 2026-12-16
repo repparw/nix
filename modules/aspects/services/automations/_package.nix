@@ -1,30 +1,26 @@
 { pkgs }:
 let
-  defaults = pkgs.writeText "watchers.json" (
-    builtins.toJSON [
-      {
-        slug = "8bitdo-ultimate-2c-firmware";
-        label = "8BitDo Ultimate 2C firmware";
-        url = "https://support.8bitdo.com/#ultimate-2c-wireless";
-        fetchUrl = "https://support.8bitdo.com/";
-        mode = "extractor";
-        extractor = "eightBitdoUltimate2cFirmware";
-      }
-      {
-        slug = "nixos-latest-release-notes";
-        label = "NixOS latest release notes";
-        url = "https://nixos.org/manual/nixos/unstable/release-notes";
-        mode = "extractor";
-        extractor = "nixosReleaseChanges";
-      }
-    ]
-  );
+  python = pkgs.python3.withPackages (ps: [ ps.lxml ]);
+  urls = pkgs.writeText "urls.yaml" ''
+    name: 8BitDo Ultimate 2C firmware
+    url: https://support.8bitdo.com/
+    user_visible_url: https://support.8bitdo.com/#ultimate-2c-wireless
+    filter:
+      - shellpipe: ${python}/bin/python3 ${./extract-8bitdo.py}
+    ---
+    name: NixOS latest release notes
+    url: https://nixos.org/manual/nixos/unstable/release-notes
+    filter:
+      - shellpipe: ${python}/bin/python3 ${./extract-nixos-release.py}
+  '';
   config = pkgs.writeText "urlwatch.yaml" ''
     display:
       new: false
     job_defaults:
       all:
         max_tries: 3
+      url:
+        timeout: 30
     report:
       text:
         footer: false
@@ -35,13 +31,12 @@ let
 in
 pkgs.writeShellApplication {
   name = "urlwatch-automations";
+  passthru = { inherit urls; };
   runtimeInputs = [
     pkgs.urlwatch
-    (pkgs.python3.withPackages (ps: [ ps.lxml ]))
-    pkgs.nodejs_24
-    pkgs.curl
+    python
   ];
   text = ''
-    exec python3 ${./.}/watch.py ${defaults} ${config} "$@"
+    exec python3 ${./watch.py} ${config} "$@"
   '';
 }
