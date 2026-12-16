@@ -3,10 +3,6 @@
     "mode": "notify-only",
     "input": "modules/_packages/free-games-claimer.nix"
   },
-  "tridactyl-reader": {
-    "mode": "notify-only",
-    "input": "firefox-addons"
-  },
   "t3code-connect": {
     "mode": "post-lock",
     "input": "nixpkgs",
