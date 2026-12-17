@@ -25,7 +25,10 @@
       };
 
     homeManager = { pkgs, ... }: {
-      home.packages = [ pkgs.sops ];
+      home.packages = [
+        pkgs.sops
+        pkgs.bitwarden-cli
+      ];
     };
   };
 }
