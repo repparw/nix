@@ -12,9 +12,12 @@ tags: [architecture, services, proxy, authentication]
 [The ingress policy](../../modules/_services/ingress-policy.nix) generates
 Traefik routes and the service inputs for [Cloudflare Access](../../infra/cloudflare/).
 Keep these in sync so that a protected route cannot reach the backend through
-an unprotected entry point. Cloudflare Access checks the user's identity.
-The tunnel connector validates the token for the specific application before
-forwarding it to Traefik's loopback listener. A header alone cannot prove identity.
+an unprotected entry point. Cloudflare Access checks the user's identity, and
+Traefik's local `cf-access-auth` ForwardAuth middleware cryptographically
+verifies `Cf-Access-Jwt-Assertion` (signature against cached Cloudflare Access
+JWKS, issuer, expiry, and per-service audience) before forwarding any protected
+route. Client-supplied identity headers are stripped first and overwritten
+strictly from verified JWT claims. A header alone cannot prove identity.
 
 Authentication exceptions and health-check bypasses are security decisions.
 Before you broaden one, review its intended consumers and its explicit route and

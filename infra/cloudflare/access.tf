@@ -80,3 +80,16 @@ output "homeassistant_oidc_client_secret" {
   value     = cloudflare_zero_trust_access_application.homeassistant.saas_app.client_secret
   sensitive = true
 }
+
+output "cloudflare_access_team_domain" {
+  value       = "https://${var.cf_team_name}.cloudflareaccess.com"
+  description = "Cloudflare Access team domain used as JWT issuer and JWKS base URL."
+}
+
+output "service_access_audiences" {
+  value = {
+    for name, app in cloudflare_zero_trust_access_application.service :
+    name => app.aud
+  }
+  description = "Map of protected service names to their Cloudflare Access application AUD tags for Traefik JWT verification."
+}

@@ -150,6 +150,19 @@ run "stage2_tunnel_ingress_order_and_audiences" {
     condition     = local.tunnel_ingress[length(local.tunnel_ingress) - 1].service == "http_status:404"
     error_message = "Tunnel ingress must terminate with an http_status:404 catch-all rule."
   }
+
+  assert {
+    condition     = output.cloudflare_access_team_domain == "https://${var.cf_team_name}.cloudflareaccess.com"
+    error_message = "Team domain output must match https://<team>.cloudflareaccess.com."
+  }
+
+  assert {
+    condition = toset(keys(output.service_access_audiences)) == toset(keys(local.protected_services)) && alltrue([
+      for name, _ in local.protected_services :
+      output.service_access_audiences[name] == cloudflare_zero_trust_access_application.service[name].aud
+    ])
+    error_message = "service_access_audiences output must export every protected service's Access application AUD tag."
+  }
 }
 
 run "stage2_selective_mfa_opt_in" {

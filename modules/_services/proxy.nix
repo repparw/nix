@@ -13,6 +13,7 @@ let
     definitions = cfg.definitions;
     inherit domain;
     inherit serviceUrl;
+    forwardAuthAddress = "http://${lib.attrByPath [ "modules" "edge-tunnel" "access" "listenAddress" ] "127.0.0.1:4181" config}";
   };
 in
 {
