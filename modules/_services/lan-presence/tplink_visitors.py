@@ -382,9 +382,7 @@ def arrival(mac, name, first=False):
                     f"❓ {display} joined the Wi-Fi again (visit #{n}). "
                     "Tap the reply field and type the name.",
                 )
-            d["last_visit_notified"] = (
-                now if title else d.get("last_visit_notified", 0)
-            )
+            d["last_visit_notified"] = now if title else d.get("last_visit_notified", 0)
         save(STATE_F, st)
     if visit:
         log(
