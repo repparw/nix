@@ -44,7 +44,11 @@
         systemd.services.grafana-alert-triage = {
           description = "Authenticated Grafana Cloud alert intake for Hermes";
           wantedBy = [ "multi-user.target" ];
-          after = [ "network.target" ];
+          requires = [ "container@hermes.service" ];
+          after = [
+            "network.target"
+            "container@hermes.service"
+          ];
           serviceConfig = {
             Type = "simple";
             User = hermesHostUid;
