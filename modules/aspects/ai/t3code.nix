@@ -127,7 +127,7 @@
             enabled = true;
             config = {
               enabled = true;
-              binaryPath = "${config.programs.opencode.package}/bin/opencode";
+              binaryPath = lib.getExe pkgs.opencode;
             };
           };
         };

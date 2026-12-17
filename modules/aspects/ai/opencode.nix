@@ -50,6 +50,7 @@
         '';
         programs.opencode = {
           enable = true;
+          package = null;
           mutableSettings = true;
           settings = {
             disabled_providers = [ "opencode-go" ];
