@@ -51,7 +51,7 @@ jobs:
             exit 1
           fi
       - name: Run CI script tests
-        run: node --test .github/scripts/*.test.mjs
+        run: node --test .github/scripts/ci.test.mjs .github/scripts/ci-impact.test.mjs .github/scripts/main-packages.test.mjs
 
   checks:
     needs: changes

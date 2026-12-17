@@ -62,8 +62,13 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Test PR feedback
+        run: node --test .github/scripts/pr-feedback.test.mjs
       - name: Annotate new comments and summarize test changes
-        run: node .github/scripts/pr-feedback.mjs HEAD^1 HEAD
+        shell: bash
+        run: |
+          git -c core.quotePath=false diff --no-prefix --no-color --no-ext-diff -U0 HEAD^1 HEAD |
+            node .github/scripts/pr-feedback.mjs
 
   promote:
     needs: validate
