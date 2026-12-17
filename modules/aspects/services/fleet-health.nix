@@ -316,42 +316,24 @@ in
             state_dir="''${STATE_DIRECTORY:-/var/lib/free-model-watch}"
             mkdir -p "$state_dir"
 
-            opencode_bin="''${OPENCODE_BIN:-/etc/profiles/per-user/repparw/bin/opencode}"
-            opencode_home="''${OPENCODE_HOME:-/home/repparw}"
-
+            # T3 refreshes the catalog independently of the provider health timestamp.
+            # Read the user-owned cache with the user's permissions.
+            cache="''${T3_OPENCODE_CACHE:-/home/repparw/.t3/caches/opencode.json}"
             opencode_gid=$(id -g repparw)
-
-            # The notifier needs the root-only hermes-env secret, so only the
-            # OpenCode command runs as repparw. Plugins must not run as root.
-            fetch_instance() {
-              local payload ids previous_ids="" have_previous=0 attempt
-              # Model snapshots may precede plugin activation. Confirm a
-              # complete JSON response twice before accepting any changes.
-              for attempt in 1 2 3; do
-                payload=$(timeout 20 setpriv --reuid=repparw --regid="$opencode_gid" --init-groups -- env HOME="$opencode_home" "$opencode_bin" api get '/api/model?types=chat') || payload=
-                if [ -n "$payload" ] &&
-                  printf '%s\n' "$payload" | jq -e '
-                    type == "object" and
-                    (.data | type == "array" and length > 0) and
-                    all(.data[];
-                      (.providerID | type == "string" and length > 0) and
-                      (.id | type == "string" and length > 0))
-                  ' >/dev/null 2>&1; then
-                  ids=$(printf '%s\n' "$payload" | jq -r '.data[] | select(.id | contains("free")) | .providerID + "/" + .id' |
-                    LC_ALL=C sort -u) || return 1
-                  if [ "$have_previous" = 1 ] && [ "$ids" = "$previous_ids" ]; then
-                    printf '%s' "$ids"
-                    return 0
-                  fi
-                  previous_ids="$ids"
-                  have_previous=1
-                else
-                  have_previous=0
-                fi
-                [ "$attempt" = 3 ] || sleep "''${RETRY_SECS:-5}"
-              done
-              return 1
-            }
+            if ! current=$(timeout 20 setpriv --reuid=repparw --regid="$opencode_gid" --init-groups -- \
+              jq -ser '
+                select(length == 1) | .[0]
+                | select(.instanceId == "opencode" and .status == "ready" and .enabled == true)
+                | .models
+                | select(type == "array" and length > 0)
+                | map(.slug)
+                | select(all(.[]; type == "string" and test("^[^/[:space:]]+/[^[:space:]]+\\z")))
+                | map(select(sub("^[^/]+/"; "") | contains("free")))
+                | unique | join("\n")
+              ' "$cache"); then
+              echo "free-model-watch: T3 OpenCode cache unavailable or not ready; keeping the previous snapshot" >&2
+              exit 0
+            fi
 
             compact() {
               sed '/^[[:space:]]*$/d' | sed -n '1,8p' | tr '\n' ' ' |
@@ -396,12 +378,7 @@ in
               changed=1
             }
 
-            if current=$(fetch_instance); then
-              record_source "instance-free" "$current"
-            else
-              echo "free-model-watch: instance-free catalog unavailable; keeping the previous snapshot" >&2
-              exit 1
-            fi
+            record_source "instance-free" "$current"
 
             if [ "$changed" = 0 ]; then
               echo "free-model-watch: no free-model catalog change"
@@ -462,7 +439,6 @@ in
             serviceConfig = {
               Type = "oneshot";
               # Keep Discord notification privileged for /run/secrets/hermes-env.
-              # The OpenCode CLI and plugins run as repparw through setpriv (no PAM).
               NoNewPrivileges = true;
               ExecStart = lib.getExe freeModelWatch;
               StateDirectory = "free-model-watch";
