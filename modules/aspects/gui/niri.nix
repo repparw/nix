@@ -437,7 +437,10 @@
                 window-rule = {
                   # Must match the derived Chromium --app id (native Wayland
                   # ignores --class): https://www.youtube.com ->
-                  # chrome-www.youtube.com__-Default. See webapp in browser.nix.
+                  # chrome-www.youtube.com__-Default. See webapp in browser.nix:
+                  # it routes YouTube to the isolated helium-youtube profile,
+                  # whose first profile directory is still Default, so the
+                  # derived id is unchanged.
                   match._props.app-id = "chrome-www.youtube.com__-Default";
                   open-on-output = "HDMI-A-1";
                   default-column-width.proportion = 1.0;
