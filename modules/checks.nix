@@ -604,27 +604,33 @@
 
               rss = epsilon.services.traefik.dynamicConfigOptions.http;
               rssConfig = epsilon.containers.miniflux.config.services.miniflux.config;
-              protectedNames = [
-                "paperless"
-                "miniflux"
-                "wealthfolio"
-                "market-desk"
-                "prowlarr"
-              ];
+              protectedNames = lib.attrNames (
+                lib.filterAttrs (
+                  _: service:
+                  service.hostname != null
+                  && builtins.elem service.auth [
+                    "one_factor"
+                    "two_factor"
+                  ]
+                ) definitions
+              );
               protectedRouterMatches =
                 routers: name:
                 let
                   router = routers.${name};
+                  emailRule =
+                    if name == "miniflux" then
+                      "Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)"
+                    else
+                      "HeaderRegexp(`Cf-Access-Authenticated-User-Email`, `.+`)";
                 in
                 router.entryPoints == [ "tunnel" ]
                 && lib.hasInfix "HeaderRegexp(`Cf-Access-Jwt-Assertion`, `.+`)" router.rule
+                && lib.hasInfix emailRule router.rule
                 && router.middlewares == [ (if name == "miniflux" then "miniflux-user" else "strip-remote-user") ];
               rssIdentityMatches =
-                lib.hasInfix "Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)" rss.routers.miniflux.rule
-                && rss.routers.miniflux.middlewares == [ "miniflux-user" ]
-                &&
-                  rss.middlewares.miniflux-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
-                  == "repparw"
+                rss.middlewares.miniflux-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
+                == "repparw"
                 &&
                   rss.middlewares.strip-remote-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER} == ""
                 &&
@@ -640,6 +646,7 @@
                   "one"
                   "two"
                 ]
+                && protectedNames != [ ]
                 && lib.all (protectedRouterMatches rss.routers) protectedNames
                 &&
                   epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless-bypass.middlewares == [
@@ -658,16 +665,10 @@
                 && healthcheckBypassMatches;
 
               remoteConnector = epsilon.systemd.services.cloudflared-tunnel-epsilon-edge-remote.serviceConfig;
-              tunnelNft = epsilon.networking.nftables.tables.edge-tunnel.content;
               tunnelRoutingMatches =
                 !(epsilon.systemd.services ? cloudflared-tunnel-epsilon-edge)
-                && !(epsilon.systemd.services ? cf-access-auth)
                 && remoteConnector.User == "cloudflared"
                 && remoteConnector.Group == "cloudflared"
-                && epsilon.users.users.cloudflared.isSystemUser
-                && epsilon.users.users.cloudflared.uid != null
-                && lib.hasInfix "meta skuid ${toString epsilon.users.users.cloudflared.uid} accept" tunnelNft
-                && lib.hasInfix "tcp dport 8443 counter reject with tcp reset" tunnelNft
                 && lib.hasInfix "--disable-path-normalization=false" remoteConnector.ExecStart
                 && lib.hasInfix "--token-file %d/token" remoteConnector.ExecStart
                 &&

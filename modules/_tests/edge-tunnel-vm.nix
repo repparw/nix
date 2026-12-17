@@ -30,7 +30,7 @@ pkgs.testers.runNixOSTest {
       inherit (epsilon.users.groups.cloudflared) gid;
     };
     networking.nftables = {
-      enable = true;
+      inherit (epsilon.networking.nftables) enable;
       tables.edge-tunnel = epsilon.networking.nftables.tables.edge-tunnel;
     };
     systemd.services.mock-traefik-tunnel = {
