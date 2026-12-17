@@ -19,7 +19,7 @@ let
         name = "hermes-${name}-ingest";
         runtimeInputs = [ pkgs.python3 ];
         text = ''
-          exec python3 ${entrypoint} ingest --home /home/repparw/services/hermes/.hermes
+          exec python3 ${entrypoint} ingest --home /home/repparw/services/hermes/.hermes "$@"
         '';
       };
       check =

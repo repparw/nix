@@ -41,8 +41,10 @@ def private_dir(path):
     _fsync_dir(path.parent)
 
 
-def ingest_event(home, raw, namespace, decode):
-    event = decode(raw)
+MAX_BATCH = 128
+
+
+def _prepare_queue(home, namespace):
     if home.is_symlink() or not home.is_dir():
         raise ValueError("Hermes home is unavailable")
     # The root-owned host command may write only as the unprivileged Hermes user.
@@ -63,6 +65,10 @@ def ingest_event(home, raw, namespace, decode):
     private_dir(inbox)
     receipts = queue / "receipts"
     private_dir(receipts)
+    return inbox, receipts
+
+
+def _store_event(inbox, receipts, event):
     destination = inbox / (event["event_id"] + ".json")
     receipt = receipts / destination.name
     canonical = json.dumps(
@@ -91,8 +97,56 @@ def ingest_event(home, raw, namespace, decode):
             except FileExistsError:
                 if destination.is_symlink() or destination.read_bytes() != canonical:
                     raise ValueError("event identity collision")
-            _fsync_dir(receipts)
-            _fsync_dir(inbox)
     finally:
         os.unlink(temporary)
-    return {"event_id": event["event_id"]}
+    return event["event_id"], not already_received
+
+
+def _iter_lines(lines, max_bytes):
+    if max_bytes is not None and hasattr(lines, "readline"):
+        while True:
+            line = lines.readline(max_bytes + 2)
+            if not line:
+                break
+            yield line
+    else:
+        yield from lines
+
+
+def ingest_event(home, raw, namespace, decode):
+    event = decode(raw)
+    inbox, receipts = _prepare_queue(home, namespace)
+    event_id, stored_new = _store_event(inbox, receipts, event)
+    if stored_new:
+        _fsync_dir(receipts)
+        _fsync_dir(inbox)
+    return {"event_id": event_id}
+
+
+def ingest_batch(
+    home, lines, namespace, decode, *, max_batch=MAX_BATCH, max_bytes=None, on_ack=None
+):
+    inbox, receipts = _prepare_queue(home, namespace)
+    acks = []
+    stored_new = False
+    try:
+        for line in _iter_lines(lines, max_bytes):
+            raw = line.encode() if isinstance(line, str) else line
+            raw = raw.rstrip(b"\r\n")
+            if not raw:
+                continue
+            if len(acks) >= max_batch:
+                raise ValueError("batch exceeds size limit")
+            event = decode(raw)
+            event_id, is_new = _store_event(inbox, receipts, event)
+            if is_new:
+                stored_new = True
+            acks.append({"event_id": event_id})
+    finally:
+        if stored_new:
+            _fsync_dir(receipts)
+            _fsync_dir(inbox)
+        if on_ack is not None:
+            for ack in acks:
+                on_ack(ack)
+    return acks
