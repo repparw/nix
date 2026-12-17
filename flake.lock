@@ -1,5 +1,28 @@
 {
   "nodes": {
+    "anomaly-hex": {
+      "inputs": {
+        "home-manager": [
+          "home-manager"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797537415,
+        "narHash": "sha256-wrDINUnNNOcLKQrVVlLs0mMUr5uPXErdyJzKZ91qfkQ=",
+        "owner": "anomalyco",
+        "repo": "hex",
+        "rev": "d52924bedfdfd8f672d0e4d473453ea7db571222",
+        "type": "github"
+      },
+      "original": {
+        "owner": "anomalyco",
+        "repo": "hex",
+        "type": "github"
+      }
+    },
     "base16": {
       "inputs": {
         "fromYaml": "fromYaml"
@@ -583,6 +606,7 @@
     },
     "root": {
       "inputs": {
+        "anomaly-hex": "anomaly-hex",
         "den": "den",
         "firefox-addons": "firefox-addons",
         "flake-file": "flake-file",

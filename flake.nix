@@ -4,6 +4,13 @@
   outputs = inputs: inputs.flake-parts.lib.mkFlake { inherit inputs; } (inputs.import-tree ./modules);
 
   inputs = {
+    anomaly-hex = {
+      url = "github:anomalyco/hex";
+      inputs = {
+        home-manager.follows = "home-manager";
+        nixpkgs.follows = "nixpkgs";
+      };
+    };
     den.url = "github:denful/den/latest";
     firefox-addons = {
       url = "github:petrkozorezov/firefox-addons-nix";
