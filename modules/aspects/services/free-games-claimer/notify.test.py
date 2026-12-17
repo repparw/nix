@@ -182,6 +182,56 @@ class NotifyTest(unittest.TestCase):
             {"gog|me|game": "claimed"},
         )
 
+    def test_privilege_drop_failure_fails_visibly_and_preserves_state(self):
+        notify_state = Path(self.tmp.name) / "notify-state"
+        notify_state.mkdir()
+        state_file = notify_state / "notify-state.json"
+        state_file.write_text(json.dumps({"gog|me|game": "claimed"}))
+        fake_id = self.bin / "id"
+        fake_id.write_text(f"#!{shutil.which('bash')}\necho 0\n")
+        fake_id.chmod(0o755)
+        fake_setpriv = self.bin / "setpriv"
+        fake_setpriv.write_text(
+            f"#!{shutil.which('bash')}\n"
+            'echo "setpriv: failed to drop privileges" >&2\n'
+            "exit 1\n"
+        )
+        fake_setpriv.chmod(0o755)
+        result = self.run_notify(notify_state=notify_state)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("setpriv: failed to drop privileges", result.stderr)
+        self.assertEqual(self.messages(), [])
+        self.assertEqual(json.loads(state_file.read_text()), {"gog|me|game": "claimed"})
+
+    def test_unreadable_file_fails_visibly_and_preserves_state(self):
+        if os.geteuid() == 0:
+            self.skipTest("root bypasses chmod 000 read restriction")
+        notify_state = Path(self.tmp.name) / "notify-state"
+        notify_state.mkdir()
+        state_file = notify_state / "notify-state.json"
+        state_file.write_text(json.dumps({"gog|me|game": "claimed"}))
+        status_path = self.state / "logs" / "epic-games.status"
+        status_path.chmod(0o000)
+        self.addCleanup(status_path.chmod, 0o644)
+        result = self.run_notify(notify_state=notify_state)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(result.stderr.strip())
+        self.assertEqual(self.messages(), [])
+        self.assertEqual(json.loads(state_file.read_text()), {"gog|me|game": "claimed"})
+
+    def test_login_and_captcha_hints_reference_opt_in_vnc(self):
+        (self.state / "logs" / "epic-games.status").write_text("1\n")
+        (self.state / "logs" / "epic-games.log").write_text(
+            "Not signed in anymore\ncaptcha\n"
+        )
+        result = self.run_notify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        msgs = self.messages()
+        self.assertEqual(len(msgs), 1)
+        self.assertIn("FGC_ENABLE_VNC=1", msgs[0])
+        self.assertIn("vnc.passwd", msgs[0])
+        self.assertIn("docs/services/free-games-claimer.md", msgs[0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,7 @@ state="${FGC_STATE_DIR:-/var/lib/free-games-claimer}"
 notify_state="${FGC_NOTIFY_STATE_DIR:-$state}"
 data="$state/data"
 logs="$state/logs"
+read_skipped=3
 
 run_as_fgc() {
   if [ "$(id -u)" -eq 0 ]; then
@@ -15,28 +16,42 @@ run_as_fgc() {
   fi
 }
 
+# Verify privilege drop before reading untrusted files or touching state.
+run_as_fgc true
+
+# Read an fgc-owned regular, non-empty, non-symlink file into FGC_FILE_CONTENT.
+# Returns 0 if read, 1 if deliberately skipped (missing, empty, non-regular, or
+# symlinked). Exits non-zero immediately on privilege-drop or unexpected read errors.
+FGC_FILE_CONTENT=""
 read_fgc_file() {
   local path="$1"
+  local content rc=0
+  FGC_FILE_CONTENT=""
   # shellcheck disable=SC2016
-  run_as_fgc "$BASH" -c '
+  content=$(run_as_fgc "$BASH" -c '
     path="$1"
+    skip="$2"
     dir=$(dirname -- "$path")
-    [ ! -L "$dir" ] && [ ! -L "$path" ] && [ -f "$path" ] && [ -s "$path" ] || exit 1
+    if [ -L "$dir" ] || [ ! -e "$dir" ] || [ ! -d "$dir" ]; then
+      exit "$skip"
+    fi
+    if [ ! -x "$dir" ]; then
+      printf "Cannot traverse %s\n" "$dir" >&2
+      exit 1
+    fi
+    if [ -L "$path" ] || [ ! -e "$path" ] || [ ! -f "$path" ] || [ ! -s "$path" ]; then
+      exit "$skip"
+    fi
     cat -- "$path"
-  ' _ "$path"
-}
-
-grep_fgc_file() {
-  local path="$1"
-  shift
-  # shellcheck disable=SC2016
-  run_as_fgc "$BASH" -c '
-    path="$1"
-    shift
-    dir=$(dirname -- "$path")
-    [ ! -L "$dir" ] && [ ! -L "$path" ] && [ -f "$path" ] || exit 1
-    grep "$@" -- "$path"
-  ' _ "$path" "$@"
+  ' _ "$path" "$read_skipped") || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    FGC_FILE_CONTENT="$content"
+    return 0
+  fi
+  if [ "$rc" -eq "$read_skipped" ]; then
+    return 1
+  fi
+  exit "$rc"
 }
 
 previous='{}'
@@ -45,15 +60,15 @@ gog='{}'
 if [ ! -L "$notify_state/notify-state.json" ] && [ -f "$notify_state/notify-state.json" ] && [ -s "$notify_state/notify-state.json" ]; then
   previous=$(cat -- "$notify_state/notify-state.json")
 elif [ "$notify_state" != "$state" ]; then
-  if legacy_previous=$(read_fgc_file "$state/notify-state.json" 2>/dev/null) && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$legacy_previous"; then
-    previous="$legacy_previous"
+  if read_fgc_file "$state/notify-state.json" && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$FGC_FILE_CONTENT"; then
+    previous="$FGC_FILE_CONTENT"
   fi
 fi
-if content=$(read_fgc_file "$data/epic-games.json" 2>/dev/null); then
-  epic="$content"
+if read_fgc_file "$data/epic-games.json"; then
+  epic="$FGC_FILE_CONTENT"
 fi
-if content=$(read_fgc_file "$data/gog.json" 2>/dev/null); then
-  gog="$content"
+if read_fgc_file "$data/gog.json"; then
+  gog="$FGC_FILE_CONTENT"
 fi
 
 diffout=$(jq -n \
@@ -65,21 +80,23 @@ diffout=$(jq -n \
 mapfile -t lines < <(jq -r '.lines[]' <<<"$diffout")
 for store in epic-games gog; do
   status="not started"
-  if raw_status=$(read_fgc_file "$logs/$store.status" 2>/dev/null); then
-    if [[ "$raw_status" =~ ^([0-9]+|pending)$ ]]; then
-      status="$raw_status"
+  if read_fgc_file "$logs/$store.status"; then
+    if [[ "$FGC_FILE_CONTENT" =~ ^([0-9]+|pending)$ ]]; then
+      status="$FGC_FILE_CONTENT"
     else
       status="invalid"
     fi
   fi
   if [ "$status" != 0 ]; then
     lines+=("Store $store run failed (status $status). Check the free-games-claimer service journal and $store.log.")
-  fi
-  if [ "$status" != 0 ] && grep_fgc_file "$logs/$store.log" -q "Not signed in anymore" 2>/dev/null; then
-    lines+=("$store needs login: tunnel ssh -N -L 5900:127.0.0.1:5900 pi, then connect a VNC viewer during the run.")
-  fi
-  if [ "$status" != 0 ] && grep_fgc_file "$logs/$store.log" -qi "captcha" 2>/dev/null; then
-    lines+=("$store encountered a captcha. Connect a VNC viewer over SSH while the run is waiting.")
+    if read_fgc_file "$logs/$store.log"; then
+      if grep -q "Not signed in anymore" <<<"$FGC_FILE_CONTENT"; then
+        lines+=("$store needs login: enable FGC_ENABLE_VNC=1 via a runtime systemd override, tunnel ssh -N -L 5900:127.0.0.1:5900 pi, and authenticate with vnc.passwd (see docs/services/free-games-claimer.md).")
+      fi
+      if grep -qi "captcha" <<<"$FGC_FILE_CONTENT"; then
+        lines+=("$store encountered a captcha: enable FGC_ENABLE_VNC=1 via a runtime systemd override, tunnel port 5900 over SSH, and authenticate with vnc.passwd (see docs/services/free-games-claimer.md).")
+      fi
+    fi
   fi
 done
 if [ "${SERVICE_RESULT:-success}" != success ]; then
