@@ -18,6 +18,7 @@
       let
         cfg = config.modules.services;
         stateDir = "${cfg.configDir}/free-games-claimer";
+        notifyStateDir = "${cfg.configDir}/free-games-claimer-notify";
         claimer = pkgs.callPackage ../../_packages/free-games-claimer.nix { };
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         discordNotify = servicesLib.mkDiscordNotify pkgs cfg.discordChannelId;
@@ -45,8 +46,10 @@
             discordNotify
             gnugrep
             jq
+            util-linux
           ];
           text = ''
+            export FGC_NOTIFY_STATE_DIR="''${FGC_NOTIFY_STATE_DIR:-${notifyStateDir}}"
             export FGC_CLAIM_DIFF=${claimDiff}
             ${builtins.readFile ./free-games-claimer/notify.sh}
           '';
@@ -65,6 +68,7 @@
           "d ${stateDir} 0700 fgc fgc - -"
           "d ${stateDir}/data 0700 fgc fgc - -"
           "d ${stateDir}/logs 0700 fgc fgc - -"
+          "d ${notifyStateDir} 0700 root root - -"
         ];
 
         fonts.packages = with pkgs; [
@@ -112,7 +116,10 @@
             PrivateTmp = true;
             ProtectSystem = "strict";
             ProtectHome = "read-only";
-            ReadWritePaths = [ stateDir ];
+            ReadWritePaths = [
+              stateDir
+              notifyStateDir
+            ];
           };
         };
 
@@ -140,6 +147,7 @@
               gnugrep
               jq
               python3
+              util-linux
             ];
           }
           ''

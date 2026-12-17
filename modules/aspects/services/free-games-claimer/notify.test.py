@@ -32,7 +32,7 @@ class NotifyTest(unittest.TestCase):
             (self.state / "logs" / f"{store}.status").write_text("0\n")
             (self.state / "logs" / f"{store}.log").write_text("ok\n")
 
-    def run_notify(self, fail=False, service_result="success"):
+    def run_notify(self, fail=False, service_result="success", notify_state=None):
         env = os.environ.copy()
         env.update(
             {
@@ -44,6 +44,10 @@ class NotifyTest(unittest.TestCase):
                 "SERVICE_RESULT": service_result,
             }
         )
+        if notify_state is not None:
+            env["FGC_NOTIFY_STATE_DIR"] = str(notify_state)
+        else:
+            env.pop("FGC_NOTIFY_STATE_DIR", None)
         return subprocess.run(
             ["bash", str(ROOT / "notify.sh")],
             env=env,
@@ -96,6 +100,89 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual(self.run_notify(service_result="exit-code").returncode, 0)
         self.assertIn("Store gog run failed", self.messages()[0])
         self.assertIn("exit-code", self.messages()[0])
+
+    def test_symlinked_status_file_is_ignored(self):
+        canary = Path(self.tmp.name) / "canary.txt"
+        canary.write_text("CANARY_SECRET_MARKER\n")
+        canary.chmod(0o400)
+        status_path = self.state / "logs" / "epic-games.status"
+        status_path.unlink()
+        status_path.symlink_to(canary)
+        result = self.run_notify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        msgs = self.messages()
+        self.assertEqual(len(msgs), 1)
+        self.assertNotIn("CANARY_SECRET_MARKER", msgs[0])
+        self.assertIn("Store epic-games run failed", msgs[0])
+
+    def test_symlinked_json_database_is_ignored(self):
+        canary = Path(self.tmp.name) / "canary.json"
+        canary.write_text(
+            json.dumps(
+                {
+                    "me": {
+                        "secret": {
+                            "title": "CANARY_SECRET_MARKER",
+                            "status": "claimed",
+                        }
+                    }
+                }
+            )
+        )
+        (self.state / "data" / "epic-games.json").symlink_to(canary)
+        result = self.run_notify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.messages(), [])
+
+    def test_symlinked_log_file_is_ignored(self):
+        canary = Path(self.tmp.name) / "canary.log"
+        canary.write_text("Not signed in anymore\ncaptcha\n")
+        (self.state / "logs" / "epic-games.status").write_text("1\n")
+        log_path = self.state / "logs" / "epic-games.log"
+        log_path.unlink()
+        log_path.symlink_to(canary)
+        result = self.run_notify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        msgs = self.messages()
+        self.assertEqual(len(msgs), 1)
+        self.assertNotIn("needs login", msgs[0])
+        self.assertNotIn("captcha", msgs[0])
+
+    def test_non_numeric_status_is_replaced_with_invalid(self):
+        (self.state / "logs" / "epic-games.status").write_text(
+            "CANARY_SECRET_MARKER\n"
+        )
+        result = self.run_notify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        msgs = self.messages()
+        self.assertEqual(len(msgs), 1)
+        self.assertNotIn("CANARY_SECRET_MARKER", msgs[0])
+        self.assertIn("(status invalid)", msgs[0])
+
+    def test_pending_status_is_preserved(self):
+        (self.state / "logs" / "epic-games.status").write_text("pending\n")
+        result = self.run_notify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        msgs = self.messages()
+        self.assertEqual(len(msgs), 1)
+        self.assertIn("(status pending)", msgs[0])
+
+    def test_notify_state_dir_and_legacy_migration(self):
+        notify_state = Path(self.tmp.name) / "notify-state"
+        notify_state.mkdir()
+        (self.state / "data" / "gog.json").write_text(
+            json.dumps({"me": {"game": {"title": "Game", "status": "claimed"}}})
+        )
+        (self.state / "notify-state.json").write_text(
+            json.dumps({"gog|me|game": "claimed"})
+        )
+        result = self.run_notify(notify_state=notify_state)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.messages(), [])
+        self.assertEqual(
+            json.loads((notify_state / "notify-state.json").read_text()),
+            {"gog|me|game": "claimed"},
+        )
 
 
 if __name__ == "__main__":
