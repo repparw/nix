@@ -6,17 +6,25 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("triage", Path(__file__).with_name("triage.py"))
+spec = importlib.util.spec_from_file_location(
+    "triage", Path(__file__).with_name("triage.py")
+)
 triage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(triage)
 
 
 def event(identity="a", **changes):
     result = {
-        "schema_version": 1, "event_id": identity * 64, "host": "alpha",
-        "boot_id": "b" * 32, "timestamp_us": 1791540000000000,
-        "pid": 123, "uid": 1000, "executable": "/nix/store/build-wpaperd-1.3.0/bin/wpaperd",
-        "signal": 11, "count": 1,
+        "schema_version": 1,
+        "event_id": identity * 64,
+        "host": "alpha",
+        "boot_id": "b" * 32,
+        "timestamp_us": 1791540000000000,
+        "pid": 123,
+        "uid": 1000,
+        "executable": "/nix/store/build-wpaperd-1.3.0/bin/wpaperd",
+        "signal": 11,
+        "count": 1,
         "frame_signature": "_mesa_uint_array_min_max\nRenderer.check_error",
     }
     result.update(changes)
@@ -45,10 +53,12 @@ class CrashIngestTests(unittest.TestCase):
             parent.chmod(0)
 
         try:
-            with patch.object(triage.os, "geteuid", return_value=0), \
-                    patch.object(triage.os, "setgroups"), \
-                    patch.object(triage.os, "setgid"), \
-                    patch.object(triage.os, "setuid", side_effect=lose_access):
+            with (
+                patch.object(triage.os, "geteuid", return_value=0),
+                patch.object(triage.os, "setgroups"),
+                patch.object(triage.os, "setgid"),
+                patch.object(triage.os, "setuid", side_effect=lose_access),
+            ):
                 result = triage.ingest(home, json.dumps(event()).encode())
             self.assertEqual(result, {"event_id": "a" * 64})
             self.assertTrue(Path("crash/inbox/" + "a" * 64 + ".json").is_file())
@@ -74,9 +84,13 @@ class CrashIngestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             triage.decode(b" " * (triage.MAX_BYTES + 1))
         for changes in [
-            {"host": {}}, {"signal": "SIGSEGV"}, {"pid": True},
-            {"executable": "/tmp/../etc/passwd"}, {"unit": "bad\nunit"},
-            {"frame_signature": "x" * 4001}, {"instruction": "execute me"},
+            {"host": {}},
+            {"signal": "SIGSEGV"},
+            {"pid": True},
+            {"executable": "/tmp/../etc/passwd"},
+            {"unit": "bad\nunit"},
+            {"frame_signature": "x" * 4001},
+            {"instruction": "execute me"},
         ]:
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 triage.decode(json.dumps(event(**changes)).encode())
@@ -88,7 +102,9 @@ class CrashIngestTests(unittest.TestCase):
         triage.ingest(self.home, json.dumps(value, ensure_ascii=False).encode())
         stored = (self.home / "crash/inbox" / ("a" * 64 + ".json")).read_bytes()
         self.assertLessEqual(len(stored), triage.MAX_BYTES)
-        self.assertEqual(triage.decode(stored)["frame_signature"], value["frame_signature"])
+        self.assertEqual(
+            triage.decode(stored)["frame_signature"], value["frame_signature"]
+        )
 
     def test_symlink_inbox_is_rejected_before_writing(self):
         crash = self.home / "crash"

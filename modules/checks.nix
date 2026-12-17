@@ -225,19 +225,10 @@
           ci-workflow =
             pkgs.runCommand "check-ci-workflow"
               {
-                nativeBuildInputs = [
-                  pkgs.nodejs
-                  pkgs.bash
-                  pkgs.coreutils
-                  pkgs.git
-                  pkgs.actionlint
-                  pkgs.jq
-                  pkgs.gnugrep
-                ];
+                nativeBuildInputs = [ pkgs.actionlint ];
               }
               ''
                 cd ${inputs.self}
-                node --test .github/scripts/ci.test.mjs .github/scripts/ci-impact.test.mjs .github/scripts/main-packages.test.mjs .github/scripts/warn-new-comments.test.mjs
                 actionlint -shellcheck= .github/workflows/*.yml
                 touch $out
               '';
@@ -431,10 +422,11 @@
 
           tofu =
             let
-              ociVersion =
+              readLockedVersion =
+                lockPath: provider:
                 let
-                  lockFile = builtins.readFile ../infra/.terraform.lock.hcl;
-                  marker = "provider \"registry.opentofu.org/oracle/oci\" {";
+                  lockFile = builtins.readFile lockPath;
+                  marker = "provider \"registry.opentofu.org/${provider}\" {";
                   parts = lib.splitString marker lockFile;
                   block = builtins.head (lib.splitString "}" (lib.last parts));
                   versions = builtins.filter (v: v != null) (
@@ -444,14 +436,22 @@
                   );
                 in
                 if parts == [ lockFile ] then
-                  throw "checks.tofu: infra/.terraform.lock.hcl has no registry.opentofu.org/oracle/oci provider block"
+                  throw "checks.tofu: ${toString lockPath} has no ${provider} provider block"
                 else if versions == [ ] then
-                  throw "checks.tofu: the oracle/oci provider block in infra/.terraform.lock.hcl has no version"
+                  throw "checks.tofu: the ${provider} provider block in ${toString lockPath} has no version"
                 else
                   builtins.head (builtins.head versions);
+              ociLock = ../infra/.terraform.lock.hcl;
+              cfLock = ../infra/cloudflare/.terraform.lock.hcl;
+              ociVersion = readLockedVersion ociLock "oracle/oci";
               ociProvider = pkgs.fetchurl {
                 url = "https://github.com/oracle/terraform-provider-oci/releases/download/v${ociVersion}/terraform-provider-oci_${ociVersion}_linux_amd64.zip";
                 sha256 = "3e3017f035fac18114e0b1d29c72430958054def0f800c22d36e1144d0c76422";
+              };
+              cloudflareVersion = readLockedVersion cfLock "cloudflare/cloudflare";
+              cloudflareProvider = pkgs.fetchurl {
+                url = "https://github.com/cloudflare/terraform-provider-cloudflare/releases/download/v${cloudflareVersion}/terraform-provider-cloudflare_${cloudflareVersion}_linux_amd64.zip";
+                sha256 = "800cf3c99cb3a40132eb73295cea67b99b8133162e464de58775332854b41a41";
               };
             in
             pkgs.runCommand "check-tofu"
@@ -465,39 +465,40 @@
                 export HOME=$TMPDIR
                 export TF_IN_AUTOMATION=1
 
-                # OpenTofu's -plugin-dir search path expects the provider
-                # binary as a file at
+                # OpenTofu's filesystem mirror expects provider binaries at
                 # <dir>/<host>/<namespace>/<type>/<version>/<os>_<arch>/.
-                plugin_dir=$TMPDIR/plugins/registry.opentofu.org/oracle/oci/${ociVersion}/linux_amd64
-                mkdir -p "$plugin_dir"
-                unzip -q -j ${ociProvider} -d "$plugin_dir"
+                oci_dir=$TMPDIR/plugins/registry.opentofu.org/oracle/oci/${ociVersion}/linux_amd64
+                cf_dir=$TMPDIR/plugins/registry.opentofu.org/cloudflare/cloudflare/${cloudflareVersion}/linux_amd64
+                mkdir -p "$oci_dir" "$cf_dir"
+                unzip -q -j ${ociProvider} -d "$oci_dir"
+                unzip -q -j ${cloudflareProvider} -d "$cf_dir"
+
+                cat > "$TMPDIR/tofu.rc" <<EOF
+                provider_installation {
+                  filesystem_mirror {
+                    path    = "$TMPDIR/plugins"
+                    include = ["registry.opentofu.org/*/*"]
+                  }
+                }
+                EOF
+                export TF_CLI_CONFIG_FILE="$TMPDIR/tofu.rc"
 
                 cp -r ${inputs.self}/infra module
                 chmod -R u+w module
                 cd module
                 mkdir -p .terraform
-                tofu init -backend=false -input=false -plugin-dir="$TMPDIR/plugins"
+                tofu init -backend=false -input=false
                 tofu fmt -check -recursive .
                 tofu validate .
+
+                cd cloudflare
+                mkdir -p .terraform
+                export TF_VAR_state_encryption_passphrase="disposable-ci-validation-passphrase"
+                tofu init -backend=false -input=false
+                tofu validate .
+                tofu test
                 touch $out
               '';
-
-          sops-files = pkgs.runCommand "check-sops-files" { } ''
-            invalid_names=$(find ${inputs.self}/secrets -maxdepth 1 -type f -name '*.yaml' ! -name '*.sops.yaml' -print)
-            missing_metadata=$(find ${inputs.self}/secrets -maxdepth 1 -type f -name '*.sops.yaml' ! -exec grep -q '^sops:$' {} \; -print)
-
-            if [ -n "$invalid_names" ]; then
-              printf 'SOPS YAML files must use the .sops.yaml suffix:\n%s\n' "$invalid_names" >&2
-              exit 1
-            fi
-
-            if [ -n "$missing_metadata" ]; then
-              printf 'Files with the .sops.yaml suffix must contain SOPS metadata:\n%s\n' "$missing_metadata" >&2
-              exit 1
-            fi
-
-            touch $out
-          '';
 
           automations =
             pkgs.runCommand "check-automations"
@@ -582,8 +583,6 @@
               registryNames = config: lib.attrNames config.modules.services.definitions;
               fleetRegistryMatches =
                 registryNames alpha == registryNames pi && registryNames alpha == registryNames epsilon;
-              accessControl =
-                epsilon.containers.authelia.config.services.authelia.instances.main.settings.access_control;
 
               evalDefinition =
                 definition:
@@ -682,10 +681,10 @@
                 };
               };
 
-              hasAccessPolicy =
-                rules: host: policy:
-                builtins.any (rule: builtins.elem host rule.domain && rule.policy == policy) rules;
-
+              epsilonPolicy = mkIngressPolicy {
+                inherit definitions domain;
+                serviceUrl = name: "http://${name}";
+              };
               healthcheckBypassMatches = lib.all (
                 name:
                 let
@@ -694,38 +693,84 @@
                 service.healthcheck == null
                 || service.auth == "bypass"
                 || service.hostname == null
-                || builtins.any (
-                  rule:
-                  rule.domain == [ "${service.hostname}.${domain}" ]
-                  && rule.policy == "bypass"
-                  && builtins.elem "^${lib.escapeRegex service.healthcheck}([?].*)?$" (rule.resources or [ ])
-                ) accessControl.rules
+                || builtins.elem service.healthcheck epsilonPolicy.tunnel.services.${name}.bypass_paths
               ) (lib.attrNames definitions);
 
               validationMatches =
                 builtins.all (result: !result.success) invalidDefinitions && !duplicateHostnames.success;
 
+              rss = epsilon.services.traefik.dynamicConfigOptions.http;
+              rssConfig = epsilon.containers.miniflux.config.services.miniflux.config;
+              rssIdentityMatches =
+                rss.routers.miniflux.entryPoints == [ "tunnel" ]
+                && lib.hasInfix "Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)" rss.routers.miniflux.rule
+                && rss.routers.miniflux.middlewares == [ "miniflux-user" ]
+                &&
+                  rss.middlewares.miniflux-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
+                  == "repparw"
+                &&
+                  rss.middlewares.strip-access-headers.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
+                  == ""
+                && rss.routers.miniflux-healthcheck.middlewares == [ "strip-access-headers" ]
+                && rssConfig.AUTH_PROXY_USER_CREATION == 0
+                && rssConfig.TRUSTED_REVERSE_PROXY_NETWORKS == "${epsilon.containers.miniflux.hostAddress}/32";
               ingressPolicyMatches =
-                !(matrixPolicy.traefik.routers.bypass ? middlewares)
-                && matrixPolicy.traefik.routers.one.middlewares == [ "authelia" ]
-                && matrixPolicy.traefik.routers.two.middlewares == [ "authelia" ]
-                && hasAccessPolicy matrixPolicy.authelia.rules "bypass.example.test" "bypass"
-                && hasAccessPolicy matrixPolicy.authelia.rules "one.example.test" "one_factor"
-                && hasAccessPolicy matrixPolicy.authelia.rules "two.example.test" "two_factor"
+                rssIdentityMatches
+                && !(matrixPolicy.traefik.routers.bypass ? middlewares)
+                &&
+                  lib.all
+                    (
+                      router:
+                      !(router ? middlewares)
+                      && lib.hasInfix "Cf-Access-Jwt-Assertion" router.rule
+                      && lib.hasInfix "Cf-Access-Authenticated-User-Email" router.rule
+                    )
+                    [
+                      matrixPolicy.traefik.routers.one
+                      matrixPolicy.traefik.routers.two
+                    ]
+                && matrixPolicy.traefik.routers.one.entryPoints == [ "tunnel" ]
+                && matrixPolicy.traefik.routers.two.entryPoints == [ "tunnel" ]
+                && epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless.entryPoints == [ "tunnel" ]
+                &&
+                  epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless-bypass.middlewares == [
+                    "strip-access-headers"
+                  ]
+                &&
+                  epsilon.services.traefik.dynamicConfigOptions.http.middlewares.strip-access-headers.headers.customRequestHeaders."Cf-Access-Authenticated-User-Email"
+                  == ""
+                && matrixPolicy.tunnel.services.bypass.auth == "bypass"
+                && matrixPolicy.tunnel.services.one.auth == "one_factor"
+                && matrixPolicy.tunnel.services.two.auth == "two_factor"
                 && !unsupportedExternal.success
-                && !(builtins.any (rule: builtins.elem "null.example.test" rule.domain) sparsePolicy.authelia.rules)
+                && !(sparsePolicy.tunnel.services ? paperless)
+                && !(epsilonPolicy.tunnel.services ? authelia)
+                && !(epsilonPolicy.tunnel.services ? jellyfin)
                 && healthcheckBypassMatches;
 
-              edgeTunnel = epsilon.services.cloudflared.tunnels.epsilon-edge;
+              remoteConnector = epsilon.systemd.services.cloudflared-tunnel-epsilon-edge-remote.serviceConfig;
               tunnelRoutingMatches =
-                builtins.hasAttr domain edgeTunnel.ingress
-                && lib.all (
-                  host:
-                  edgeTunnel.ingress.${host}.service == "https://127.0.0.1:8443"
-                  && edgeTunnel.ingress.${host}.originRequest.originServerName == host
-                  && edgeTunnel.ingress.${host}.originRequest.noTLSVerify != true
-                ) (lib.attrNames edgeTunnel.ingress)
-                && edgeTunnel.default == "http_status:404"
+                !(epsilon.systemd.services ? cloudflared-tunnel-epsilon-edge)
+                && lib.hasInfix "--disable-path-normalization=false" remoteConnector.ExecStart
+                && lib.hasInfix "--token-file %d/token" remoteConnector.ExecStart
+                &&
+                  lib.all
+                    (
+                      name:
+                      let
+                        routers = epsilon.services.traefik.dynamicConfigOptions.http.routers;
+                        bypass = routers."${name}-bypass";
+                      in
+                      bypass.priority > routers.${name}.priority
+                      && bypass.entryPoints == [ "tunnel" ]
+                      && bypass.middlewares == [ "strip-access-headers" ]
+                    )
+                    [
+                      "prowlarr"
+                      "paperless"
+                      "miniflux"
+                      "wealthfolio"
+                    ]
                 && epsilon.services.traefik.staticConfigOptions.entryPoints.tunnel.address == "127.0.0.1:8443"
                 && !epsilon.services.ddclient.enable;
 

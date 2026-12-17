@@ -15,6 +15,7 @@ def module_path(name, spec):
 
 def remove_module(name, spec, cwd=ROOT):
     path = module_path(name, spec)
-    subprocess.run(["git", "rm", "--", path], cwd=cwd, check=True,
-                   capture_output=True, text=True)
+    subprocess.run(
+        ["git", "rm", "--", path], cwd=cwd, check=True, capture_output=True, text=True
+    )
     return path

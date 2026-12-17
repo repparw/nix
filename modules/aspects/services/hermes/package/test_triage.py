@@ -6,15 +6,20 @@ import shutil
 import tempfile
 import unittest
 
-spec = importlib.util.spec_from_file_location("triage", Path(__file__).with_name("triage.py"))
+spec = importlib.util.spec_from_file_location(
+    "triage", Path(__file__).with_name("triage.py")
+)
 triage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(triage)
 
 
 def event(identity="a", **changes):
     result = {
-        "schema_version": 1, "event_id": identity * 64, "host": "alpha",
-        "timestamp_us": 1791540000000000, "revision": "26.11.20261010.4907291",
+        "schema_version": 1,
+        "event_id": identity * 64,
+        "host": "alpha",
+        "timestamp_us": 1791540000000000,
+        "revision": "26.11.20261010.4907291",
         "packages": [
             {"name": "mesa", "from": "26.2.2", "to": "26.2.4"},
             {"name": "firefox", "from": "150.0", "to": "151.0"},
@@ -57,12 +62,20 @@ class ValidationTests(unittest.TestCase):
 
     def test_package_entry_shape_enforced(self):
         with self.assertRaises(ValueError):
-            triage.validate(event(packages=[{"name": "mesa", "from": "1", "to": "2", "why": "x"}]))
+            triage.validate(
+                event(packages=[{"name": "mesa", "from": "1", "to": "2", "why": "x"}])
+            )
         with self.assertRaises(ValueError):
             triage.validate(event(packages=[{"name": "", "from": "1", "to": "2"}]))
         with self.assertRaises(ValueError):
-            triage.validate(event(packages=[{"name": "mesa", "from": "1", "to": "2"},
-                                            {"name": "mesa", "from": "3", "to": "4"}]))
+            triage.validate(
+                event(
+                    packages=[
+                        {"name": "mesa", "from": "1", "to": "2"},
+                        {"name": "mesa", "from": "3", "to": "4"},
+                    ]
+                )
+            )
 
     def test_unpadded_whitespace_rejected(self):
         with self.assertRaises(ValueError):

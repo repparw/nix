@@ -19,7 +19,9 @@ def command(*args):
 
 def scan_lan():
     defaults = json.loads(command("ip", "-j", "-4", "route", "show", "default"))
-    links = json.loads(command("ip", "-j", "-4", "address", "show", "up", "scope", "global"))
+    links = json.loads(
+        command("ip", "-j", "-4", "address", "show", "up", "scope", "global")
+    )
     for route in sorted(defaults, key=lambda route: route.get("metric", 0)):
         gateway = route.get("gateway")
         if not gateway:
@@ -28,7 +30,9 @@ def scan_lan():
             if link["ifname"] != route.get("dev") or "BROADCAST" not in link["flags"]:
                 continue
             for address in link["addr_info"]:
-                source = ipaddress.IPv4Interface(f"{address['local']}/{address['prefixlen']}")
+                source = ipaddress.IPv4Interface(
+                    f"{address['local']}/{address['prefixlen']}"
+                )
                 if ipaddress.IPv4Address(gateway) in source.network:
                     return link["ifname"], source, gateway
     raise RuntimeError("No IPv4 default gateway on an active broadcast LAN")
@@ -38,8 +42,14 @@ def arp_replies(interface, source, gateway):
     if source.network.prefixlen < 20:
         raise RuntimeError("LAN exceeds the /20 scan limit")
     output = command(
-        "arp-scan", "--quiet", "--plain", "--retry=3", "--timeout=500",
-        "--bandwidth=512000", f"--interface={interface}", f"--arpspa={source.ip}",
+        "arp-scan",
+        "--quiet",
+        "--plain",
+        "--retry=3",
+        "--timeout=500",
+        "--bandwidth=512000",
+        f"--interface={interface}",
+        f"--arpspa={source.ip}",
         str(source.network),
     )
     replies = set()

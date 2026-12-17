@@ -54,7 +54,8 @@ class EightBitdoTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 eightbitdo.extract(
                     '<div id="ultimate-2c-wireless"><!-- Controller firmware -->'
-                    + version + "<!-- Adapter firmware --><h5>Firmware v4.5</h5>"
+                    + version
+                    + "<!-- Adapter firmware --><h5>Firmware v4.5</h5>"
                 )
 
     def test_cli_fails_closed_without_a_value(self):
@@ -89,7 +90,9 @@ class NixosReleaseTest(unittest.TestCase):
         text = nixos_release.extract(self.BODY)
         lines = text.splitlines()
         self.assertEqual(lines[0], "NixOS 25.11 release notes")
-        self.assertIn("- Module [foo](https://example.org/foo) added & documented", lines)
+        self.assertIn(
+            "- Module [foo](https://example.org/foo) added & documented", lines
+        )
         self.assertIn("- Option bar removed", lines)
         self.assertIn("[other notable changes]", lines)
         self.assertNotIn("Old module", text)
@@ -108,8 +111,10 @@ class NixosReleaseTest(unittest.TestCase):
         ):
             with self.subTest(body=body):
                 result = subprocess.run(
-                    [sys.executable, nixos_release.__file__], input=body,
-                    capture_output=True, text=True,
+                    [sys.executable, nixos_release.__file__],
+                    input=body,
+                    capture_output=True,
+                    text=True,
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stdout, "")

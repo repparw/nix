@@ -8,6 +8,7 @@ _: {
           deadnix
           opentofu
           prettier
+          ruff
           shellcheck
         ];
         settings = {
@@ -42,6 +43,14 @@ _: {
               "*.tf"
               "*.tfvars"
             ];
+          };
+          formatter.ruff = {
+            command = "ruff";
+            options = [
+              "format"
+              "--no-cache"
+            ];
+            includes = [ "*.py" ];
           };
         };
       };

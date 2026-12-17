@@ -36,17 +36,23 @@ def secure_open_under(root, relative, flags):
     descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     try:
         for component in relative.parts[:-1]:
-            child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                            dir_fd=descriptor)
+            child = os.open(
+                component,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                dir_fd=descriptor,
+            )
             os.close(descriptor)
             descriptor = child
-        opened = os.open(relative.parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK,
-                         dir_fd=descriptor)
+        opened = os.open(
+            relative.parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor
+        )
         mode = os.fstat(opened).st_mode
         expected = stat.S_ISDIR if flags & os.O_DIRECTORY else stat.S_ISREG
         if not expected(mode):
             os.close(opened)
-            raise ValueError(f"backup path has unsupported file type: {root / relative}")
+            raise ValueError(
+                f"backup path has unsupported file type: {root / relative}"
+            )
         return opened
     finally:
         os.close(descriptor)
@@ -64,7 +70,9 @@ def verify_snapshot(root, relative):
     # The private stage is root-owned. Refuse symlinked snapshot paths.
     if not is_sqlite(root, relative):
         raise ValueError(f"not a SQLite snapshot: {path}")
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+    with closing(
+        sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
+    ) as db:
         if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
             raise ValueError(f"SQLite snapshot failed validation: {path}")
 
@@ -77,7 +85,9 @@ def sidecars_remove(path):
 def escape_restic_pattern(path_str):
     """Escape glob metacharacters for Restic --exclude-file."""
     if "\n" in path_str:
-        raise ValueError(f"newline in excluded path is unsupported by --exclude-file: {path_str!r}")
+        raise ValueError(
+            f"newline in excluded path is unsupported by --exclude-file: {path_str!r}"
+        )
     out = []
     for ch in path_str:
         if ch in "\\*?[]":
@@ -97,24 +107,43 @@ def snapshot_database(home, stage, relative):
         os.close(source_fd)
     staged = stage / relative
     if relative.parent != Path("."):
-        secure_parent = secure_open_under(stage, relative.parent, os.O_RDONLY | os.O_DIRECTORY)
+        secure_parent = secure_open_under(
+            stage, relative.parent, os.O_RDONLY | os.O_DIRECTORY
+        )
         os.close(secure_parent)
     original = staged.stat(follow_symlinks=False) if staged.exists() else source_stat
-    descriptor, filename = tempfile.mkstemp(prefix=f".{staged.name}.snapshot-", dir=staged.parent)
+    descriptor, filename = tempfile.mkstemp(
+        prefix=f".{staged.name}.snapshot-", dir=staged.parent
+    )
     os.close(descriptor)
     temporary = Path(filename)
     try:
         if relative.parent == Path("."):
             parent = os.open(home, os.O_RDONLY | os.O_DIRECTORY)
         else:
-            parent = secure_open_under(home, relative.parent, os.O_RDONLY | os.O_DIRECTORY)
+            parent = secure_open_under(
+                home, relative.parent, os.O_RDONLY | os.O_DIRECTORY
+            )
         try:
             escaped_destination = str(temporary).replace("'", "''")
             subprocess.run(
-                ["sqlite3", "-readonly", "-nofollow", "-noinit", "-batch", "-cmd",
-                 ".timeout 10000", f"./{relative.name}", f"VACUUM INTO '{escaped_destination}';"],
-                cwd=f"/proc/self/fd/{parent}", pass_fds=(parent,),
-                capture_output=True, text=True, check=True, timeout=120,
+                [
+                    "sqlite3",
+                    "-readonly",
+                    "-nofollow",
+                    "-noinit",
+                    "-batch",
+                    "-cmd",
+                    ".timeout 10000",
+                    f"./{relative.name}",
+                    f"VACUUM INTO '{escaped_destination}';",
+                ],
+                cwd=f"/proc/self/fd/{parent}",
+                pass_fds=(parent,),
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=120,
             )
         finally:
             os.close(parent)
@@ -160,13 +189,18 @@ def save_persistent_known(persistent_dir, databases):
     if known_path.is_file():
         try:
             existing = json.loads(known_path.read_text())
-            if existing.get("schemaVersion") == 1 and existing.get("databases") == desired:
+            if (
+                existing.get("schemaVersion") == 1
+                and existing.get("databases") == desired
+            ):
                 return
         except (OSError, ValueError):
             pass
     persistent_dir.mkdir(parents=True, exist_ok=True)
     payload = json.dumps({"schemaVersion": 1, "databases": desired}, indent=2) + "\n"
-    descriptor, filename = tempfile.mkstemp(prefix=".known-databases-", dir=persistent_dir)
+    descriptor, filename = tempfile.mkstemp(
+        prefix=".known-databases-", dir=persistent_dir
+    )
     try:
         with os.fdopen(descriptor, "w") as handle:
             handle.write(payload)
@@ -183,8 +217,11 @@ def validate_critical(home, critical_paths, persistent_dir):
         if relative.is_absolute() or ".." in relative.parts:
             raise ValueError(f"unsafe critical home path: {item}")
         source = home / relative
-        marker = (persistent_dir / ".critical-seen" / item.replace("/", "__")
-                  if persistent_dir is not None else None)
+        marker = (
+            persistent_dir / ".critical-seen" / item.replace("/", "__")
+            if persistent_dir is not None
+            else None
+        )
         if source.exists() or source.is_symlink():
             lock_path = source.parent / f".{source.name}.lock.info"
             if lock_path.exists():
@@ -197,13 +234,17 @@ def validate_critical(home, critical_paths, persistent_dir):
             if not raw:
                 raise ValueError(f"home-state: critical file {source} is empty")
             data = json.loads(raw.decode("utf-8"))
-            if (not isinstance(data, dict)
-                    or isinstance(data.get("version"), bool)
-                    or not isinstance(data.get("version"), (int, float))
-                    or isinstance(data.get("serial"), bool)
-                    or not isinstance(data.get("serial"), (int, float))
-                    or not isinstance(data.get("resources"), list)):
-                raise ValueError(f"home-state: {source} is not a parseable OpenTofu state")
+            if (
+                not isinstance(data, dict)
+                or isinstance(data.get("version"), bool)
+                or not isinstance(data.get("version"), (int, float))
+                or isinstance(data.get("serial"), bool)
+                or not isinstance(data.get("serial"), (int, float))
+                or not isinstance(data.get("resources"), list)
+            ):
+                raise ValueError(
+                    f"home-state: {source} is not a parseable OpenTofu state"
+                )
             if marker is not None and not marker.exists():
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 marker.write_text(str(int(time.time())) + "\n")
@@ -249,8 +290,11 @@ def preserve_old(previous, relative, staged, entries):
 
 
 def publish_status(stage, entries):
-    failures = [dict(path=name, **entry) for name, entry in sorted(entries.items())
-                if entry["status"] != "fresh"]
+    failures = [
+        dict(path=name, **entry)
+        for name, entry in sorted(entries.items())
+        if entry["status"] != "fresh"
+    ]
     status = "degraded" if failures else "complete"
     report = {
         "schemaVersion": 1,
@@ -265,8 +309,11 @@ def publish_status(stage, entries):
         marker.unlink(missing_ok=True)
     else:
         marker.write_text(str(int(time.time())) + "\n")
-    print(f"home-state: {len(entries) - len(failures)} SQLite snapshots fresh, "
-          f"{len(failures)} degraded", file=sys.stderr)
+    print(
+        f"home-state: {len(entries) - len(failures)} SQLite snapshots fresh, "
+        f"{len(failures)} degraded",
+        file=sys.stderr,
+    )
 
 
 def is_excluded(relative, excludes):
@@ -343,8 +390,15 @@ def curated_roots(home, selected, excludes, databases, sidecars):
     return sorted(roots)
 
 
-def prepare(home, stage, previous=None, selected=None, excludes=None,
-            persistent_dir=None, critical_paths=None):
+def prepare(
+    home,
+    stage,
+    previous=None,
+    selected=None,
+    excludes=None,
+    persistent_dir=None,
+    critical_paths=None,
+):
     """Only SQLite needs a copy. Restic reads curated roots in place."""
     if selected is None:
         raise ValueError("curated home paths are required")
@@ -387,8 +441,11 @@ def prepare(home, stage, previous=None, selected=None, excludes=None,
     databases.update(known & exact_paths)
 
     # Exclude orphaned WAL files even when their database has been retired.
-    sidecars = {Path(str(relative) + suffix)
-                for relative in databases | known for suffix in SIDECARS}
+    sidecars = {
+        Path(str(relative) + suffix)
+        for relative in databases | known
+        for suffix in SIDECARS
+    }
 
     # Pass curated roots (directories and non-SQLite files) via --files-from-raw
     # so live directory churn (e.g. Chromium Sessions) cannot trigger Restic exit 3.
@@ -405,7 +462,9 @@ def prepare(home, stage, previous=None, selected=None, excludes=None,
             exclude_paths.add(home / cleaned)
     for rel in databases | sidecars:
         exclude_paths.add(home / rel)
-    exclude_lines = sorted(escape_restic_pattern(os.fsdecode(path)) for path in exclude_paths)
+    exclude_lines = sorted(
+        escape_restic_pattern(os.fsdecode(path)) for path in exclude_paths
+    )
     (stage / ".home-excludes").write_text(
         "".join(line + "\n" for line in exclude_lines)
     )
@@ -417,8 +476,13 @@ def prepare(home, stage, previous=None, selected=None, excludes=None,
         try:
             snapshot_database(home, stage, relative)
             entries[str(relative)] = {"status": "fresh", "verifiedAt": int(time.time())}
-        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired,
-                sqlite3.DatabaseError, ValueError) as error:
+        except (
+            OSError,
+            subprocess.CalledProcessError,
+            subprocess.TimeoutExpired,
+            sqlite3.DatabaseError,
+            ValueError,
+        ) as error:
             if isinstance(error, subprocess.CalledProcessError) and error.stderr:
                 reason = error.stderr.strip()[-240:]
             else:
@@ -430,7 +494,11 @@ def prepare(home, stage, previous=None, selected=None, excludes=None,
             else:
                 kind = "stale"
             sidecars_remove(staged)
-            entries[str(relative)] = {"status": kind, "verifiedAt": timestamp, "error": reason}
+            entries[str(relative)] = {
+                "status": kind,
+                "verifiedAt": timestamp,
+                "error": reason,
+            }
             print(f"home-state: SQLite {kind}: {relative}: {reason}", file=sys.stderr)
     publish_status(stage, entries)
     save_persistent_known(persistent_dir, databases)
@@ -443,8 +511,13 @@ def publish(stage, destination):
         return
     libc = ctypes.CDLL(None, use_errno=True)
     fn = libc.renameat2
-    fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p,
-                   ctypes.c_uint]
+    fn.argtypes = [
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    ]
     fn.restype = ctypes.c_int
     if fn(-100, os.fsencode(stage), -100, os.fsencode(destination), 2) != 0:
         code = ctypes.get_errno()

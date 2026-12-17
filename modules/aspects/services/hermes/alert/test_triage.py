@@ -1,4 +1,5 @@
 """Offline tests for the authenticated Grafana incident HTTP receiver."""
+
 import importlib.util
 import json
 from pathlib import Path
@@ -18,14 +19,21 @@ spec.loader.exec_module(triage)
 def webhook(status="firing", severity="critical", service="authelia", host="epsilon"):
     return {
         "status": status,
-        "alerts": [{
-            "status": status, "fingerprint": "a1b2c3d4e5f67890",
-            "startsAt": "2026-11-14T18:00:00Z",
-            "labels": {"host": host, "service": service, "severity": severity,
-                       "alertname": "ServiceUnavailable"},
-            "annotations": {"summary": "Authelia stopped responding"},
-            "generatorURL": "https://repparw.grafana.net/alerting/foo",
-        }],
+        "alerts": [
+            {
+                "status": status,
+                "fingerprint": "a1b2c3d4e5f67890",
+                "startsAt": "2026-11-14T18:00:00Z",
+                "labels": {
+                    "host": host,
+                    "service": service,
+                    "severity": severity,
+                    "alertname": "ServiceUnavailable",
+                },
+                "annotations": {"summary": "Authelia stopped responding"},
+                "generatorURL": "https://repparw.grafana.net/alerting/foo",
+            }
+        ],
     }
 
 
@@ -49,11 +57,13 @@ class TriageReceiverTests(unittest.TestCase):
         failed_unit = webhook(severity="critical", service="")
         labels = failed_unit["alerts"][0]["labels"]
         labels.pop("service")
-        labels.update({
-            "alertname": "Hermes persistent failed unit",
-            "name": "restic-backups-offsite.service",
-            "hermes_triage": "actionable-v1",
-        })
+        labels.update(
+            {
+                "alertname": "Hermes persistent failed unit",
+                "name": "restic-backups-offsite.service",
+                "hermes_triage": "actionable-v1",
+            }
+        )
         events = triage.normalize(failed_unit, 10)
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["service"], "restic-backups-offsite.service")
@@ -61,10 +71,12 @@ class TriageReceiverTests(unittest.TestCase):
         paused = webhook(severity="warning", service="", host="pi")
         labels = paused["alerts"][0]["labels"]
         labels.pop("service")
-        labels.update({
-            "alertname": "Hermes deployment automation paused",
-            "hermes_triage": "actionable-v1",
-        })
+        labels.update(
+            {
+                "alertname": "Hermes deployment automation paused",
+                "hermes_triage": "actionable-v1",
+            }
+        )
         events = triage.normalize(paused, 10)
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["host"], "pi")
@@ -101,7 +113,9 @@ class TriageReceiverTests(unittest.TestCase):
         first = webhook()
         triage.ingest(self.state, first, now=100)
         self.assertEqual(triage.ingest(self.state, first, now=110), 1)
-        self.assertEqual(triage.ingest(self.state, webhook(status="resolved"), now=120), 1)
+        self.assertEqual(
+            triage.ingest(self.state, webhook(status="resolved"), now=120), 1
+        )
         second = webhook()
         second["alerts"][0]["fingerprint"] = "abcdef9876543210"
         with self.assertRaises(triage.QueueFullError):

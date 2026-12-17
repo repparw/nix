@@ -53,6 +53,7 @@ def _load_device_tracker():
     sys.modules.pop("custom_components.lan_presence.device_tracker", None)
     with patch.dict(sys.modules, mods):
         import custom_components.lan_presence.device_tracker as mod
+
         return mod, er
 
 
@@ -105,7 +106,12 @@ class DeviceTrackerTest(unittest.TestCase):
             self.assertTrue(added[0].is_connected)
             self.assertEqual(
                 events,
-                [("lan_presence_device_online", {"mac_address": "3A-E3-8E-34-1B-9F", "hostname": "Bruni"})],
+                [
+                    (
+                        "lan_presence_device_online",
+                        {"mac_address": "3A-E3-8E-34-1B-9F", "hostname": "Bruni"},
+                    )
+                ],
             )
 
 

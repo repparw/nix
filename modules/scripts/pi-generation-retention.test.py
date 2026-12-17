@@ -10,7 +10,7 @@ import unittest
 
 SOURCE = Path(sys.argv.pop(1)).resolve()
 PYTHON = sys.executable
-MOCK = '''#!/usr/bin/env python3
+MOCK = """#!/usr/bin/env python3
 import fcntl, json, os
 from pathlib import Path
 import sys
@@ -48,7 +48,7 @@ elif name == "nix-collect-garbage":
             pass
         else:
             raise AssertionError("GC must hold the fleet lock")
-'''
+"""
 
 
 class Retention(unittest.TestCase):
@@ -84,22 +84,60 @@ class Retention(unittest.TestCase):
         (self.gcroots / "booted-system").symlink_to(self.booted)
         (self.gcroots / "prepared-system").symlink_to(self.targets[3])
         (self.gcroots / "previous").symlink_to(self.targets[3])
-        self.env = os.environ | {"FIXTURE": str(self.root), "PATH": str(self.bin) + ":" + os.environ["PATH"]}
+        self.env = os.environ | {
+            "FIXTURE": str(self.root),
+            "PATH": str(self.bin) + ":" + os.environ["PATH"],
+        }
 
     def run_cli(self, mode="apply", **env):
-        result = subprocess.run([
-            PYTHON, str(SOURCE), mode, "--profile", str(self.profile),
-            "--current", str(self.current), "--booted", str(self.booted),
-            "--gcroots", str(self.gcroots), "--lock", str(self.root / "lock"),
-        ], env=self.env | env, capture_output=True, text=True)
-        self.calls = [json.loads(line) for line in (self.root / "calls").read_text().splitlines()] if (self.root / "calls").exists() else []
+        result = subprocess.run(
+            [
+                PYTHON,
+                str(SOURCE),
+                mode,
+                "--profile",
+                str(self.profile),
+                "--current",
+                str(self.current),
+                "--booted",
+                str(self.booted),
+                "--gcroots",
+                str(self.gcroots),
+                "--lock",
+                str(self.root / "lock"),
+            ],
+            env=self.env | env,
+            capture_output=True,
+            text=True,
+        )
+        self.calls = (
+            [
+                json.loads(line)
+                for line in (self.root / "calls").read_text().splitlines()
+            ]
+            if (self.root / "calls").exists()
+            else []
+        )
         return result
 
     def test_prunes_only_eligible_generation_preserving_runtime_and_other_roots(self):
         result = self.run_cli()
         self.assertEqual(result.returncode, 0, result.stderr)
-        retained = sorted(path.name for path in self.profile.parent.glob("system-*-link"))
-        self.assertEqual(retained, ["system-1-link", "system-2-link", "system-4-link", "system-5-link", "system-6-link", "system-7-link", "system-8-link"])
+        retained = sorted(
+            path.name for path in self.profile.parent.glob("system-*-link")
+        )
+        self.assertEqual(
+            retained,
+            [
+                "system-1-link",
+                "system-2-link",
+                "system-4-link",
+                "system-5-link",
+                "system-6-link",
+                "system-7-link",
+                "system-8-link",
+            ],
+        )
         self.assertTrue((self.gcroots / "prepared-system").exists())
         self.assertTrue((self.gcroots / "previous").exists())
         self.assertTrue(self.user_generation.exists())

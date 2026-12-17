@@ -1,4 +1,5 @@
 """Create a missing bill reminder for a readable, categorized statement."""
+
 import base64
 import datetime as dt
 import re
@@ -25,13 +26,17 @@ REVIEW_REASONS = {
 
 
 def provincia_email(body):
-    date = re.search(r"Vencimiento\s*:\s*(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b", body, re.I)
+    date = re.search(
+        r"Vencimiento\s*:\s*(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b", body, re.I
+    )
     if date is None:
         raise ValueError("Missing Banco Provincia due date")
     day, month, year = map(int, date.groups())
     due = dt.date(year + (2000 if len(date[3]) == 2 else 0), month, day).isoformat()
     ars = re.search(rf"Saldo\s+en\s+Pesos\s*:\s*(\$?\s*{AMOUNT})", body, re.I)
-    usd = re.search(rf"Saldo\s+en\s+D[oó]lares\s*:\s*(?:U\$S|USD)\s*({AMOUNT})", body, re.I)
+    usd = re.search(
+        rf"Saldo\s+en\s+D[oó]lares\s*:\s*(?:U\$S|USD)\s*({AMOUNT})", body, re.I
+    )
     if not (ars or usd):
         raise ValueError("Missing Banco Provincia balances")
     return due, re.sub(r"\s+", "", ars[1]) if ars else None, usd[1] if usd else None
@@ -60,20 +65,37 @@ def reminder_from_statement(engine, slug, statement):
 
 
 def task(engine, uid, summary, due, description=None):
-    timestamp = engine.datetime.datetime.now(engine.datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    timestamp = engine.datetime.datetime.now(engine.datetime.timezone.utc).strftime(
+        "%Y%m%dT%H%M%SZ"
+    )
     title = engine.escape_ics_text(summary)
     lines = [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//epsilon//Bill Reminders//EN",
-        "BEGIN:VTODO", f"UID:{uid}", f"DTSTAMP:{timestamp}", f"CREATED:{timestamp}",
-        f"LAST-MODIFIED:{timestamp}", f"SUMMARY:{title}",
-        f"DUE;VALUE=DATE:{due.replace('-', '')}", "STATUS:NEEDS-ACTION",
-        "PRIORITY:5", "CATEGORIES:Bills",
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//epsilon//Bill Reminders//EN",
+        "BEGIN:VTODO",
+        f"UID:{uid}",
+        f"DTSTAMP:{timestamp}",
+        f"CREATED:{timestamp}",
+        f"LAST-MODIFIED:{timestamp}",
+        f"SUMMARY:{title}",
+        f"DUE;VALUE=DATE:{due.replace('-', '')}",
+        "STATUS:NEEDS-ACTION",
+        "PRIORITY:5",
+        "CATEGORIES:Bills",
     ]
     if description:
         lines.append(f"DESCRIPTION:{engine.escape_ics_text(description)}")
     for offset in ("PT0S",) if description else ("-P1D", "PT0S"):
-        lines.extend(["BEGIN:VALARM", "ACTION:DISPLAY", f"TRIGGER;RELATED=END:{offset}",
-                      f"DESCRIPTION:{title}", "END:VALARM"])
+        lines.extend(
+            [
+                "BEGIN:VALARM",
+                "ACTION:DISPLAY",
+                f"TRIGGER;RELATED=END:{offset}",
+                f"DESCRIPTION:{title}",
+                "END:VALARM",
+            ]
+        )
     lines.extend(["END:VTODO", "END:VCALENDAR", ""])
     return {"uid": uid, "ics": "\r\n".join(map(engine.fold_ics_line, lines))}
 
@@ -85,8 +107,10 @@ def review_task(engine, statement, reason):
     message_id = source[1]
     received = dt.date.fromisoformat(statement["received_date"]).isoformat()
     return task(
-        engine, f"bill-review-{message_id}@epsilon",
-        "Review bank statement", received,
+        engine,
+        f"bill-review-{message_id}@epsilon",
+        "Review bank statement",
+        received,
         f"{REVIEW_REASONS[reason]}\nhttps://mail.google.com/mail/u/0/#all/{message_id}",
     )
 
@@ -95,7 +119,9 @@ def decide(engine, statement):
     if reason := statement.get("reason"):
         return review_task(engine, statement, reason), True
     try:
-        return reminder_from_statement(engine, statement["slug"], statement["text"]), False
+        return reminder_from_statement(
+            engine, statement["slug"], statement["text"]
+        ), False
     except ValueError:
         if "received_date" not in statement:
             raise
@@ -105,17 +131,24 @@ def decide(engine, statement):
 def calendar_request(calendar, username, password, uid, method, data=None):
     url = f"{calendar.rstrip('/')}/{quote(uid, safe='')}.ics"
     auth = base64.b64encode(f"{username}:{password}".encode()).decode()
-    return Request(url, data=data, method=method, headers={
-        "Authorization": f"Basic {auth}",
-        "User-Agent": "cf-bills-epsilon/1.0",
-    })
+    return Request(
+        url,
+        data=data,
+        method=method,
+        headers={
+            "Authorization": f"Basic {auth}",
+            "User-Agent": "cf-bills-epsilon/1.0",
+        },
+    )
 
 
 def legacy_review_exists(ledger, calendar, username, password, uid):
     prefix = uid.removesuffix("@epsilon")
     old_uids = [f"{prefix}-{reason}@epsilon" for reason in REVIEW_REASONS]
-    if any(ledger.execute("SELECT 1 FROM delivered WHERE uid = ?", (uid,)).fetchone()
-           for uid in old_uids):
+    if any(
+        ledger.execute("SELECT 1 FROM delivered WHERE uid = ?", (uid,)).fetchone()
+        for uid in old_uids
+    ):
         return True
     for old_uid in old_uids:
         request = calendar_request(calendar, username, password, old_uid, "HEAD")
@@ -132,8 +165,9 @@ def legacy_review_exists(ledger, calendar, username, password, uid):
 
 
 def create_missing_reminder(calendar, username, password, reminder):
-    request = calendar_request(calendar, username, password, reminder["uid"],
-                               "PUT", reminder["ics"].encode())
+    request = calendar_request(
+        calendar, username, password, reminder["uid"], "PUT", reminder["ics"].encode()
+    )
     request.add_header("Content-Type", "text/calendar; charset=utf-8")
     request.add_header("If-None-Match", "*")
     try:
@@ -155,7 +189,8 @@ def deliver(ledger, reminder, review):
     if ledger.execute("SELECT 1 FROM delivered WHERE uid = ?", (uid,)).fetchone():
         return None
     calendar = (
-        os.environ["NEXTCLOUD_CALDAV_URL"], os.environ["NEXTCLOUD_USER"],
+        os.environ["NEXTCLOUD_CALDAV_URL"],
+        os.environ["NEXTCLOUD_USER"],
         os.environ["NEXTCLOUD_APP_PASSWORD"],
     )
     created = False
@@ -196,7 +231,9 @@ def main():
             if arguments.write:
                 outcome = deliver(ledger, reminder, review)
                 if not review and "mail_uid" in statement:
-                    ready.append({key: statement[key] for key in ("mail_uid", "document_id")})
+                    ready.append(
+                        {key: statement[key] for key in ("mail_uid", "document_id")}
+                    )
             else:
                 outcome = "validated"
             if outcome:

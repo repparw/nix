@@ -12,31 +12,45 @@ on:
         description: Exact commit expected at the dispatched ref
         required: true
         type: string
-      upstream_watcher:
-        description: Independent cleanup requiring package validation
+      extra_builds:
+        description: JSON array of {name, runner, command} native builds to run
         required: false
         type: string
-      hermes_update:
-        description: Validate the pinned Hermes messaging runtime on native ARM
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
   # Exact SHA does not identify all required checks: isolate the manifests.
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && format('{0}-{1}-{2}-{3}', github.sha, inputs.expected_sha, inputs.upstream_watcher || 'none', inputs.hermes_update) || github.run_id) }}
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && format('{0}-{1}-{2}', github.sha, inputs.expected_sha, inputs.extra_builds || 'none') || github.run_id) }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
+  extra-builds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      extra_builds: ${{ steps.plan.outputs.extra_builds }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Compare the proposed merge with its first parent on main.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Plan extra builds
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          EXTRA_BUILDS_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.extra_builds || '' }}
+        run: node .github/scripts/extra-builds.mjs
+
   validate:
+    needs: extra-builds
     uses: ./.github/workflows/revision-validation.yml
     with:
       expected_sha: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_sha || '' }}
-      upstream_watcher: ${{ github.event_name == 'workflow_dispatch' && inputs.upstream_watcher || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'automation/upstream-') && github.head_ref) || '' }}
-      hermes_update: ${{ (github.event_name == 'workflow_dispatch' && inputs.hermes_update) || (github.event_name == 'pull_request' && github.head_ref == 'automation/hermes-stable') }}
+      extra_builds: ${{ needs.extra-builds.outputs.extra_builds }}
 
   comment-warnings:
     if: github.event_name == 'pull_request'

@@ -113,6 +113,7 @@
             "Games/bbport/source/data/bbport.ini"
             "Games/bbport/source/data/user/"
             "Projects/nix/infra/terraform.tfstate"
+            "Projects/nix/infra/cloudflare/terraform.tfstate"
             "Projects/nix/infra/router/terraform.tfstate"
             "Projects/nix/infra/router/inventory.auto.tfvars"
             "Projects/work/ecoportal/"
@@ -171,7 +172,7 @@
         modules.free-model-watch.enable = true;
 
         sops.secrets.vanta-owner-email = {
-          sopsFile = ../../secrets/vanta-alpha.sops.yaml;
+          sopsFile = ../../secrets + "/${config.networking.hostName}/vanta.sops.yaml";
           owner = "root";
           group = "root";
           mode = "0400";
@@ -179,7 +180,7 @@
         };
 
         sops.secrets.vanta-agent-key = {
-          sopsFile = ../../secrets/vanta-alpha.sops.yaml;
+          sopsFile = ../../secrets + "/${config.networking.hostName}/vanta.sops.yaml";
           owner = "root";
           group = "root";
           mode = "0400";

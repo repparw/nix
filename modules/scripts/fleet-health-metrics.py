@@ -24,12 +24,22 @@ def atomic_write(path, text):
 
 
 def metric(metric_name, value, **labels):
-    suffix = "{" + ",".join(f"{key}={json.dumps(str(value))}" for key, value in sorted(labels.items())) + "}" if labels else ""
+    suffix = (
+        "{"
+        + ",".join(
+            f"{key}={json.dumps(str(value))}" for key, value in sorted(labels.items())
+        )
+        + "}"
+        if labels
+        else ""
+    )
     return f"{metric_name}{suffix} {value}\n"
 
 
 def command(*args):
-    return subprocess.run(args, check=True, capture_output=True, text=True, timeout=30).stdout.strip()
+    return subprocess.run(
+        args, check=True, capture_output=True, text=True, timeout=30
+    ).stdout.strip()
 
 
 def mounted_filesystems(text):
@@ -48,20 +58,34 @@ def btrfs_usage(text):
     metadata = re.search(r"Metadata[^\n]*Size:\s*(\d+),\s*Used:\s*(\d+)", text)
     if not unallocated or not metadata or int(metadata[1]) == 0:
         raise ValueError("incomplete btrfs allocation statistics")
-    return {"metadata_percent": 100 * int(metadata[2]) / int(metadata[1]),
-            "unallocated_bytes": int(unallocated[1])}
+    return {
+        "metadata_percent": 100 * int(metadata[2]) / int(metadata[1]),
+        "unallocated_bytes": int(unallocated[1]),
+    }
 
 
-def disk_metrics(disks, cached, mounts, statvfs=os.statvfs, usage=lambda mount: command("btrfs", "filesystem", "usage", "-b", mount), now=None):
+def disk_metrics(
+    disks,
+    cached,
+    mounts,
+    statvfs=os.statvfs,
+    usage=lambda mount: command("btrfs", "filesystem", "usage", "-b", mount),
+    now=None,
+):
     now = int(time.time()) if now is None else now
     lines = []
     for disk in disks:
         mount = disk["mount"]
-        labels = {"mountpoint": mount, "sleeping": str(disk.get("sleeping", False)).lower()}
+        labels = {
+            "mountpoint": mount,
+            "sleeping": str(disk.get("sleeping", False)).lower(),
+        }
         present = mount in mounts
-        lines += [metric("fleet_disk_mounted", int(present), **labels),
-                  metric("fleet_disk_warning_percent", disk["warn"], **labels),
-                  metric("fleet_disk_critical_percent", disk["crit"], **labels)]
+        lines += [
+            metric("fleet_disk_mounted", int(present), **labels),
+            metric("fleet_disk_warning_percent", disk["warn"], **labels),
+            metric("fleet_disk_critical_percent", disk["crit"], **labels),
+        ]
         if present:
             stats = statvfs(mount)
             if stats.f_blocks == 0:
@@ -70,36 +94,63 @@ def disk_metrics(disks, cached, mounts, statvfs=os.statvfs, usage=lambda mount: 
             capacity = used + stats.f_bavail
             if capacity <= 0:
                 raise ValueError(f"filesystem has no usable capacity: {mount}")
-            cached[mount] = {"percent": math.ceil(100 * used / capacity), "observed": now}
+            cached[mount] = {
+                "percent": math.ceil(100 * used / capacity),
+                "observed": now,
+            }
             if mounts[mount] == "btrfs":
                 cached[mount].update(btrfs_usage(usage(mount)))
         previous = cached.get(mount)
         if previous is not None:
-            lines += [metric("fleet_disk_used_percent", previous["percent"], **labels),
-                      metric("fleet_disk_observed_timestamp_seconds", previous["observed"], **labels)]
+            lines += [
+                metric("fleet_disk_used_percent", previous["percent"], **labels),
+                metric(
+                    "fleet_disk_observed_timestamp_seconds",
+                    previous["observed"],
+                    **labels,
+                ),
+            ]
             if "metadata_percent" in previous:
-                lines += [metric("fleet_btrfs_metadata_used_percent", previous["metadata_percent"], **labels),
-                          metric("fleet_btrfs_unallocated_bytes", previous["unallocated_bytes"], **labels)]
+                lines += [
+                    metric(
+                        "fleet_btrfs_metadata_used_percent",
+                        previous["metadata_percent"],
+                        **labels,
+                    ),
+                    metric(
+                        "fleet_btrfs_unallocated_bytes",
+                        previous["unallocated_bytes"],
+                        **labels,
+                    ),
+                ]
     return "".join(lines), cached
 
 
 def reboot_required(run=subprocess.run):
-    result = run(["fleet-reboot-required"], capture_output=True, timeout=30, check=False)
+    result = run(
+        ["fleet-reboot-required"], capture_output=True, timeout=30, check=False
+    )
     if result.returncode == 0:
         return 1
     if result.returncode == 1:
         return 0
     detail = result.stderr.decode(errors="replace").strip()
-    raise ValueError(f"cannot determine reboot state ({detail or f'exit {result.returncode}'})")
+    raise ValueError(
+        f"cannot determine reboot state ({detail or f'exit {result.returncode}'})"
+    )
 
 
 def host_metrics(settings, state, now):
     failed_units = command("fleet-unit-snapshot").splitlines()
-    lines = [metric("fleet_failed_units", len(failed_units)),
-             metric("fleet_reboot_required", reboot_required())]
+    lines = [
+        metric("fleet_failed_units", len(failed_units)),
+        metric("fleet_reboot_required", reboot_required()),
+    ]
     lines += [metric("fleet_failed_unit", 1, name=unit) for unit in failed_units]
     for unit in settings["requiredUnits"]:
-        status = subprocess.run(["systemctl", "is-active", "--quiet", unit], timeout=10, check=False).returncode
+        status = subprocess.run(
+            ["systemctl", "is-active", "--quiet", unit], timeout=10, check=False
+        ).returncode
         if status not in (0, 3, 4):
             raise RuntimeError(f"cannot determine required unit state: {unit}")
         lines.append(metric("fleet_required_unit_active", int(status == 0), name=unit))
@@ -107,15 +158,31 @@ def host_metrics(settings, state, now):
         lines.append(metric("fleet_service_probe_expected", 1, service=service))
     success = Path("/var/lib/fleet-unit-state/.success/restic-backups-offsite.service")
     last_success = int(success.read_text()) if success.exists() else 0
-    lines += [metric("fleet_backup_last_success_timestamp_seconds", last_success),
-              metric("fleet_backup_monitoring_since_timestamp_seconds", state.setdefault("since", now))]
+    lines += [
+        metric("fleet_backup_last_success_timestamp_seconds", last_success),
+        metric(
+            "fleet_backup_monitoring_since_timestamp_seconds",
+            state.setdefault("since", now),
+        ),
+    ]
     if settings["exports"]:
         report_path = Path("/var/lib/backup-exports/offsite.json")
         report = json.loads(report_path.read_text()) if report_path.exists() else {}
         for name in settings["exports"]:
             result = report.get("exports", {}).get(name, {})
-            lines.append(metric("fleet_backup_export_complete", int(result.get("status") == "complete"), export=name))
-        lines.append(metric("fleet_backup_export_report_timestamp_seconds", report.get("finishedAt", 0)))
+            lines.append(
+                metric(
+                    "fleet_backup_export_complete",
+                    int(result.get("status") == "complete"),
+                    export=name,
+                )
+            )
+        lines.append(
+            metric(
+                "fleet_backup_export_report_timestamp_seconds",
+                report.get("finishedAt", 0),
+            )
+        )
     return "".join(lines), state
 
 
@@ -128,7 +195,12 @@ def main():
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
     now = int(time.time())
     if disks:
-        lines, state = disk_metrics(settings["disks"], state, mounted_filesystems(Path("/proc/self/mountinfo").read_text()), now=now)
+        lines, state = disk_metrics(
+            settings["disks"],
+            state,
+            mounted_filesystems(Path("/proc/self/mountinfo").read_text()),
+            now=now,
+        )
     else:
         lines, state = host_metrics(settings, state, now)
     lines += metric("fleet_health_collection_timestamp_seconds", now, collector=kind)

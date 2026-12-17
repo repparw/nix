@@ -58,7 +58,8 @@
         exec ${lib.getExe pkgs.python3} ${../../scripts/browse-mcp-lazy.py} \
           ${lib.getExe pkgs.opencode-browse} \
           ${heliumBrowse} \
-          ${lib.escapeShellArg profileDir}
+          ${lib.escapeShellArg profileDir} \
+          ${lib.getExe' pkgs.systemd "systemd-run"}
       '';
     in
     {
