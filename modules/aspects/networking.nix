@@ -1,26 +1,5 @@
-_:
-let
-  moshPorts = {
-    alpha = 60000;
-    pi = 60001;
-    epsilon = 60002;
-  };
-in
-{
+_: {
   den.aspects.networking = {
-    provides.mosh-aliases.homeManager =
-      { pkgs, lib, ... }:
-      let
-        moshAlias = name: "${lib.getExe' pkgs.mosh "mosh"} --port=${toString moshPorts.${name}} ${name}";
-      in
-      {
-        home.shellAliases = {
-          rpi = moshAlias "pi";
-          pc = moshAlias "alpha";
-          eps = moshAlias "epsilon";
-        };
-      };
-
     provides.wireless.nixos =
       { lib, ... }:
       {
@@ -38,7 +17,6 @@ in
       { config, lib, ... }:
       let
         cfg = config.modules.services;
-        moshPort = moshPorts.${cfg.hostName} or null;
         firewall = config.networking.firewall;
         fixedPorts = rules: rules.allowedTCPPorts ++ rules.allowedUDPPorts;
         servicePorts =
@@ -47,14 +25,12 @@ in
           ++ lib.optional (service.publishedPort != null) service.publishedPort;
         localServices = lib.filterAttrs (_: service: service.host == cfg.hostName) cfg.definitions;
         ports =
-          cfg.extraReservedPorts
-          ++ fixedPorts firewall
+          fixedPorts firewall
           ++ lib.concatMap fixedPorts (lib.attrValues firewall.interfaces)
           ++ lib.concatMap servicePorts (lib.attrValues localServices)
           ++ lib.concatMap (c: map (p: p.hostPort) c.forwardPorts) (lib.attrValues config.containers)
           ++ lib.optionals config.services.openssh.enable config.services.openssh.ports
-          ++ lib.optional config.services.tailscale.enable config.services.tailscale.port
-          ++ lib.optional (config.programs.mosh.enable && moshPort != null) moshPort;
+          ++ lib.optional config.services.tailscale.enable config.services.tailscale.port;
       in
       {
         # Keep outgoing connections from claiming a listener's port during a restart.
