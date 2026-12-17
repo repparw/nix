@@ -48,9 +48,10 @@ For a `PINNED-READY` fix, the
 [publisher](../../../.github/scripts/upstream-publish.py) uses the GitHub App to
 create or refresh a cleanup PR and arm auto-merge. It verifies existing branches
 against the same single-file deletion it commits through a temporary Git index.
-Check [candidate validation](../../../.github/scripts/upstream-validate.py) for the
-actual package builds and host probes. Preserve reviewer edits. If branch ownership
-or the candidate tree is uncertain, leave it for review.
+Keep behavioral checks in the owning aspect. For a native package build, check
+[the build planner](../../../.github/scripts/extra-builds.mjs) on both the pin
+change and the deletion. Preserve reviewer edits. If branch ownership or the
+candidate tree is uncertain, leave it for review.
 
 Check required CI and approvals on the current head. Verify completion on main after
 merge. For changes to detection or publication, run the relevant fixtures from the
