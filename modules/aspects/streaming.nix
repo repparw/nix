@@ -213,6 +213,8 @@ in
       };
     in
     {
+      home.backup.paths = [ ".config/moonshine" ];
+
       systemd.user.services.steam-tray = {
         Unit = {
           Description = "Desktop Steam (tray)";

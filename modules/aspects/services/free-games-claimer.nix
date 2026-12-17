@@ -1,9 +1,15 @@
 {
   den,
+  inputs,
   lib,
   ...
 }:
 {
+  flake-file.inputs.free-games-claimer = {
+    url = "github:repparw/free-games-claimer/fleet";
+    flake = false;
+  };
+
   den.aspects.nixos-services.provides.free-games-claimer = {
     service-registry = {
       name = "free-games-claimer";
@@ -19,7 +25,7 @@
         cfg = config.modules.services;
         stateDir = "${cfg.configDir}/free-games-claimer";
         notifyStateDir = "${cfg.configDir}/free-games-claimer-notify";
-        claimer = pkgs.callPackage ../../_packages/free-games-claimer.nix { };
+        claimer = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.free-games-claimer;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         discordNotify = servicesLib.mkDiscordNotify pkgs cfg.discordChannelId;
         claimDiff = pkgs.writeText "claim-diff.jq" (builtins.readFile ./free-games-claimer/claim-diff.jq);
@@ -138,6 +144,8 @@
   perSystem =
     { pkgs, ... }:
     {
+      packages.free-games-claimer = pkgs.callPackage "${inputs.free-games-claimer}/package.nix" { };
+
       checks.free-games-claimer =
         pkgs.runCommand "check-free-games-claimer"
           {

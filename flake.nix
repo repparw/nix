@@ -21,6 +21,10 @@
       url = "github:numtide/flake-utils";
       inputs.systems.follows = "systems";
     };
+    free-games-claimer = {
+      url = "github:repparw/free-games-claimer/fleet";
+      flake = false;
+    };
     fromYaml.follows = "stylix/base16/fromYaml";
     git-hooks = {
       url = "github:cachix/git-hooks.nix";

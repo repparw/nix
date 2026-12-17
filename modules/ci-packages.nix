@@ -38,15 +38,7 @@ let
   # to the collector above. List them explicitly so main-packages pushes them
   # and pi deploys substitute instead of building the node stacks on target
   explicitPackages =
-    system:
-    lib.optionals ((inputs ? nixpkgs) && system == "aarch64-linux") (
-      let
-        pkgs = inputs.nixpkgs.legacyPackages.${system};
-      in
-      [
-        (pkgs.callPackage ./_packages/free-games-claimer.nix { })
-      ]
-    );
+    system: lib.optional (system == "aarch64-linux") inputs.self.packages.${system}.free-games-claimer;
   targetsFor =
     system:
     lib.listToAttrs (

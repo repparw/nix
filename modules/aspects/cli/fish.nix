@@ -56,6 +56,11 @@
         ...
       }:
       {
+        home.backup.paths = [
+          ".config/fish/fish_variables"
+          ".local/share/fish/fish_history"
+        ];
+
         programs.fish = {
           plugins = with pkgs.fishPlugins; [
             {

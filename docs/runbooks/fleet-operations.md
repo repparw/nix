@@ -32,16 +32,10 @@ A successful Restic upload does not guarantee a complete application restore.
 Failed or degraded exports must not allow retention pruning. Earlier complete
 Restic snapshots remain available even when an export fails.
 
-Alpha backs up curated ordinary home files directly, but live SQLite databases
-need consistent snapshots because their WAL files may contain committed changes.
-SQLite snapshots use tmpfs to avoid unnecessary SSD writes; they disappear on
-reboot. If a database cannot be refreshed, the backup may contain a last
-verified copy or omit it and is reported as degraded. The normal daily backup
-schedule provides the next attempt.
-
-OpenTofu state is read live, so avoid overlapping a manual state change with a
-backup. Helium intentionally excludes cookies, caches, and tracking state:
-restoring its selected files will not restore website logins.
+Alpha uses a read-only Btrfs snapshot so SQLite databases and their WAL files
+come from the same point in time. See [host recovery](host-recovery.md) for
+archive paths and SQLite recovery. Helium coverage includes bookmarks and
+sessions. Expect to sign in to websites again after restoring Helium.
 
 The Nix configuration and export scripts define backup selection and behavior.
 Use [host recovery](host-recovery.md) and

@@ -59,30 +59,48 @@ an independent checkpoint of that state and preserve the boot layout.
 
 ## Restore the OpenTofu state
 
-Alpha backs up the local OpenTofu state at its original home path. State is not
-recoverable from the Git repository alone: it records resource identities and
-the last applied state. It may also contain secrets, so keep it out of Git.
+Alpha archives OpenTofu state inside a read-only Btrfs snapshot of `/home`.
+The state records resource identities and the last applied state. Treat it as
+sensitive and keep it out of Git.
 
-To recover, follow the isolated Restic restore procedure below and inspect the
-restored `home/repparw/Projects/nix/infra/terraform.tfstate` with
+After an apply, import, or state repair, run
+`sudo systemctl start --wait restic-backups-offsite.service` separately from
+OpenTofu. The job rejects locked, malformed or previously seen but missing
+OCI and router state. Cloudflare uses [encrypted state](../../infra/cloudflare/README.md#encrypted-state-recovery)
+and requires its passphrase for validation.
+
+To recover, locate the [archived home](#recover-alpha-home-files) in an
+isolated restore. Inspect `Projects/nix/infra/terraform.tfstate` with
 `tofu state list -state=...` before replacing the live file. Prefer a verified
-snapshot over re-importing resources; imports may accept out-of-band drift as
-the new baseline.
+snapshot over an import, which can adopt out-of-band drift as the new baseline.
 
-After an apply, import, or state repair, manually run
-`sudo systemctl start --wait restic-backups-offsite.service`.
-Do not make a successful infrastructure change depend on backup success.
-The exporter verifies OpenTofu state is unlocked, parseable JSON, and still
-present once recorded, without staging a second copy on disk.
+## Recover Alpha home files
 
-Note that Alpha snapshots split ordinary home files and SQLite databases across
-two paths in the archive: ordinary files live under `home/repparw/...`, while
-consistent SQLite snapshots live under `run/home-state-backup/offsite/...`.
-When restoring an application that uses both (such as OpenCode), merge both
-trees into the isolated restore directory before copying anything live.
-Only after verifying a successful replacement offsite snapshot, manually remove
-legacy staging data under `/var/lib/home-state-backup/offsite/` if present. It may
-contain old state files and credentials, so do not retain it indefinitely.
+Use `restic ls "$SNAPSHOT_ID"` to identify the layout before restoring into
+an isolated directory. New archives keep selected home files together under
+`persist/.restic-home-snapshots/<job>/repparw/`, where `<job>` is `offsite`
+or `claro`. Restic groups snapshots by host and path list for retention, so
+the old layout can retain its own recovery points after the switch.
+
+For SQLite recovery, copy the database and any captured `-wal` or `-journal`
+files together into a writable isolation directory. SQLite rebuilds the
+`-shm` file as needed. For older archives, restore ordinary files from
+`home/repparw/` and merge any corresponding SQLite exports from
+`run/home-state-backup/offsite/` before restoring the application. Run
+`sqlite3 "$DB" 'PRAGMA integrity_check;'` on the isolated copy and expect `ok`.
+
+A power loss can leave a snapshot under `/persist/.restic-home-snapshots`. The
+next run of the corresponding job deletes its stale read-only snapshot before
+taking a fresh one. To reclaim space manually, stop both
+`restic-backups-<job>.timer` and `restic-backups-<job>.service`. Verify the
+path with `sudo btrfs subvolume show /persist/.restic-home-snapshots/<job>`.
+Delete that subvolume with
+`sudo btrfs subvolume delete /persist/.restic-home-snapshots/<job>`, then
+start the timer again.
+
+After verifying a successful replacement offsite backup, remove any legacy
+export data under `/var/lib/home-state-backup/offsite/`. Keep the sibling
+`.critical-seen` directory, which records previously seen OpenTofu state files.
 
 ## Restore into an isolated directory
 
