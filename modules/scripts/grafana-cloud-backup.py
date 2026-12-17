@@ -1,20 +1,33 @@
 """Export Grafana configuration privately using its native read/export APIs."""
 
 import argparse
-from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
+import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime
+from pathlib import Path
 
 
 class NoRedirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise RuntimeError("Grafana backup refused an HTTP redirect")
+
+
+def retry_delay(error):
+    if error.code != 503:
+        return None
+    try:
+        seconds = int(error.headers.get("Retry-After", "10"))
+    except ValueError:
+        return None
+    return max(1, seconds) if 0 <= seconds <= 30 else None
 
 
 def export(fetch, destination):
@@ -70,7 +83,7 @@ def export(fetch, destination):
         save(
             "manifest.json",
             {
-                "createdAt": datetime.now(timezone.utc).isoformat(),
+                "createdAt": datetime.now(UTC).isoformat(),
                 "dashboards": dashboards,
                 "files": dict(files),
                 "consistency": "Sequential API reads, not an atomic Cloud snapshot",
@@ -82,9 +95,9 @@ def export(fetch, destination):
             for name in sorted(files):
                 handle.add(root / name, arcname=name)
         with tarfile.open(archive, "r:gz") as handle:
-            for name in files:
+            for name, expected_hash in files.items():
                 content = handle.extractfile(name).read()
-                if hashlib.sha256(content).hexdigest() != files[name]:
+                if hashlib.sha256(content).hexdigest() != expected_hash:
                     raise RuntimeError("Grafana backup archive verification failed")
         os.replace(archive, destination / archive.name)
     return dashboards
@@ -102,8 +115,12 @@ def main():
         parser.error("--url must be an HTTPS origin without credentials")
     token = args.token_file.read_text().strip()
     opener = urllib.request.build_opener(NoRedirects())
+    # Grafana Cloud returns 503 while loading. Share retries across the
+    # export to leave time for normal reads within the ten-minute timeout.
+    retries_left = 6
 
     def fetch(endpoint):
+        nonlocal retries_left
         request = urllib.request.Request(
             origin + endpoint,
             headers={
@@ -111,8 +128,20 @@ def main():
                 "Accept": "application/json",
             },
         )
-        with opener.open(request, timeout=30) as response:
-            return json.load(response)
+        while True:
+            try:
+                with opener.open(request, timeout=30) as response:
+                    return json.load(response)
+            except urllib.error.HTTPError as error:
+                error.close()
+                path = urllib.parse.urlsplit(endpoint).path
+                message = f"Grafana backup GET {path} returned HTTP {error.code}"
+                seconds = retry_delay(error)
+                if seconds is None or not retries_left:
+                    parser.exit(1, message + "\n")
+                retries_left -= 1
+                print(f"{message}, retrying in {seconds}s", file=sys.stderr)
+                time.sleep(seconds)
 
     count = export(fetch, args.output)
     print(f"Verified Grafana configuration backup: {count} dashboards")
