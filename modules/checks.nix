@@ -222,28 +222,114 @@
                 touch $out
               '';
 
-          curl-auth-config =
+          curl-auth-header =
             let
-              servicesLib = import ./_services/lib.nix { inherit lib pkgs; };
-              discordNotify = servicesLib.mkDiscordNotify pkgs "test-channel";
-              alphaServices = inputs.self.nixosConfigurations.alpha.config.systemd.services;
-              jellyfinBackup = alphaServices.jellyfin-backup.serviceConfig.ExecStart;
+              fixtureDir = "/tmp/curl-auth-header-test";
+              fakeCurl = pkgs.writeShellScriptBin "curl" ''
+                set -euo pipefail
+                ${pkgs.coreutils}/bin/tr '\0' '\n' < "/proc/$$/cmdline" > "$STUB_DIR/cmdline"
+                ${pkgs.coreutils}/bin/cat > "$STUB_DIR/header"
+                case "$STUB_MODE" in
+                  discord-post) printf '{"id":"msg-123"}\n200' ;;
+                  discord-delete) printf '204' ;;
+                  jellyfin-backup) printf '{"Path":"/var/lib/jellyfin/data/backups/jellyfin-backup-20260101.zip"}\n' ;;
+                  *) echo "unexpected STUB_MODE: $STUB_MODE" >&2; exit 1 ;;
+                esac
+              '';
+              stubPkgs = pkgs // {
+                curl = fakeCurl;
+              };
+              testServicesLib = import ./_services/lib.nix {
+                inherit lib;
+                pkgs = stubPkgs;
+                discordEnvFile = "${fixtureDir}/hermes-env";
+              };
+              discordNotify = testServicesLib.mkDiscordNotify stubPkgs "test-channel";
+              jellyfinAspect = import ./aspects/services/jellyfin.nix { inherit den lib; };
+              jellyfinModule = jellyfinAspect.den.aspects.nixos-services.provides.jellyfin.nixos {
+                pkgs = stubPkgs;
+                options = { };
+                config = {
+                  sops.secrets.jellyfinBackupKey.path = "${fixtureDir}/jellyfin-key";
+                  containers = { };
+                  modules.services = {
+                    hostName = "test";
+                    definitions.jellyfin = {
+                      host = "test";
+                      port = 8096;
+                      backup.path = "${fixtureDir}/jellyfin-backups";
+                    };
+                  };
+                };
+              };
+              jellyfinJob = builtins.elemAt jellyfinModule.config.contents 1;
+              jellyfinService = jellyfinJob.systemd.services.jellyfin-backup.serviceConfig;
+              jellyfinBackup = jellyfinService.ExecStart;
             in
-            pkgs.runCommand "check-curl-auth-config"
+            pkgs.runCommand "check-curl-auth-header"
               {
                 nativeBuildInputs = with pkgs; [
-                  bash
                   coreutils
                   gnugrep
-                  gnused
-                  jq
-                  shellcheck
                 ];
-                TEST_BASH = "${pkgs.bash}/bin/bash";
               }
               ''
-                shellcheck -s bash ${./_tests/curl-auth-config.sh}
-                bash ${./_tests/curl-auth-config.sh} ${discordNotify}/bin/discord-notify ${jellyfinBackup}
+                rm -rf ${fixtureDir}
+                mkdir -p ${fixtureDir}/jellyfin-backups
+                export STUB_DIR=${fixtureDir}
+
+                assert_request() {
+                  local marker="$1" expected_header="$2"
+                  if grep -qF -- "$marker" "$STUB_DIR/cmdline"; then
+                    echo "secret marker leaked into curl argv" >&2
+                    exit 1
+                  fi
+                  grep -qxF -- "--header" "$STUB_DIR/cmdline"
+                  grep -qxF -- "@-" "$STUB_DIR/cmdline"
+                  test "$(cat "$STUB_DIR/header")" = "$expected_header"
+                  rm -f "$STUB_DIR/cmdline" "$STUB_DIR/header"
+                }
+
+                discord_marker='INERT_DISCORD_TOKEN_"BACKSLASH\123'
+                jellyfin_marker='INERT_JELLYFIN_KEY_"BACKSLASH\456'
+
+                printf "DISCORD_BOT_TOKEN='%s'\r\n" "$discord_marker" > ${fixtureDir}/hermes-env
+
+                mid=$(STUB_MODE=discord-post ${discordNotify}/bin/discord-notify post "hello")
+                test "$mid" = "msg-123"
+                assert_request "$discord_marker" "Authorization: Bot $discord_marker"
+
+                STUB_MODE=discord-delete ${discordNotify}/bin/discord-notify delete "msg-123"
+                assert_request "$discord_marker" "Authorization: Bot $discord_marker"
+
+                printf '%s\r\n' "$jellyfin_marker" > ${fixtureDir}/jellyfin-key
+                printf 'zip-bytes' > ${fixtureDir}/jellyfin-backups/jellyfin-backup-20260101.zip
+                STUB_MODE=jellyfin-backup ${jellyfinBackup} >/dev/null
+                assert_request "$jellyfin_marker" \
+                  "Authorization: MediaBrowser Client=Backup, Device=JellyfinBackup, DeviceId=jellyfin-backup, Version=1, Token=$jellyfin_marker"
+
+                printf 'DISCORD_BOT_TOKEN=%s\n' $'\r' > ${fixtureDir}/hermes-env
+                if STUB_MODE=discord-post ${discordNotify}/bin/discord-notify post "bad" 2>/dev/null; then
+                  echo "expected discord-notify to reject empty/CR-only token" >&2
+                  exit 1
+                fi
+                printf 'DISCORD_BOT_TOKEN=%s\n' $'"line1\nline2"' > ${fixtureDir}/hermes-env
+                if STUB_MODE=discord-post ${discordNotify}/bin/discord-notify post "bad" 2>/dev/null; then
+                  echo "expected discord-notify to reject embedded newline" >&2
+                  exit 1
+                fi
+
+                printf '\r\n' > ${fixtureDir}/jellyfin-key
+                if STUB_MODE=jellyfin-backup ${jellyfinBackup} 2>/dev/null; then
+                  echo "expected jellyfin-create-backup to reject empty/CR-only key" >&2
+                  exit 1
+                fi
+                printf 'line1\nline2\n' > ${fixtureDir}/jellyfin-key
+                if STUB_MODE=jellyfin-backup ${jellyfinBackup} 2>/dev/null; then
+                  echo "expected jellyfin-create-backup to reject embedded newline" >&2
+                  exit 1
+                fi
+
                 touch $out
               '';
 

@@ -1,6 +1,7 @@
 {
   lib,
   pkgs,
+  discordEnvFile ? "/run/secrets/hermes-env",
 }:
 let
   discordNotifyText = ''
@@ -10,34 +11,34 @@ let
     fi
     cmd="$1"; shift
 
-    # shellcheck disable=SC1090,SC1091
-    source "''${DISCORD_ENV_FILE:-/run/secrets/hermes-env}"
-    if [ -z "''${DISCORD_BOT_TOKEN:-}" ]; then
+    # shellcheck disable=SC1091
+    source ${lib.escapeShellArg discordEnvFile}
+    token="''${DISCORD_BOT_TOKEN:-}"
+    token="''${token%$'\r'}"
+    if [ -z "$token" ]; then
       echo "discord-notify: DISCORD_BOT_TOKEN missing (hermes-env unreadable?)" >&2
       exit 1
     fi
-    if [ -z "''${DISCORD_CHANNEL_ID:-}" ]; then
-      echo "discord-notify: DISCORD_CHANNEL_ID not set" >&2
-      exit 1
-    fi
-    token="''${DISCORD_BOT_TOKEN%$'\r'}"
     case "$token" in
       *$'\n'* | *$'\r'*)
         echo "discord-notify: DISCORD_BOT_TOKEN contains invalid control characters" >&2
         exit 1
         ;;
     esac
-    escaped_token=''${token//\\/\\\\}
-    escaped_token=''${escaped_token//\"/\\\"}
+    if [ -z "''${DISCORD_CHANNEL_ID:-}" ]; then
+      echo "discord-notify: DISCORD_CHANNEL_ID not set" >&2
+      exit 1
+    fi
     api="https://discord.com/api/v10/channels/$DISCORD_CHANNEL_ID/messages"
 
     case "$cmd" in
       post)
         content="''${1:-}"
         resp=$(curl -s -m 15 -w '\n%{http_code}' -X POST \
-          --config <(printf 'header = "Authorization: Bot %s"\n' "$escaped_token") \
+          --header @- \
           -H "Content-Type: application/json" \
-          -d "$(jq -n --arg c "$content" '{content: $c}')" "$api" || true)
+          -d "$(jq -n --arg c "$content" '{content: $c}')" "$api" \
+          <<< "Authorization: Bot $token" || true)
         code=$(printf '%s' "$resp" | tail -n 1)
         mid=$(printf '%s' "$resp" | sed '$d' | jq -r '.id // empty' 2>/dev/null || true)
         if [ -n "$mid" ]; then
@@ -51,8 +52,9 @@ let
       delete)
         id="''${1:-}"
         code=$(curl -s -m 15 -o /dev/null -w '%{http_code}' -X DELETE \
-          --config <(printf 'header = "Authorization: Bot %s"\n' "$escaped_token") \
-          "$api/messages/$id" || echo curl-fail)
+          --header @- \
+          "$api/messages/$id" \
+          <<< "Authorization: Bot $token" || echo curl-fail)
         case "$code" in
           200 | 204)
             echo "discord-notify: deleted msg $id (http $code)" >&2
