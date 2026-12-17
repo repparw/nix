@@ -97,6 +97,51 @@ class NotifyTest(unittest.TestCase):
         self.assertIn("Store gog run failed", self.messages()[0])
         self.assertIn("exit-code", self.messages()[0])
 
+    def test_epic_login_and_captcha_point_to_opt_in_recovery(self):
+        (self.state / "vnc.passwd").write_text("SECRET99\n")
+        (self.state / "logs" / "epic-games.status").write_text("1\n")
+        (self.state / "logs" / "epic-games.log").write_text(
+            "Not signed in anymore\nCaptcha required\n"
+        )
+        result = self.run_notify(service_result="exit-code")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        msg = self.messages()[0]
+        self.assertIn(
+            "epic-games needs login: start an opt-in VNC recovery run with "
+            "FGC_ENABLE_VNC=1 (see docs/services/free-games-claimer.md).",
+            msg,
+        )
+        self.assertIn(
+            "epic-games encountered a captcha: start an opt-in VNC recovery "
+            "run with FGC_ENABLE_VNC=1 (see docs/services/free-games-claimer.md).",
+            msg,
+        )
+        self.assertNotIn("SHOW=1", msg)
+        self.assertNotIn("during the run", msg)
+        self.assertNotIn("while the run is waiting", msg)
+        self.assertNotIn("SECRET99", msg)
+
+    def test_gog_login_and_captcha_include_show_flag(self):
+        (self.state / "logs" / "gog.status").write_text("1\n")
+        (self.state / "logs" / "gog.log").write_text(
+            "Not signed in anymore\nCAPTCHA challenge\n"
+        )
+        result = self.run_notify(service_result="exit-code")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        msg = self.messages()[0]
+        self.assertIn(
+            "gog needs login: start an opt-in VNC recovery run with "
+            "FGC_ENABLE_VNC=1 and SHOW=1 (see docs/services/free-games-claimer.md).",
+            msg,
+        )
+        self.assertIn(
+            "gog encountered a captcha: start an opt-in VNC recovery run with "
+            "FGC_ENABLE_VNC=1 and SHOW=1 (see docs/services/free-games-claimer.md).",
+            msg,
+        )
+        self.assertNotIn("during the run", msg)
+        self.assertNotIn("while the run is waiting", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

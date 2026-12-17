@@ -33,11 +33,15 @@ for store in epic-games gog; do
   if [ "$status" != 0 ]; then
     lines+=("Store $store run failed (status $status). Check the free-games-claimer service journal and $store.log.")
   fi
+  recovery_env="FGC_ENABLE_VNC=1"
+  if [ "$store" = "gog" ]; then
+    recovery_env="FGC_ENABLE_VNC=1 and SHOW=1"
+  fi
   if [ "$status" != 0 ] && grep -q "Not signed in anymore" "$logs/$store.log" 2>/dev/null; then
-    lines+=("$store needs login: tunnel ssh -N -L 5900:127.0.0.1:5900 pi, then connect a VNC viewer during the run.")
+    lines+=("$store needs login: start an opt-in VNC recovery run with $recovery_env (see docs/services/free-games-claimer.md).")
   fi
   if [ "$status" != 0 ] && grep -qi "captcha" "$logs/$store.log" 2>/dev/null; then
-    lines+=("$store encountered a captcha. Connect a VNC viewer over SSH while the run is waiting.")
+    lines+=("$store encountered a captcha: start an opt-in VNC recovery run with $recovery_env (see docs/services/free-games-claimer.md).")
   fi
 done
 if [ "${SERVICE_RESULT:-success}" != success ]; then
