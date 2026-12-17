@@ -65,9 +65,10 @@ let
       forwardAuth = {
         address = "${forwardAuthAddress}/verify?service=${name}";
         trustForwardHeader = false;
-        authResponseHeaders =
-          [ "Cf-Access-Authenticated-User-Email" ]
-          ++ lib.optional (name == "miniflux") "Remote-User";
+        authResponseHeaders = [
+          "Cf-Access-Authenticated-User-Email"
+        ]
+        ++ lib.optional (name == "miniflux") "Remote-User";
       };
     };
   healthcheckWebsecureRouters =

@@ -621,10 +621,11 @@
                 router.entryPoints == [ "tunnel" ]
                 && !(lib.hasInfix "Cf-Access-Jwt-Assertion" router.rule)
                 && !(lib.hasInfix "Cf-Access-Authenticated-User-Email" router.rule)
-                && router.middlewares == [
-                  "strip-identity-headers"
-                  mwName
-                ]
+                &&
+                  router.middlewares == [
+                    "strip-identity-headers"
+                    mwName
+                  ]
                 && middlewares ? ${mwName}
                 && mw.forwardAuth.address == "http://127.0.0.1:4181/verify?service=${name}"
                 && mw.forwardAuth.trustForwardHeader == false
@@ -632,9 +633,7 @@
               rssIdentityMatches =
                 routerVerifiesJwt rss.routers rss.middlewares "miniflux"
                 && !(rss.middlewares ? miniflux-user)
-                &&
-                  builtins.elem rssConfig.AUTH_PROXY_HEADER
-                    rss.middlewares.cf-access-auth-miniflux.forwardAuth.authResponseHeaders
+                && builtins.elem rssConfig.AUTH_PROXY_HEADER rss.middlewares.cf-access-auth-miniflux.forwardAuth.authResponseHeaders
                 &&
                   rss.middlewares.strip-identity-headers.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
                   == ""
