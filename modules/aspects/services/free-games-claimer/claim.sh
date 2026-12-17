@@ -13,15 +13,20 @@ done
 # interstitial in every headless mode), so it always runs headed
 # on Xvfb. GOG has no such gate and runs truly headless; SHOW=1
 # through a systemd override flips it to headed for login
-# recovery. Xvfb and VNC exist only while a claim runs; SSH
-# forward localhost:5900 for Epic logins and captchas. The
-# login recovery procedure is docs/services/free-games-claimer.md.
+# recovery. Xvfb exists only while a claim runs; VNC is disabled
+# by default and starts only when FGC_ENABLE_VNC=1 with a per-run
+# password file in $FGC_STATE_DIR/vnc.passwd. The login recovery
+# procedure is docs/services/free-games-claimer.md.
 xvfb_pid=
 vnc_pid=
+vnc_passwd=
 # shellcheck disable=SC2329
 cleanup() {
   if [ -n "$vnc_pid" ]; then
     kill "$vnc_pid" 2>/dev/null || true
+  fi
+  if [ -n "$vnc_passwd" ]; then
+    rm -f "$vnc_passwd"
   fi
   if [ -n "$xvfb_pid" ]; then
     kill "$xvfb_pid" 2>/dev/null || true
@@ -41,8 +46,16 @@ if [ ! -S /tmp/.X11-unix/X99 ]; then
   echo "Xvfb failed to start" >&2
   exit 1
 fi
-x11vnc -display :99 -localhost -forever -shared -nopw -rfbport 5900 -quiet &
-vnc_pid=$!
+if [ "${FGC_ENABLE_VNC:-0}" = "1" ]; then
+  vnc_passwd="$state/vnc.passwd"
+  (
+    umask 077
+    rm -f "$vnc_passwd"
+    head -c 6 /dev/urandom | base64 | tr '/+' '09' >"$vnc_passwd"
+  )
+  x11vnc -display :99 -localhost -forever -passwdfile "$vnc_passwd" -rfbport 5900 -quiet &
+  vnc_pid=$!
+fi
 
 rc=0
 for store in epic-games gog; do
