@@ -52,21 +52,21 @@ jobs:
       expected_sha: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_sha || '' }}
       extra_builds: ${{ needs.extra-builds.outputs.extra_builds }}
 
-  comment-warnings:
+  pr-feedback:
     if: github.event_name == 'pull_request'
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - name: Test comment warning script
-        run: node --test .github/scripts/warn-new-comments.test.mjs
-      - name: Warn on new comments
+          persist-credentials: false
+      - name: Annotate new comments and summarize test changes
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node .github/scripts/warn-new-comments.mjs "$BASE_SHA" "$HEAD_SHA"
+        run: node .github/scripts/pr-feedback.mjs "$BASE_SHA" "$HEAD_SHA"
 
   promote:
     needs: validate

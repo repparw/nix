@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeDiff, findCommentInLine, formatWarning, isIgnoredFile } from './warn-new-comments.mjs';
+import { analyzeDiff, findCommentInLine, formatWarning, isIgnoredFile, testSummary } from './pr-feedback.mjs';
 
 test('ignores generated, encrypted, lock, and markdown files', () => {
   for (const file of [
@@ -54,7 +54,7 @@ test('skips shebangs, strings, globs, regex literals, shell expansion, URLs, and
   );
 });
 
-test('extracts exact file/line ranges and collapses contiguous comment blocks', () => {
+test('reports test changes and collapses adjacent comments at their new line numbers', () => {
   const diff = [
     'diff --git a/flake.nix b/flake.nix',
     '+++ b/flake.nix',
@@ -62,14 +62,28 @@ test('extracts exact file/line ranges and collapses contiguous comment blocks', 
     '+# DO-NOT-EDIT.',
     'diff --git a/modules/aspects/ai/opencode.nix b/modules/aspects/ai/opencode.nix',
     '+++ b/modules/aspects/ai/opencode.nix',
-    '@@ -55,0 +56,4 @@',
+    '@@ -55,0 +56,5 @@',
     '+            # line one of block',
     '+            # line two of block',
     '+            enable = true;',
     '+            # standalone note',
+    '+  checks.example = pkgs.runCommand "example" {} "touch $out";',
+    'diff --git a/test_example.py b/test_example.py',
+    '--- /dev/null',
+    '+++ b/test_example.py',
+    '@@ -0,0 +1,2 @@',
+    '+def test_example():',
+    '+    assert example()',
+    'diff --git a/modules/_tests/old.mjs b/modules/_tests/old.mjs',
+    '--- a/modules/_tests/old.mjs',
+    '+++ /dev/null',
+    '@@ -1 +0,0 @@',
+    "-test('old', run);",
   ].join('\n');
 
-  const findings = analyzeDiff(diff);
+  const { findings, tests } = analyzeDiff(diff);
+  assert.deepEqual(tests, { newFiles: ['test_example.py'], added: 3, removed: 1, addedCases: 2, removedCases: 1 });
+  assert.match(testSummary(tests), /test_example\.py/);
   assert.deepEqual(findings, [
     { file: 'modules/aspects/ai/opencode.nix', line: 56, endLine: 57, lineCount: 2, comment: '# line one of block' },
     { file: 'modules/aspects/ai/opencode.nix', line: 59, endLine: 59, lineCount: 1, comment: '# standalone note' },
