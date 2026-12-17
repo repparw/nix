@@ -222,6 +222,30 @@
                 touch $out
               '';
 
+          curl-auth-config =
+            let
+              servicesLib = import ./_services/lib.nix { inherit lib pkgs; };
+              discordNotify = servicesLib.mkDiscordNotify pkgs "test-channel";
+              alphaServices = inputs.self.nixosConfigurations.alpha.config.systemd.services;
+              jellyfinBackup = alphaServices.jellyfin-backup.serviceConfig.ExecStart;
+            in
+            pkgs.runCommand "check-curl-auth-config"
+              {
+                nativeBuildInputs = with pkgs; [
+                  bash
+                  coreutils
+                  gnugrep
+                  gnused
+                  jq
+                  shellcheck
+                ];
+              }
+              ''
+                shellcheck -s bash ${./_tests/curl-auth-config.sh}
+                bash ${./_tests/curl-auth-config.sh} ${discordNotify}/bin/discord-notify ${jellyfinBackup}
+                touch $out
+              '';
+
           ci-workflow =
             pkgs.runCommand "check-ci-workflow"
               {

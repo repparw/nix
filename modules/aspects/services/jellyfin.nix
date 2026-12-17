@@ -41,9 +41,26 @@
           ];
           text = ''
             set -euo pipefail
-            key=$(cat ${jellyfinBackupKeyFile})
+            key_file=${lib.escapeShellArg jellyfinBackupKeyFile}
+            if [ -n "''${JELLYFIN_BACKUP_KEY_FILE:-}" ]; then
+              key_file="$JELLYFIN_BACKUP_KEY_FILE"
+            fi
+            key=$(cat "$key_file")
+            key="''${key%$'\r'}"
+            if [ -z "$key" ]; then
+              echo "jellyfin-create-backup: backup key is empty" >&2
+              exit 1
+            fi
+            case "$key" in
+              *$'\n'* | *$'\r'*)
+                echo "jellyfin-create-backup: backup key contains invalid control characters" >&2
+                exit 1
+                ;;
+            esac
+            escaped_key=''${key//\\/\\\\}
+            escaped_key=''${escaped_key//\"/\\\"}
             response=$(curl -fsS -X POST \
-              -H "Authorization: MediaBrowser Client=Backup, Device=JellyfinBackup, DeviceId=jellyfin-backup, Version=1, Token=$key" \
+              --config <(printf 'header = "Authorization: MediaBrowser Client=Backup, Device=JellyfinBackup, DeviceId=jellyfin-backup, Version=1, Token=%s"\n' "$escaped_key") \
               -H "Content-Type: application/json" \
               -d '{}' \
               ${servicesLib.serviceUrl cfg config "jellyfin"}/Backup/Create)
@@ -53,7 +70,11 @@
               jellyfin-backup-*.zip) ;;
               *) echo "unexpected Jellyfin backup response" >&2; exit 1 ;;
             esac
-            archive=${lib.escapeShellArg service.backup.path}/"$filename"
+            backup_dir=${lib.escapeShellArg service.backup.path}
+            if [ -n "''${JELLYFIN_BACKUP_DIR:-}" ]; then
+              backup_dir="$JELLYFIN_BACKUP_DIR"
+            fi
+            archive="$backup_dir/$filename"
             test -s "$archive"
             echo "native Jellyfin backup created: $filename"
           '';
