@@ -30,13 +30,13 @@ PENDING_REPROMPT = 86400  # re-arm identification prompt once a day
 MAX_LOG = 4000
 MAX_LOG_BYTES = MAX_LOG * 200
 PERSON_TEMPLATE = (
-    '{% set ns = namespace(items=[]) %}'
-    '{% for s in states.person %}'
+    "{% set ns = namespace(items=[]) %}"
+    "{% for s in states.person %}"
     '{% set ns.items = ns.items + [{"entity_id": s.entity_id, '
     '"friendly_name": s.attributes.get("friendly_name") or "", '
     '"device_trackers": s.attributes.get("device_trackers") or []}] %}'
-    '{% endfor %}'
-    '{{ ns.items | to_json }}'
+    "{% endfor %}"
+    "{{ ns.items | to_json }}"
 )
 FAMILY_LABEL = "tptk_family"
 VISITOR_LABEL = "tptk_visitor"

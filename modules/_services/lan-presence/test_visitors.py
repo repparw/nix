@@ -193,11 +193,15 @@ class VisitorTest(unittest.TestCase):
             template_calls = [c for c in http_calls if c[1].endswith("/api/template")]
             states_calls = [c for c in http_calls if c[1].endswith("/api/states")]
             review_calls = [
-                c for c in http_calls if c[1].endswith("/api/services/input_text/set_value")
+                c
+                for c in http_calls
+                if c[1].endswith("/api/services/input_text/set_value")
             ]
             self.assertEqual(len(template_calls), 1)
             self.assertEqual(template_calls[0][0], "POST")
-            self.assertEqual(template_calls[0][2], {"template": visitor.PERSON_TEMPLATE})
+            self.assertEqual(
+                template_calls[0][2], {"template": visitor.PERSON_TEMPLATE}
+            )
             self.assertEqual(len(states_calls), 0)
             self.assertEqual(len(review_calls), 1)
             self.assertEqual(
@@ -568,9 +572,7 @@ class VisitorTest(unittest.TestCase):
             ):
                 visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
 
-            self.assertEqual(
-                [u for u in http_urls if u[1].endswith("/api/states")], []
-            )
+            self.assertEqual([u for u in http_urls if u[1].endswith("/api/states")], [])
             self.assertEqual(
                 len([u for u in http_urls if u[1].endswith("/api/template")]), 1
             )
@@ -579,4 +581,3 @@ class VisitorTest(unittest.TestCase):
             self.assertEqual(jwt_signs, 1)
             self.assertEqual(state_saves, 1)
             self.assertLess(disk_bytes_written, 2048)
-
