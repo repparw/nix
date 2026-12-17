@@ -1,6 +1,26 @@
-{ den, ... }:
+_:
+let
+  moshPorts = {
+    alpha = 60000;
+    pi = 60001;
+    epsilon = 60002;
+  };
+in
 {
   den.aspects.networking = {
+    provides.mosh-aliases.homeManager =
+      { pkgs, lib, ... }:
+      let
+        moshAlias = name: "${lib.getExe' pkgs.mosh "mosh"} --port=${toString moshPorts.${name}} ${name}";
+      in
+      {
+        home.shellAliases = {
+          rpi = moshAlias "pi";
+          pc = moshAlias "alpha";
+          eps = moshAlias "epsilon";
+        };
+      };
+
     provides.wireless.nixos =
       { lib, ... }:
       {
@@ -18,7 +38,7 @@
       { config, lib, ... }:
       let
         cfg = config.modules.services;
-        host = den.hosts.${config.nixpkgs.hostPlatform.system}.${cfg.hostName};
+        moshPort = moshPorts.${cfg.hostName} or null;
         firewall = config.networking.firewall;
         fixedPorts = rules: rules.allowedTCPPorts ++ rules.allowedUDPPorts;
         servicePorts =
@@ -34,7 +54,7 @@
           ++ lib.concatMap (c: map (p: p.hostPort) c.forwardPorts) (lib.attrValues config.containers)
           ++ lib.optionals config.services.openssh.enable config.services.openssh.ports
           ++ lib.optional config.services.tailscale.enable config.services.tailscale.port
-          ++ lib.optional (config.programs.mosh.enable && host ? moshPort) host.moshPort;
+          ++ lib.optional (config.programs.mosh.enable && moshPort != null) moshPort;
       in
       {
         # Keep outgoing connections from claiming a listener's port during a restart.

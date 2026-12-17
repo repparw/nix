@@ -5,8 +5,6 @@
   ...
 }:
 let
-  hosts = lib.concatMapAttrs (_system: hosts: hosts) den.hosts;
-
   gitAliases = {
     g = "git";
 
@@ -115,6 +113,8 @@ let
 in
 {
   den.aspects.shell = {
+    includes = [ den.aspects.networking._.mosh-aliases ];
+
     homeManager =
       {
         osConfig,
@@ -122,10 +122,6 @@ in
         lib,
         ...
       }:
-      let
-        moshAlias =
-          name: "${lib.getExe' pkgs.mosh "mosh"} --port=${toString hosts.${name}.moshPort} ${name}";
-      in
       {
         programs.btop.enable = true;
 
@@ -201,10 +197,6 @@ in
           cat = "${lib.getExe bat}";
           df = "${lib.getExe duf} -hide-mp /home/containers/\\* -only local";
           du = "${lib.getExe dust} -x";
-
-          rpi = moshAlias "pi";
-          pc = moshAlias "alpha";
-          eps = moshAlias "epsilon";
 
           ns = "${lib.getExe nix-search-tv} print | fzf --preview '${lib.getExe nix-search-tv} preview {}' --scheme history";
         });
