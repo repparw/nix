@@ -6,6 +6,8 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 spec = importlib.util.spec_from_file_location("backup", sys.argv.pop(1))
 backup = importlib.util.module_from_spec(spec)
@@ -51,6 +53,22 @@ class BackupTests(unittest.TestCase):
             self.assertEqual(archive.read_bytes(), previous)
             self.assertEqual(list(destination.iterdir()), [archive])
             self.assertIn("/api/search?type=dash-db&limit=1000&page=2", requested)
+
+    @patch("time.sleep")
+    def test_loading_retries_are_shared_across_reads(self, sleep):
+        def loading():
+            return HTTPError(
+                "https://fixture", 503, "Loading", {"Retry-After": "12"}, None
+            )
+
+        responses = [loading(), [], *(loading() for _ in range(6))]
+        with (
+            tempfile.TemporaryDirectory() as root,
+            self.assertRaisesRegex(RuntimeError, "HTTP 503"),
+        ):
+            backup.export(Mock(side_effect=responses), root)
+        self.assertEqual(sleep.call_count, 6)
+        sleep.assert_called_with(12)
 
     def test_redirect_cannot_forward_backup_credentials(self):
         with self.assertRaisesRegex(RuntimeError, "redirect"):

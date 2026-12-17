@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -17,7 +19,28 @@ class NoRedirects(urllib.request.HTTPRedirectHandler):
         raise RuntimeError("Grafana backup refused an HTTP redirect")
 
 
-def export(fetch, destination):
+def export(fetch_once, destination):
+    retries_left = 6  # Shared across all reads while Grafana Cloud loads.
+
+    def fetch(endpoint):
+        nonlocal retries_left
+        while True:
+            try:
+                return fetch_once(endpoint)
+            except urllib.error.HTTPError as error:
+                error.close()
+                try:
+                    delay = int(error.headers.get("Retry-After", "10"))
+                except ValueError:
+                    delay = -1
+                if error.code != 503 or not retries_left or not 0 <= delay <= 30:
+                    path = urllib.parse.urlsplit(endpoint).path
+                    raise RuntimeError(
+                        f"Grafana backup GET {path} returned HTTP {error.code}"
+                    ) from None
+                retries_left -= 1
+                time.sleep(max(1, delay))
+
     os.umask(0o077)
     destination = Path(destination)
     destination.mkdir(mode=0o700, parents=True, exist_ok=True)
