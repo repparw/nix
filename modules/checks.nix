@@ -277,8 +277,8 @@
                 in
                 ''
                   home="$TMPDIR${snapshotRoot}/${job}/repparw"
-                  mkdir -p "$home/Pictures" "$home/Documents/Memorias" "$home/.config/codex"
-                  cp goals_1.sqlite* "$home/.config/codex/"
+                  mkdir -p "$home/Pictures" "$home/Documents/Memorias" "$home/.t3/userdata"
+                  cp statev2.sqlite* "$home/.t3/userdata/"
                   touch "$home/Documents/keep" "$home/Documents/Memorias/private" "$home/Documents/db-shm"
                   echo photo > "$home/Pictures/a photo"
 
@@ -292,7 +292,7 @@
                   test -f "$restored/Documents/keep"
                   test ! -e "$restored/Documents/Memorias/private"
                   test ! -e "$restored/Documents/db-shm"
-                  db="$restored/.config/codex/goals_1.sqlite"
+                  db="$restored/.t3/userdata/statev2.sqlite"
                   test "$(sqlite3 -list -noheader "$db" 'SELECT value FROM sample')" = committed
                 '';
             in
@@ -309,11 +309,11 @@
                 restic init
                 # Copy while the connection is open so only the WAL contains the commit.
                 mkdir live
-                sqlite3 live/goals_1.sqlite <<'SQL'
+                sqlite3 live/statev2.sqlite <<'SQL'
                 PRAGMA journal_mode=WAL;
                 CREATE TABLE sample(value);
                 INSERT INTO sample VALUES ('committed');
-                .shell cp live/goals_1.sqlite live/goals_1.sqlite-wal .
+                .shell cp live/statev2.sqlite live/statev2.sqlite-wal .
                 SQL
                 ${lib.concatMapStrings checkJob [
                   "offsite"
