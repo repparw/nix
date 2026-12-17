@@ -121,11 +121,20 @@ JELLYFIN_BACKUP_KEY_FILE="$jellyfin_key_file" \
   STUB_MODE=jellyfin-backup \
   "$jellyfin_bin" >/dev/null
 
+assert_absent() {
+  local needle="$1"
+  local file="$2"
+  if grep -qF -- "$needle" "$file"; then
+    echo "unexpected secret marker found in $file" >&2
+    exit 1
+  fi
+}
+
 # Verify neither inert marker appears in curl argv
-! grep -q "Authorization: Bot $DISCORD_MARKER" "$CMDLINE_LOG"
-! grep -q "Token=$JELLYFIN_MARKER" "$CMDLINE_LOG"
-! grep -q "$DISCORD_MARKER" "$CMDLINE_LOG"
-! grep -q "$JELLYFIN_MARKER" "$CMDLINE_LOG"
+assert_absent "Authorization: Bot $DISCORD_MARKER" "$CMDLINE_LOG"
+assert_absent "Token=$JELLYFIN_MARKER" "$CMDLINE_LOG"
+assert_absent "$DISCORD_MARKER" "$CMDLINE_LOG"
+assert_absent "$JELLYFIN_MARKER" "$CMDLINE_LOG"
 
 # Verify headers were passed via --config
 grep -qF "header = \"Authorization: Bot $DISCORD_MARKER\"" "$CONFIG_LOG"
@@ -143,8 +152,8 @@ JELLYFIN_BACKUP_KEY_FILE="$jellyfin_key_file" \
   STUB_MODE=jellyfin-backup \
   "$jellyfin_bin" >/dev/null
 
-! grep -qF "$SPECIAL_DISCORD" "$CMDLINE_LOG"
-! grep -qF "$SPECIAL_JELLYFIN" "$CMDLINE_LOG"
+assert_absent "$SPECIAL_DISCORD" "$CMDLINE_LOG"
+assert_absent "$SPECIAL_JELLYFIN" "$CMDLINE_LOG"
 grep -qF 'header = "Authorization: Bot INERT_QUOTE\"BACKSLASH\\DISCORD"' "$CONFIG_LOG"
 grep -qF 'header = "Authorization: MediaBrowser Client=Backup, Device=JellyfinBackup, DeviceId=jellyfin-backup, Version=1, Token=INERT_QUOTE\"BACKSLASH\\JELLYFIN"' "$CONFIG_LOG"
 
