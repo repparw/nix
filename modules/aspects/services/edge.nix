@@ -11,18 +11,6 @@
     ];
     service-registry = [
       {
-        name = "authelia";
-        definition = {
-          hostname = "auth";
-          port = 9091;
-          auth = "bypass";
-          container = true;
-          monitor = true;
-          healthcheck = "/api/health";
-          backupRelativePath = "authelia";
-        };
-      }
-      {
         name = "glance";
         definition = {
           port = 8080;
@@ -37,7 +25,6 @@
       {
         imports = [
           ../../_services/proxy.nix
-          ../../_services/authelia.nix
           ../../_services/glance.nix
         ];
       };

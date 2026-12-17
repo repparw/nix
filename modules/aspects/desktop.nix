@@ -1,6 +1,5 @@
 {
   den,
-  inputs,
   ...
 }:
 {
@@ -8,13 +7,13 @@
     includes = [ den.aspects.gui ];
 
     nixos = {
-      home-manager.sharedModules = [ inputs.nixcord.homeModules.default ];
       services.displayManager.autoLogin.enable = true;
     };
 
     provides.to-users = {
       includes = [
         den.aspects.gui
+        den.aspects.activity-tracking
         den.aspects.file-manager
         den.aspects.obsidian
         den.aspects.spotifast

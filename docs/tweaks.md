@@ -20,12 +20,6 @@ Steam and Heroic, including Heroic shortcuts inside Steam. GE-Proton picks its
 default DLL from the upstream upscaler manifest. The managed runner stays
 `GE-Proton`.
 
-Compatible games that use their FSR 3.1 integration can use the automatic
-upgrade. The flag does not select an in-game upscaler, convert arbitrary FSR2
-integrations, or guarantee that the selected model supports the GPU. FSR 4.1 on
-Alpha's RX 6700 XT still needs runtime verification, tracked in
-[issue #323](https://github.com/repparw/nix/issues/323).
-
 To disable the upgrade for one Steam game, set its launch options to
 `PROTON_FSR4_UPGRADE=0 %command%`. For a Heroic game, add `PROTON_FSR4_UPGRADE`
 with the value `0` to that game's environment settings. To diagnose, temporarily

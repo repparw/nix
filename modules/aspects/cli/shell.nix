@@ -175,7 +175,7 @@ in
           nrb = "nh os boot";
           nrt = "nh os test";
 
-          nrsu = "${lib.getExe pkgs.openssh} -t -i /home/repparw/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes root@${osConfig.modules.fleet-update.controllerHost} /run/current-system/sw/bin/fleet-update deploy alpha --wait-lock 10800 --state /var/lib/auto-update";
+          nrsu = "sudo systemctl start --no-block nixos-upgrade.service; journalctl -fu nixos-upgrade.service";
           nrbu = "nrb";
 
           ln = "ln -i";
@@ -196,9 +196,9 @@ in
           df = "${lib.getExe duf} -hide-mp /home/containers/\\* -only local";
           du = "${lib.getExe dust} -x";
 
-          rpi = "${lib.getExe' mosh "mosh"} -P 60001 pi";
-          pc = "${lib.getExe' mosh "mosh"} -P 60000 alpha";
-          eps = "${lib.getExe' mosh "mosh"} -P 60002 epsilon";
+          rpi = "${lib.getExe' mosh "mosh"} pi";
+          pc = "${lib.getExe' mosh "mosh"} alpha";
+          eps = "${lib.getExe' mosh "mosh"} epsilon";
 
           ns = "${lib.getExe nix-search-tv} print | fzf --preview '${lib.getExe nix-search-tv} preview {}' --scheme history";
         });

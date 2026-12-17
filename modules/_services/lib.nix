@@ -136,7 +136,15 @@ in
           check-url = checkUrl;
           timeout = "10s";
         }
-        // lib.optionalAttrs (service.healthcheck == null) { alt-status-codes = [ 302 ]; }
+        // lib.optionalAttrs (service.healthcheck == null) {
+          alt-status-codes = [
+            302
+          ]
+          ++ lib.optional (builtins.elem service.auth [
+            "one_factor"
+            "two_factor"
+          ]) 401;
+        }
       )
       (
         lib.filterAttrs (

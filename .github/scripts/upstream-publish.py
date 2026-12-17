@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Publish independent cleanup candidates from the checked-out main revision."""
+
 import argparse
 import json
 import os
@@ -14,8 +15,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def run(*args, cwd=ROOT, env=None):
-    return subprocess.run(args, cwd=cwd, check=True, capture_output=True,
-                          text=True, timeout=120, env=env).stdout.strip()
+    return subprocess.run(
+        args, cwd=cwd, check=True, capture_output=True, text=True, timeout=120, env=env
+    ).stdout.strip()
 
 
 def gh_json(*args):
@@ -31,12 +33,17 @@ def arm_automerge(repo, number):
     except subprocess.CalledProcessError as error:
         output = (error.stdout or "") + (error.stderr or "")
         if "already" not in output.lower():
-            raise ValueError(f"auto-merge request failed: {output.strip()[:200]}") from None
+            raise ValueError(
+                f"auto-merge request failed: {output.strip()[:200]}"
+            ) from None
 
 
 def expected_tree(candidate, base, path):
     # Reconstruct the exact tree after deleting a tracked workaround file.
-    environment = {**os.environ, "GIT_INDEX_FILE": str(candidate.parent / f"expected-index-{base[:8]}")}
+    environment = {
+        **os.environ,
+        "GIT_INDEX_FILE": str(candidate.parent / f"expected-index-{base[:8]}"),
+    }
     run("git", "cat-file", "-e", f"{base}:{path}", cwd=candidate)
     run("git", "read-tree", base, cwd=candidate, env=environment)
     run("git", "update-index", "--force-remove", path, cwd=candidate, env=environment)
@@ -49,8 +56,20 @@ def publish(name, spec, repo):
     path = module_path(name, spec)
     paths = {path}
     branch = f"automation/upstream-{name}"
-    prs = gh_json("pr", "list", "--repo", repo, "--head", branch, "--base", "main",
-                  "--state", "open", "--json", "number,headRefOid")
+    prs = gh_json(
+        "pr",
+        "list",
+        "--repo",
+        repo,
+        "--head",
+        branch,
+        "--base",
+        "main",
+        "--state",
+        "open",
+        "--json",
+        "number,headRefOid",
+    )
     remote = run("git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
     sha = remote.split()[0] if remote else None
     if prs and (len(prs) != 1 or not sha or prs[0]["headRefOid"] != sha):
@@ -58,8 +77,18 @@ def publish(name, spec, repo):
     if not prs:
         # Check before branch creation, including a closed PR whose branch was
         # deleted. Rejected candidates must not recreate an orphan branch.
-        previous = gh_json("pr", "list", "--repo", repo, "--head", branch,
-                           "--state", "closed", "--json", "number")
+        previous = gh_json(
+            "pr",
+            "list",
+            "--repo",
+            repo,
+            "--head",
+            branch,
+            "--state",
+            "closed",
+            "--json",
+            "number",
+        )
         if previous:
             raise ValueError("branch belongs to a closed PR; needs review")
     with tempfile.TemporaryDirectory(prefix="upstream-candidate-") as directory:
@@ -75,63 +104,137 @@ def publish(name, spec, repo):
                 # An automation-authored tip that predates a main advance is
                 # refreshed onto main and revalidated; anything else needs
                 # review, and is never overwritten.
-                run("git", "fetch", "--quiet", "origin", "refs/heads/main", cwd=candidate)
+                run(
+                    "git",
+                    "fetch",
+                    "--quiet",
+                    "origin",
+                    "refs/heads/main",
+                    cwd=candidate,
+                )
                 main_sha = run("git", "rev-parse", "FETCH_HEAD", cwd=candidate)
                 branch_tree = run("git", "rev-parse", "HEAD^{tree}", cwd=candidate)
                 parent = run("git", "rev-parse", "HEAD^", cwd=candidate)
                 if parent != main_sha:
-                    original = run("git", "rev-parse", f"{parent}:{path}", cwd=candidate)
-                    current = run("git", "rev-parse", f"{main_sha}:{path}", cwd=candidate)
+                    original = run(
+                        "git", "rev-parse", f"{parent}:{path}", cwd=candidate
+                    )
+                    current = run(
+                        "git", "rev-parse", f"{main_sha}:{path}", cwd=candidate
+                    )
                     if original != current:
                         raise ValueError("workaround changed on main; needs review")
                 main_expected = expected_tree(candidate, main_sha, path)
                 if branch_tree != main_expected:
                     tip_expected = expected_tree(candidate, "HEAD^", path)
-                    single = run("git", "rev-list", "--count", "HEAD^..HEAD", cwd=candidate)
+                    single = run(
+                        "git", "rev-list", "--count", "HEAD^..HEAD", cwd=candidate
+                    )
                     if branch_tree != tip_expected or single != "1":
-                        raise ValueError("candidate differs from the exact cleanup recipe")
-                    run("git", "checkout", "--quiet", "--detach", main_sha, cwd=candidate)
+                        raise ValueError(
+                            "candidate differs from the exact cleanup recipe"
+                        )
+                    run(
+                        "git",
+                        "checkout",
+                        "--quiet",
+                        "--detach",
+                        main_sha,
+                        cwd=candidate,
+                    )
                     remove_module(name, spec, candidate)
-                    changed = set(run("git", "diff", "--cached", "--name-only", cwd=candidate).splitlines())
+                    changed = set(
+                        run(
+                            "git", "diff", "--cached", "--name-only", cwd=candidate
+                        ).splitlines()
+                    )
                     if changed != paths:
                         raise ValueError("cleanup changed unexpected paths")
-                    run("git", "-c", "user.name=github-actions[bot]", "-c",
+                    run(
+                        "git",
+                        "-c",
+                        "user.name=github-actions[bot]",
+                        "-c",
                         "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                        "-c", "core.hooksPath=/dev/null", "commit", "-m",
-                        f"fix(upstream): retire {name} workaround", cwd=candidate)
+                        "-c",
+                        "core.hooksPath=/dev/null",
+                        "commit",
+                        "-m",
+                        f"fix(upstream): retire {name} workaround",
+                        cwd=candidate,
+                    )
                     refreshed = run("git", "rev-parse", "HEAD", cwd=candidate)
-                    run("git", "push", f"--force-with-lease=refs/heads/{branch}:{sha}",
-                        "origin", f"HEAD:refs/heads/{branch}", cwd=candidate)
+                    run(
+                        "git",
+                        "push",
+                        f"--force-with-lease=refs/heads/{branch}:{sha}",
+                        "origin",
+                        f"HEAD:refs/heads/{branch}",
+                        cwd=candidate,
+                    )
                     sha = refreshed
             else:
                 remove_module(name, spec, candidate)
-                changed = set(run("git", "diff", "--cached", "--name-only", cwd=candidate).splitlines())
+                changed = set(
+                    run(
+                        "git", "diff", "--cached", "--name-only", cwd=candidate
+                    ).splitlines()
+                )
                 if changed != paths:
                     raise ValueError("cleanup changed unexpected paths")
-                run("git", "-c", "user.name=github-actions[bot]", "-c",
+                run(
+                    "git",
+                    "-c",
+                    "user.name=github-actions[bot]",
+                    "-c",
                     "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                    "-c", "core.hooksPath=/dev/null", "commit", "-m",
-                    f"fix(upstream): retire {name} workaround", cwd=candidate)
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "commit",
+                    "-m",
+                    f"fix(upstream): retire {name} workaround",
+                    cwd=candidate,
+                )
                 sha = run("git", "rev-parse", "HEAD", cwd=candidate)
                 # Require the branch to be absent, including races with another writer.
-                run("git", "push", f"--force-with-lease=refs/heads/{branch}:",
-                    "origin", f"HEAD:refs/heads/{branch}", cwd=candidate)
+                run(
+                    "git",
+                    "push",
+                    f"--force-with-lease=refs/heads/{branch}:",
+                    "origin",
+                    f"HEAD:refs/heads/{branch}",
+                    cwd=candidate,
+                )
             if prs:
                 number = prs[0]["number"]
             else:
                 # This also recovers a published branch whose PR creation failed.
                 body = Path(directory) / "body.md"
-                body.write_text(f"Retires the {name} workaround after the upstream fix reached "
-                                "the flake's checked-out pin.\n\n"
-                                f"Removed file: `{path}`.\n"
-                                f"Candidate: `{sha}`.\n\n"
-                                "CI validates the exact revision, evaluates the fleet, and runs "
-                                "the package-specific checks. Auto-merge fires when the required "
-                                "checks pass and main has not moved; a stale or changed candidate "
-                                "requires review.\n")
-                url = run("gh", "pr", "create", "--repo", repo, "--base", "main",
-                          "--head", branch, "--title", f"fix(upstream): retire {name} workaround",
-                          "--body-file", str(body))
+                body.write_text(
+                    f"Retires the {name} workaround after the upstream fix reached "
+                    "the flake's checked-out pin.\n\n"
+                    f"Removed file: `{path}`.\n"
+                    f"Candidate: `{sha}`.\n\n"
+                    "CI validates the exact revision, evaluates the fleet, and runs "
+                    "the package-specific checks. Auto-merge fires when the required "
+                    "checks pass and main has not moved; a stale or changed candidate "
+                    "requires review.\n"
+                )
+                url = run(
+                    "gh",
+                    "pr",
+                    "create",
+                    "--repo",
+                    repo,
+                    "--base",
+                    "main",
+                    "--head",
+                    branch,
+                    "--title",
+                    f"fix(upstream): retire {name} workaround",
+                    "--body-file",
+                    str(body),
+                )
                 number = int(url.rsplit("/", 1)[1])
             arm_automerge(repo, number)
             return {"pr": number, "sha": sha, "status": "automerge-armed"}
@@ -163,20 +266,41 @@ def discord_post(content):
             f'url = "https://discord.com/api/v10/channels/{channel}/messages"\n'
             f'header = "Authorization: Bot {token}"\n'
             'header = "Content-Type: application/json"\n'
-            f'data-binary = "@{payload}"\n')
-        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--max-time", "30",
-                        "--config", str(config)],
-                       check=True, capture_output=True, text=True, timeout=120)
+            f'data-binary = "@{payload}"\n'
+        )
+        subprocess.run(
+            [
+                "curl",
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--max-time",
+                "30",
+                "--config",
+                str(config),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
 
 
 def notify_state():
     listing = run("git", "ls-remote", "origin", f"refs/heads/{NOTIFY_STATE_REF}")
     if not listing:
         return None, {}
-    run("git", "fetch", "--quiet", "--force", "origin",
-        f"refs/heads/{NOTIFY_STATE_REF}:refs/heads/{NOTIFY_STATE_REF}")
+    run(
+        "git",
+        "fetch",
+        "--quiet",
+        "--force",
+        "origin",
+        f"refs/heads/{NOTIFY_STATE_REF}:refs/heads/{NOTIFY_STATE_REF}",
+    )
     return listing.split()[0], json.loads(
-        run("git", "show", f"refs/heads/{NOTIFY_STATE_REF}:state.json"))
+        run("git", "show", f"refs/heads/{NOTIFY_STATE_REF}:state.json")
+    )
 
 
 def record_notify_state(previous, state):
@@ -188,8 +312,14 @@ def record_notify_state(previous, state):
         environment = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index")}
         blob = run("git", "hash-object", "-w", str(state_file))
         run("git", "read-tree", "--empty", env=environment)
-        run("git", "update-index", "--add", "--cacheinfo", f"100644,{blob},state.json",
-            env=environment)
+        run(
+            "git",
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            f"100644,{blob},state.json",
+            env=environment,
+        )
         tree = run("git", "write-tree", env=environment)
         identity = {
             "GIT_AUTHOR_NAME": "github-actions[bot]",
@@ -197,11 +327,22 @@ def record_notify_state(previous, state):
             "GIT_COMMITTER_NAME": "github-actions[bot]",
             "GIT_COMMITTER_EMAIL": "41898282+github-actions[bot]@users.noreply.github.com",
         }
-        commit = run("git", "commit-tree", tree, "-m", "upstream-watch: notify state",
-                     env={**environment, **identity})
+        commit = run(
+            "git",
+            "commit-tree",
+            tree,
+            "-m",
+            "upstream-watch: notify state",
+            env={**environment, **identity},
+        )
         expected = previous or ""
-        run("git", "push", f"--force-with-lease=refs/heads/{NOTIFY_STATE_REF}:{expected}",
-            "origin", f"{commit}:refs/heads/{NOTIFY_STATE_REF}")
+        run(
+            "git",
+            "push",
+            f"--force-with-lease=refs/heads/{NOTIFY_STATE_REF}:{expected}",
+            "origin",
+            f"{commit}:refs/heads/{NOTIFY_STATE_REF}",
+        )
 
 
 def notify(name, spec, repo, status):
@@ -216,27 +357,21 @@ def notify(name, spec, repo, status):
     previous, state = notify_state()
     if state.get(name) == status:
         return {"status": "already-notified"}
-    if name == "fsr4-rdna2" and status.startswith("upstream-review-required:"):
-        tag = status.split(":", 1)[1]
-        if not re.fullmatch(r"GE-Proton[0-9]+-[0-9]+", tag):
-            raise ValueError("invalid GE candidate release")
-        content = (f"GE-Proton has relevant FSR4/RDNA2 release changes: "
-                   f"https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/{tag}\n\n"
-                   "Review the runner, AMD model and RADV requirements and test on Alpha's RX 6700 XT. "
-                   "This is a candidate, not confirmed support or pinned readiness. "
-                   "Record the tested upstream support commit in watchers.json to arm exact-ancestry "
-                   "tracking through the channel and root pin. No global FSR setting was changed.")
-    elif name == "free-games-claimer" and status.startswith("upstream-review-required:"):
+    if name == "free-games-claimer" and status.startswith("upstream-review-required:"):
         tag = status.split(":", 1)[1]
         if not re.fullmatch(r"v[0-9]+(?:\.[0-9]+)*", tag):
             raise ValueError("invalid claimer release")
-        content = (f"Free Games Claimer {tag} includes the Epic checkout fix. "
-                   f"Review the dev pin against https://github.com/vogler/free-games-claimer/releases/tag/{tag}")
+        content = (
+            f"Free Games Claimer {tag} includes the Epic checkout fix. "
+            f"Review the dev pin against https://github.com/vogler/free-games-claimer/releases/tag/{tag}"
+        )
     else:
-        content = (f"CI detected `{status}` for `{name}` on main: the checked-out pin "
-                   "contains the upstream fix. Deployment and runtime completion remain "
-                   "subject to their own checks. Details: "
-                   f"https://github.com/{repo}/actions/workflows/upstream-watch.yml")
+        content = (
+            f"CI detected `{status}` for `{name}` on main: the checked-out pin "
+            "contains the upstream fix. Deployment and runtime completion remain "
+            "subject to their own checks. Details: "
+            f"https://github.com/{repo}/actions/workflows/upstream-watch.yml"
+        )
     discord_post(content)
     state[name] = status
     record_notify_state(previous, state)
@@ -255,14 +390,23 @@ def sweep(registry, readiness, repo):
                 results[name] = publish(name, spec, repo)
             elif status == "PINNED-READY" and spec["mode"] == "notify-only":
                 results[name] = notify(name, spec, repo, status)
-            elif (name in ("fsr4-rdna2", "free-games-claimer") and spec["mode"] == "notify-only"
-                  and status.startswith("upstream-review-required:")):
+            elif (
+                name == "free-games-claimer"
+                and spec["mode"] == "notify-only"
+                and status.startswith("upstream-review-required:")
+            ):
                 results[name] = notify(name, spec, repo, status)
             else:
                 results[name] = {"status": status}
                 if status.startswith("unavailable"):
                     failed = True
-        except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as error:
+        except (
+            subprocess.SubprocessError,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as error:
             # Avoid emitting transport output or credentials from subprocesses.
             results[name] = {"status": f"needs-attention ({type(error).__name__})"}
             failed = True
@@ -281,8 +425,11 @@ def main():
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as output:
-            output.write("\n### Independent upstream watchers\n\n```json\n" +
-                         json.dumps(results, indent=2, sort_keys=True) + "\n```\n")
+            output.write(
+                "\n### Independent upstream watchers\n\n```json\n"
+                + json.dumps(results, indent=2, sort_keys=True)
+                + "\n```\n"
+            )
     raise SystemExit(1 if failed else 0)
 
 

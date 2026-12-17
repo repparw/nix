@@ -40,8 +40,7 @@
           ".config/Loop_Hero/"
           ".config/Zelda64Recompiled/"
           ".config/godot/"
-          ".config/vesktop/settings.json"
-          ".config/vesktop/settings/"
+          ".config/discord/settings.json"
           ".config/Moonlight Game Streaming Project/"
           ".config/codex/config.toml"
           ".config/codex/skills/"
@@ -49,6 +48,7 @@
           ".config/codex/goals_1.sqlite"
           ".config/codex/goals_1.sqlite-wal"
           ".config/codex/goals_1.sqlite-journal"
+          ".t3/workflows/"
           ".config/opencode/plugins/"
           # Only personal Helium state worth recovering. Excludes cookies,
           # DIPS, caches and other live Chromium databases.
@@ -72,6 +72,8 @@
           ".config/bbport-launcher/"
           "Games/bbport/source/data/bbport.ini"
           "Games/bbport/source/data/user/"
+          # Cloudflare encrypts its state, so the plaintext OpenTofu checks do not apply.
+          "Projects/nix/infra/cloudflare/terraform.tfstate"
           "Projects/nix/infra/router/inventory.auto.tfvars"
           "Projects/work/ecoportal/"
           ".local/share/opencode/"
@@ -114,12 +116,14 @@
               if [[ ! -e "$state" && ! -L "$state" && ! -e "$marker" ]]; then
                 continue
               fi
-              if [[ "$(${pkgs.coreutils}/bin/realpath -e -- "$state")" != "$state" ]] ||
+              if [[ "$(realpath -e -- "$state")" != "$state" ]] ||
                  [[ ! -f "$state" || -e "''${state%/*}/.''${state##*/}.lock.info" ]] ||
-                 ! ${lib.getExe pkgs.jq} -e '
-                   (.version | type == "number") and
-                   (.serial | type == "number") and
-                   (.resources | type == "array")
+                 ! ${lib.getExe pkgs.jq} -se '
+                   length == 1 and (.[0] |
+                     (.version | type == "number") and
+                     (.serial | type == "number") and
+                     (.resources | type == "array")
+                   )
                  ' "$state" >/dev/null; then
                 echo "OpenTofu state is missing, locked, or invalid: $state" >&2
                 exit 1
@@ -138,7 +142,7 @@
             set -euo pipefail
             home=${lib.escapeShellArg (snapshotHome job)}
             for directory in "$home/Pictures" "$home/Documents"; do
-              if [[ ! -d "$directory" || "$(${pkgs.coreutils}/bin/realpath -e -- "$directory")" != "$directory" ]]; then
+              if [[ ! -d "$directory" || "$(realpath -e -- "$directory")" != "$directory" ]]; then
                 echo "Expected a directory in the home snapshot: $directory" >&2
                 exit 1
               fi
@@ -149,7 +153,7 @@
             }; do
               path="$home/$relative"
               if [[ -e "$path" || -L "$path" ]] &&
-                 [[ "$(${pkgs.coreutils}/bin/realpath -e -- "''${path%/*}")" == "''${path%/*}" ]]; then
+                 [[ "$(realpath -e -- "''${path%/*}")" == "''${path%/*}" ]]; then
                 printf '%s\n' "$path"
               fi
             done
@@ -174,17 +178,16 @@
 
         modules.backup = {
           paths = [ "/home/containers/backup" ];
-          excludes =
-            map (suffix: "${snapshotHome "*"}/${suffix}") [
-              ".config/heroic/**"
-              "Documents/Memorias/**"
-              "Projects/work/*/sandbox/tickets/**"
-              "Projects/work/**/*.raw.*"
-              "Projects/work/**/*vault*.json"
-              ".local/share/opencode/log"
-              ".local/share/opencode/tool-output"
-            ]
-            ++ [ "*-shm" ];
+          excludes = map (suffix: "${snapshotHome "*"}/${suffix}") [
+            ".config/heroic/**"
+            "Documents/Memorias/**"
+            "Projects/work/*/sandbox/tickets/**"
+            "Projects/work/**/*.raw.*"
+            "Projects/work/**/*vault*.json"
+            ".local/share/opencode/log"
+            ".local/share/opencode/tool-output"
+            "**/*-shm"
+          ];
         };
 
         modules.coredump-watch = {
@@ -222,7 +225,7 @@
         modules.free-model-watch.enable = true;
 
         sops.secrets.vanta-owner-email = {
-          sopsFile = ../../secrets/vanta-alpha.sops.yaml;
+          sopsFile = ../../secrets + "/${config.networking.hostName}/vanta.sops.yaml";
           owner = "root";
           group = "root";
           mode = "0400";
@@ -230,7 +233,7 @@
         };
 
         sops.secrets.vanta-agent-key = {
-          sopsFile = ../../secrets/vanta-alpha.sops.yaml;
+          sopsFile = ../../secrets + "/${config.networking.hostName}/vanta.sops.yaml";
           owner = "root";
           group = "root";
           mode = "0400";

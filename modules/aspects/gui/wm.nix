@@ -36,6 +36,11 @@
                 command = "${lib.getExe' pkgs.systemd "loginctl"} lock-session";
               }
             ];
+            extraArgs = [
+              "-w"
+              "idlehint"
+              "900"
+            ];
             events = {
               before-sleep = "${lib.getExe' pkgs.systemd "loginctl"} lock-session";
               lock = "${lib.getExe pkgs.swaylock} -f";

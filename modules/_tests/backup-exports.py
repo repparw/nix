@@ -27,22 +27,33 @@ class ExportsTest(unittest.TestCase):
         return json.loads(self.report.read_text())
 
     def test_runs_host_and_machine_units(self):
-        machine_spec = {"unit": "app-export.service", "machine": "app", "statusFile": None}
+        machine_spec = {
+            "unit": "app-export.service",
+            "machine": "app",
+            "statusFile": None,
+        }
         with patch.object(exports.subprocess, "run") as command:
             report = self.run_exports({"host": self.spec, "container": machine_spec})
         self.assertEqual(report["status"], "complete")
         self.assertEqual(report["exports"]["host"]["status"], "complete")
         self.assertEqual(report["exports"]["container"]["status"], "complete")
-        command.assert_any_call(["systemctl", "--wait", "start", "app-export.service"], check=True)
-        command.assert_any_call(["systemctl", "--wait", "--machine", "app", "start", "app-export.service"], check=True)
+        command.assert_any_call(
+            ["systemctl", "--wait", "start", "app-export.service"], check=True
+        )
+        command.assert_any_call(
+            ["systemctl", "--wait", "--machine", "app", "start", "app-export.service"],
+            check=True,
+        )
         exports.check(self.report)
 
     def test_failed_producer_does_not_block_other_exports(self):
         failed = {"unit": "broken.service", "machine": None, "statusFile": None}
         other = {"unit": "ok.service", "machine": None, "statusFile": None}
+
         def fake_run(cmd, check=True):
             if "broken.service" in cmd:
                 raise subprocess.CalledProcessError(1, cmd)
+
         with patch.object(exports.subprocess, "run", side_effect=fake_run):
             report = self.run_exports({"broken": failed, "ok": other})
         self.assertEqual(report["status"], "incomplete")
@@ -53,11 +64,22 @@ class ExportsTest(unittest.TestCase):
 
     def test_degraded_home_export_is_not_complete(self):
         status = self.source / ".export-status.json"
-        status.write_text(json.dumps({
-            "schemaVersion": 1, "status": "degraded",
-            "databases": {},
-            "failures": [{"path": "opencode.db", "status": "stale", "verifiedAt": 1700000000}],
-        }))
+        status.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "status": "degraded",
+                    "databases": {},
+                    "failures": [
+                        {
+                            "path": "opencode.db",
+                            "status": "stale",
+                            "verifiedAt": 1700000000,
+                        }
+                    ],
+                }
+            )
+        )
         home = self.spec | {"statusFile": str(status)}
         with patch.object(exports.subprocess, "run"):
             report = self.run_exports({"home": home})
@@ -68,10 +90,16 @@ class ExportsTest(unittest.TestCase):
 
     def test_complete_home_export_requires_marker(self):
         status = self.source / ".export-status.json"
-        status.write_text(json.dumps({
-            "schemaVersion": 1, "status": "complete",
-            "databases": {}, "failures": [],
-        }))
+        status.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "status": "complete",
+                    "databases": {},
+                    "failures": [],
+                }
+            )
+        )
         home = self.spec | {"statusFile": str(status)}
         with patch.object(exports.subprocess, "run"):
             self.assertEqual(self.run_exports({"home": home})["status"], "incomplete")

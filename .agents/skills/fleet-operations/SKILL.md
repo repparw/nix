@@ -28,20 +28,15 @@ fleet from an unreachable host, a missing status file, or a successful build.
 - **Backup status or failed exports:** use `fleet backup status`; inspect
   the [offsite coverage rules](../../../docs/runbooks/fleet-operations.md#offsite-backup-coverage-and-consistency)
   before taking action.
-- **Production deployment or retry:** follow the
-  [controller transaction](../../../docs/runbooks/fleet-operations.md#controller-deployment-and-recovery).
-  Never substitute a direct deploy-rs switch for the controller transaction.
+- **Upgrades or rollback:** follow
+  [host auto-upgrade](../../../docs/runbooks/fleet-operations.md#host-auto-upgrade).
 - **Storage pressure or generation cleanup:** consult
   [storage safeguards](../../../docs/runbooks/fleet-operations.md#storage-and-firmware-safeguards).
 - **Firmware maintenance:** discover updates first; treat refresh and install
   as state-changing operations, separate from ordinary fleet deployments.
 
-Do not start services, back up or prune data, deploy, roll back,
+Do not start services, back up or prune data, upgrade, roll back,
 collect garbage, or update firmware unless authorized for that action.
-`--force` explicitly retries a revision already attempted by the unattended
-timer. It does not bypass CI verification.
-A deploy-rs `--dry-activate` is **not read-only**: it may build outputs and
-contact the target, and also requires authorization.
 
 ## Inspect without changing the fleet
 
@@ -87,40 +82,21 @@ Restoring host or service data is a separate, higher-risk workflow. Read
 [service restore](../../../docs/runbooks/restore-service-backups.md), and
 prefer isolated restore rehearsal over overwriting live state.
 
-## Deploy only with explicit approval
+## Upgrade only with explicit approval
 
-Pi is the fleet deployment controller; confirm its current address in
-`modules/deploy.nix` or evaluated fleet options. The controller verifies CI for the exact current `main` revision and uses
-native deploy-rs activation and rollback. Application health is monitored
-independently. On Pi, the authorized operation is:
-
-```sh
-fleet-update deploy alpha --wait-lock 7200
-```
-
-Replace the host with the explicitly selected scope. Run this **on the
-controller**, not on an arbitrary host. A selected-host deployment does not establish fleet-wide convergence. Inspect
-the controller journal and the affected host before retrying.
-
-To review a local tree with deploy-rs, only when separately authorized:
+Each host upgrades itself via `nixos-upgrade.service` (configured in
+`modules/aspects/auto-upgrade.nix`), from the CI-promoted `deploy` branch with
+live-switch rollback. Application health is monitored independently. On the
+target host, the authorized operation to trigger an immediate upgrade is:
 
 ```sh
-nix run .#deploy-rs -- .#alpha --dry-activate
+sudo systemctl start nixos-upgrade.service
 ```
 
-That path is distinct from the controller's production transaction.
-For a local tree already verified at its exact contents, `nix run .#deploy -- .#alpha`
-skips deploy-rs' repeated flake checks. It does not perform verification
-itself; use `nix run .#deploy-rs -- .#alpha` for unverified changes. Both
-commands archive the local Git worktree and its locked inputs into Pi's Nix
-store. A Pi-owned transient systemd service runs deploy-rs under the same
-fleet lock as scheduled deployments and reboots. The job survives SSH
-disconnects; check its named journal unit before retrying an interrupted
-command. Untracked changes must be added to Git's index to enter the flake
-archive. Direct invocation of the bare `deploy` binary does not acquire the
-fleet lock. All are authorized operational actions, not PR checks.
-See [rollback and recovery](../../../docs/runbooks/update-rollback.md)
-before manually restoring a generation or retrying a failed revision.
+Inspect `journalctl -u nixos-upgrade -b --no-pager` and `fleet debug <host>`
+after a failure. Standard NixOS generation rollback (`nixos-rebuild switch
+--rollback` or selecting an earlier boot entry) applies if a manual rollback is
+needed.
 
 ## Maintain only the requested resource
 

@@ -100,6 +100,4 @@ re-sending them, and the freed disk space is the reason to do it.
 nix build --no-link --no-update-lock-file '.#checks.x86_64-linux.monitoring-fleet'
 ```
 
-Use the [monitoring VM](../../modules/_tests/monitoring-vm.nix) for delivery,
-outage, and reboot behavior against test-only receivers. Production ingestion
-and notification delivery still require live verification.
+Production ingestion and notification delivery require live verification.

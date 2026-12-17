@@ -23,9 +23,9 @@ class ClaimExitTest(unittest.TestCase):
             node = mockbin / "node"
             node.write_text(
                 f"#!{bash}\n"
-                "case \"$1\" in\n"
-                "  *epic-games.js) echo epic; exit \"$EPIC_EXIT\";;\n"
-                "  *gog.js) echo gog; exit \"$GOG_EXIT\";;\n"
+                'case "$1" in\n'
+                '  *epic-games.js) echo epic; exit "$EPIC_EXIT";;\n'
+                '  *gog.js) echo gog; exit "$GOG_EXIT";;\n'
                 "  *) exit 99;;\n"
                 "esac\n"
             )
@@ -35,13 +35,13 @@ class ClaimExitTest(unittest.TestCase):
                 f"#!{bash}\n"
                 f"exec {sys.executable} -c '\n"
                 "import os, socket, time\n"
-                "os.makedirs(\"/tmp/.X11-unix\", exist_ok=True)\n"
+                'os.makedirs("/tmp/.X11-unix", exist_ok=True)\n'
                 "try:\n"
-                "    os.unlink(\"/tmp/.X11-unix/X99\")\n"
+                '    os.unlink("/tmp/.X11-unix/X99")\n'
                 "except FileNotFoundError:\n"
                 "    pass\n"
                 "s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
-                "s.bind(\"/tmp/.X11-unix/X99\")\n"
+                's.bind("/tmp/.X11-unix/X99")\n'
                 "s.listen(1)\n"
                 "time.sleep(300)\n"
                 "'\n"
@@ -60,10 +60,16 @@ class ClaimExitTest(unittest.TestCase):
             }
             run = subprocess.run(
                 ["bash", str(ROOT / "claim.sh")],
-                env=env, text=True, capture_output=True,
+                env=env,
+                text=True,
+                capture_output=True,
             )
-            self.assertEqual((state / "logs" / "epic-games.status").read_text().strip(), str(epic))
-            self.assertEqual((state / "logs" / "gog.status").read_text().strip(), str(gog))
+            self.assertEqual(
+                (state / "logs" / "epic-games.status").read_text().strip(), str(epic)
+            )
+            self.assertEqual(
+                (state / "logs" / "gog.status").read_text().strip(), str(gog)
+            )
             return run
 
     def test_success(self):

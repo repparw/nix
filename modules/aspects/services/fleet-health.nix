@@ -46,7 +46,9 @@ in
                   lib.escapeShellArg cfg.hostAddresses.${service.host}
                 } ${lib.escapeShellArg name} ${toString service.port} ${lib.escapeShellArg fqdn}"
               else
-                "            remote ${service.host} ${name} ${servicesLib.serviceUrl cfg config name}/ \"\""
+                "host_http ${
+                  lib.escapeShellArg cfg.hostAddresses.${service.host}
+                } ${lib.escapeShellArg name} ${toString service.port} ${lib.escapeShellArg fqdn}"
             )
             (
               lib.sort (a: b: a < b) (
@@ -153,6 +155,26 @@ in
               case "$code" in
                 200 | 301 | 302 | 303 | 307 | 308 | 401 | 403) ;;
                 *) fail "$name" "private backend returned $code" ;;
+              esac
+            }
+            host_http() {
+              local address="$1" name="$2" port="$3" fqdn="$4" code
+              [ "$local_only" = 1 ] && return 0
+              if ! code=$(timeout 20 ssh \
+                -i /home/repparw/.ssh/id_ed25519 \
+                -o BatchMode=yes -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
+                "root@$address" bash -s -- "$name" "$port" "$fqdn" <<'PROBE'
+            set -eu
+            curl -s --max-time 6 -o /dev/null -w '%{http_code}' -H "Host: $3" "http://127.0.0.1:$2/"
+            PROBE
+              ); then
+                fail "$name" "backend probe failed"
+                return 0
+              fi
+              case "$code" in
+                200 | 301 | 302 | 303 | 307 | 308 | 401 | 403) ;;
+                *) fail "$name" "backend returned $code" ;;
               esac
             }
             ${vhostProbes}
@@ -297,6 +319,8 @@ in
             opencode_bin="''${OPENCODE_BIN:-/etc/profiles/per-user/repparw/bin/opencode}"
             opencode_home="''${OPENCODE_HOME:-/home/repparw}"
 
+            opencode_gid=$(id -g repparw)
+
             # The notifier needs the root-only hermes-env secret, so only the
             # OpenCode command runs as repparw. Plugins must not run as root.
             fetch_instance() {
@@ -304,14 +328,16 @@ in
               # Model snapshots may precede plugin activation. Confirm a
               # complete JSON response twice before accepting any changes.
               for attempt in 1 2 3; do
-                payload=$(timeout 20 setpriv --reuid=repparw --regid=repparw --init-groups -- env HOME="$opencode_home" "$opencode_bin" api get '/api/model?types=chat' 2>/dev/null) || payload=
+                payload=$(timeout 20 setpriv --reuid=repparw --regid="$opencode_gid" --init-groups -- env HOME="$opencode_home" "$opencode_bin" api get '/api/model?types=chat') || payload=
                 if [ -n "$payload" ] &&
                   printf '%s\n' "$payload" | jq -e '
                     type == "object" and
-                    (.data | type == "array") and
-                    all(.data[]; .id | type == "string")
+                    (.data | type == "array" and length > 0) and
+                    all(.data[];
+                      (.providerID | type == "string" and length > 0) and
+                      (.id | type == "string" and length > 0))
                   ' >/dev/null 2>&1; then
-                  ids=$(printf '%s\n' "$payload" | jq -r '.data[].id | select(contains("free"))' |
+                  ids=$(printf '%s\n' "$payload" | jq -r '.data[] | select(.id | contains("free")) | .providerID + "/" + .id' |
                     LC_ALL=C sort -u) || return 1
                   if [ "$have_previous" = 1 ] && [ "$ids" = "$previous_ids" ]; then
                     printf '%s' "$ids"
@@ -374,6 +400,7 @@ in
               record_source "instance-free" "$current"
             else
               echo "free-model-watch: instance-free catalog unavailable; keeping the previous snapshot" >&2
+              exit 1
             fi
 
             if [ "$changed" = 0 ]; then

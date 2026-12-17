@@ -8,20 +8,12 @@ in
 {
   den.aspects.fleet-cli.nixos =
     {
-      config,
       pkgs,
       ...
     }:
     let
-      controllerAddress = config.modules.fleet-update.controllerHost;
-      controllerNames = lib.attrNames (
-        lib.filterAttrs (_: address: address == controllerAddress) serviceAddresses
-      );
-      controllerName =
-        if builtins.length controllerNames == 1 then
-          builtins.head controllerNames
-        else
-          throw "fleet-cli: fleet-update controllerHost must match exactly one den host";
+      healthProbeHost = "pi";
+      healthProbeAddress = serviceAddresses.${healthProbeHost};
 
       commandSpecs = {
         commands = {
@@ -151,8 +143,8 @@ in
         ];
         text = ''
           registry=${lib.escapeShellArg registry}
-          controller_name=${lib.escapeShellArg controllerName}
-          controller_address=${lib.escapeShellArg controllerAddress}
+          controller_name=${lib.escapeShellArg healthProbeHost}
+          controller_address=${lib.escapeShellArg healthProbeAddress}
 
           root_help() {
             printf '%s\n' ${lib.escapeShellArg rootHelp}
@@ -286,21 +278,12 @@ in
 
             echo
             echo '== update state =='
-            if [ -r /var/lib/auto-update ] && [ -x /var/lib/auto-update ]; then
-              if [ -r /var/lib/auto-update/last-attempted-revision ]; then
-                printf 'last-attempted-revision: '
-                cat /var/lib/auto-update/last-attempted-revision
-              fi
-              for diff_file in /var/lib/auto-update/diff-*.txt; do
-                [ -r "$diff_file" ] || continue
-                echo "--- $diff_file (tail) ---"
-                tail -n 40 "$diff_file"
-              done
-            elif [ -d /var/lib/auto-update ]; then
-              echo 'controller state: present but unreadable (run as root for details)'
-            else
-              echo 'controller state: not present'
-            fi
+            systemctl show nixos-upgrade.service \
+              -p ActiveState -p SubState -p Result -p ExecMainStatus -p ExecMainExitTimestamp \
+              --no-pager 2>&1 || true
+            systemctl show nixos-upgrade.timer \
+              -p ActiveState -p LastTriggerUSec -p NextElapseUSecRealtime \
+              --no-pager 2>&1 || true
           }
 
           cmd_commands() {

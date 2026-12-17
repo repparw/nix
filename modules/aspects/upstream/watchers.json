@@ -3,44 +3,23 @@
     "mode": "notify-only",
     "input": "modules/_packages/free-games-claimer.nix"
   },
-  "fsr4-rdna2": {
-    "mode": "notify-only",
-    "input": "nixpkgs",
-    "baseline_release": "GE-Proton11-11",
-    "support_commit": null
-  },
-  "tridactyl-reader": {
-    "mode": "notify-only",
-    "input": "firefox-addons"
-  },
-  "t3code-connect": {
+  "t3code-mcp-integration": {
     "mode": "post-lock",
-    "input": "nixpkgs",
-    "repo": "NixOS/nixpkgs",
-    "pr": 555921
-  },
-  "t3code-0-1-14": {
-    "mode": "post-lock",
-    "input": "nixpkgs"
-  },
-  "t3code-browser-libs": {
-    "mode": "post-lock",
-    "input": "nixpkgs"
-  },
-  "t3code-split": {
-    "mode": "post-lock",
-    "input": "nixpkgs",
-    "validation": [
-      "native-arm-cli"
-    ],
-    "repo": "NixOS/nixpkgs",
-    "pr": 555814
+    "input": "home-manager",
+    "repo": "nix-community/home-manager",
+    "pr": 10312
   },
   "opencode-browse": {
     "mode": "post-lock",
     "input": "nixpkgs",
     "repo": "NixOS/nixpkgs",
     "pr": 585097
+  },
+  "ardia-bin": {
+    "mode": "post-lock",
+    "input": "nixpkgs",
+    "repo": "NixOS/nixpkgs",
+    "pr": 602369
   },
   "tasks-org": {
     "mode": "post-lock",
@@ -55,12 +34,22 @@
     "pr": 319535
   },
   "chromium-policy-mode": {
-    "mode": "notify-only",
+    "mode": "post-lock",
     "input": "nixpkgs",
     "repo": "NixOS/nixpkgs",
     "pr": 581819
   },
+  "auto-upgrade-rollback": {
+    "mode": "post-lock",
+    "input": "nixpkgs",
+    "repo": "NixOS/nixpkgs",
+    "pr": 599560
+  },
   "wpaperd-fix": {
+    "mode": "post-lock",
+    "input": "nixpkgs"
+  },
+  "glance-reddit-proxy": {
     "mode": "post-lock",
     "input": "nixpkgs"
   }

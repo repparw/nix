@@ -8,6 +8,7 @@
         port = 18089;
         auth = "two_factor";
         monitor = true;
+        healthcheck = "/api/v1/auth/status";
       };
     };
 
@@ -27,7 +28,7 @@
       in
       {
         sops.secrets.wealthfolioKey = {
-          sopsFile = ../../../secrets/wealthfolio.sops.yaml;
+          sopsFile = ../../../secrets + "/${config.networking.hostName}/wealthfolio.sops.yaml";
           owner = "root";
           mode = "0400";
           restartUnits = [ "wealthfolio.service" ];

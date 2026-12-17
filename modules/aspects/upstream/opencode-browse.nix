@@ -1,71 +1,52 @@
 { den, ... }:
 {
-  # Keep the recipe from NixOS/nixpkgs#585097 local until the pinned
-  # nixpkgs provides Browse. The watcher can then delete this file.
+  # Track the source build from NixOS/nixpkgs#585097 until it reaches the fleet pin.
   den.aspects.ai.provides.browse-desktop.provides.to-hosts.nixos.nixpkgs.overlays = [
     (final: _prev: {
       opencode-browse = final.callPackage (
         {
           lib,
-          stdenv,
-          fetchurl,
-          autoPatchelfHook,
-          makeWrapper,
+          rustPlatform,
+          fetchFromGitHub,
+          makeBinaryWrapper,
           jq,
           coreutils,
         }:
 
-        let
-          # The Rust CLI is published as one native npm package per platform.
-          # The @opencode/browse npm package is now only a Node.js launcher.
-          targets = {
-            x86_64-linux = {
-              name = "linux-x64";
-              hash = "sha512-N0dEMW6hBj8Duzv9lF51uHMUg9TAsJGElJ+NMHMK+yl0rW2PGVc44Lsk4rICe2ctXBHvIdbzQybjTvbGdXXyiQ==";
-            };
-            aarch64-linux = {
-              name = "linux-arm64";
-              hash = "sha512-klF2M7mElXniJQ4pDwhtg6m/8FgAx+EDoWzuNN8QlfA/gtYqrG1Hl2j5DsRXxF0s2JrhdJr/Zld9Q2rg8Ncc2Q==";
-            };
-            x86_64-darwin = {
-              name = "darwin-x64";
-              hash = "sha512-8wsSqYMW0GWXiURTd5puvPG3rmE2aCnbx6fkT/P9TobYfQ1bGu3K7RgLD0wak4UslzZTNCgYVZhwFhT/jqQ6kA==";
-            };
-            aarch64-darwin = {
-              name = "darwin-arm64";
-              hash = "sha512-1fIzN9OrxqD3ZGQ0n7K+iZgRQWIZrUZIsma5FWvSi4haWB1QumsmRNfh1kaRzSOsthn863RbUQvLsplO2KAv2g==";
-            };
-          };
-          target = targets.${stdenv.hostPlatform.system};
-        in
-        stdenv.mkDerivation (finalAttrs: {
+        rustPlatform.buildRustPackage (finalAttrs: {
           pname = "opencode-browse";
-          version = "0.1.1";
-          strictDeps = true;
+          version = "0.4.0";
           __structuredAttrs = true;
 
-          src = fetchurl {
-            url = "https://registry.npmjs.org/@opencode/browse-${target.name}/-/browse-${target.name}-${finalAttrs.version}.tgz";
-            inherit (target) hash;
+          src = fetchFromGitHub {
+            owner = "anomalyco";
+            repo = "browse";
+            tag = "v${finalAttrs.version}";
+            hash = "sha256-Jo+bZHBcBQsBGRzvGEZblc01Ywm+k5nKvKr2KdoQa08=";
           };
 
-          sourceRoot = "package";
-          dontBuild = true;
+          sourceRoot = "${finalAttrs.src.name}/rust";
+          cargoHash = "sha256-YNt+tMgSGua4dGsxd6gpw/jK5HfEtQdLgS/rhBx/wQA=";
 
-          nativeBuildInputs = [
-            makeWrapper
-            jq
-            coreutils
-          ]
-          ++ lib.optionals stdenv.hostPlatform.isLinux [ autoPatchelfHook ];
-
-          buildInputs = lib.optionals stdenv.hostPlatform.isLinux [ stdenv.cc.cc.lib ];
-
-          installPhase = ''
-            runHook preInstall
-            install -Dm755 bin/browse "$out/bin/browse"
-            runHook postInstall
+          # The integration suites launch real browsers and exercise self-updates.
+          checkType = "debug";
+          cargoTestFlags = [
+            "--lib"
+            "--bins"
+          ];
+          preCheck = ''
+            # The Linux relay test distinguishes true from false by inode. Both link
+            # to the same multicall executable in nixpkgs.
+            mkdir -p "$TMPDIR/test-bin"
+            cp "$(type -P true)" "$TMPDIR/test-bin/true"
+            export PATH="$TMPDIR/test-bin:$PATH"
           '';
+
+          nativeBuildInputs = [ makeBinaryWrapper ];
+          nativeInstallCheckInputs = [
+            coreutils
+            jq
+          ];
 
           # Nix owns updates; do not let the upstream updater replace this binary.
           postFixup = ''
@@ -94,8 +75,11 @@
             license = lib.licenses.mit;
             maintainers = with lib.maintainers; [ repparw ];
             mainProgram = "browse";
-            sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
-            platforms = builtins.attrNames targets;
+            platforms = [
+              "x86_64-linux"
+              "aarch64-linux"
+              "aarch64-darwin"
+            ];
           };
         })
       ) { };

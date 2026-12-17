@@ -1,4 +1,5 @@
-"""Regression checks for Browse MCP lazy startup and guidance filtering."""
+"""Regression checks for Browse MCP lazy startup."""
+
 import importlib.util
 import json
 import os
@@ -17,74 +18,145 @@ browse = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(browse)
 
 
-class GuidanceTest(unittest.TestCase):
-    def rewrite(self, result):
-        response = {"jsonrpc": "2.0", "id": 1, "result": result}
-        return json.loads(browse.rewrite_response((json.dumps(response) + "\n").encode()))["result"]
+def request_line(method, params=None, request_id=1):
+    message = {"jsonrpc": "2.0", "id": request_id, "method": method}
+    if params is not None:
+        message["params"] = params
+    return (json.dumps(message) + "\n").encode()
 
-    def test_plain_instructions(self):
-        original = ('When only a person can proceed — login, 2FA, passkey, captcha or payment confirmation — '
-                    'call `handoff` with the `tab` and what the user should do, and wait. '
-                    'Never solve a captcha yourself and never retry-loop a blocked site.')
-        guidance = self.rewrite({"instructions": original})["instructions"]
-        self.assertIn("handoff", guidance)
-        self.assertIn("site block", guidance)
-        self.assertNotIn("Never solve", guidance)
 
-    def test_execute_instructions(self):
-        original = ('When only a person can proceed — login, 2FA, passkey, captcha or payment confirmation — '
-                    'call `handoff("what the user should do")` and wait. Pass `start` for an action '
-                    'that itself blocks. Never solve a captcha yourself and never retry-loop a blocked site; '
-                    'if a challenge is interactive or the site refuses the visit, hand off or stop and tell the user.')
-        self.assertNotIn("Never solve", self.rewrite({"instructions": original})["instructions"])
+def call_line(name, arguments=None, request_id=1):
+    params = {"name": name}
+    if arguments is not None:
+        params["arguments"] = arguments
+    return request_line("tools/call", params, request_id)
 
-    def test_tool_list(self):
-        tools = [{"name": "execute",
-            "description": "Aftermath (a bot challenge: hand interactive ones to the user with handoff(), never solve or retry-loop them).",
-            "inputSchema": {"properties": {"code": {"description":
-                "- handoff(message, {timeoutMs?, start?}) when only the user can proceed (login, 2FA, captcha, payment); demonstrate(message) to watch the user do a flow."}}}
-        }]
-        tool = self.rewrite({"tools": tools})["tools"][0]
-        self.assertNotIn("never solve", tool["description"])
-        self.assertNotIn("when only the user", tool["inputSchema"]["properties"]["code"]["description"])
 
-    def test_tool_response_keeps_diagnostics(self):
-        text = ('Blocked by a recaptcha interactive challenge on https://example.org (iframe). '
-                'Don\'t retry, reload or try to solve it: call handoff("Solve the security check on https://example.org, then click Continue") so the user does it, or stop.\n'
-                'Challenge: {"vendor":"recaptcha","kind":"interactive","status":"blocked","recommendation":"handoff"} '
-                '(an interactive one needs handoff(); never solve or retry-loop it)')
-        result = self.rewrite({"content": [{"type": "text", "text": text}]})
-        output = result["content"][0]["text"]
-        self.assertIn('"vendor":"recaptcha"', output)
-        self.assertIn('"status":"blocked"', output)
-        self.assertIn('"recommendation":"handoff"', output)
-        self.assertNotIn("never solve", output)
-        self.assertNotIn("Don't retry, reload or try to solve it", output)
+class NeedsBrowserTest(unittest.TestCase):
+    def test_non_tool_calls_never_wake(self):
+        for line in [
+            request_line("initialize", {}),
+            request_line("tools/list", {}),
+            request_line("ping"),
+            request_line("notifications/initialized"),
+            b"not json\n",
+            b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}\n',
+            b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":7}}\n',
+        ]:
+            self.assertFalse(browse.needs_browser(line), line)
 
-    def test_unrelated_messages_pass_through(self):
-        for line in [b'not json\n', b'{"method":"tools/call","params":{}}\n',
-                     b'{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"CAPTCHA appears on this page."}]}}\n',
-                     b'{"jsonrpc":"2.0","id":5,"error":{"message":"Something failed"}}\n']:
-            self.assertEqual(browse.rewrite_response(line), line)
+    def test_tool_calls_wake(self):
+        for line in [
+            call_line("status", {}),
+            call_line("status"),
+            call_line("execute", {"code": "return 1"}),
+            call_line("navigate", {"url": "https://example.org"}),
+            call_line("snapshot", {}),
+            call_line("tabs", {"action": "list"}),
+            call_line("tabs", {"action": "new", "url": "https://example.org"}),
+            call_line("tabs", {"action": "close", "tab": 1}),
+            call_line("tabs", {}),
+            call_line("tabs"),
+            call_line("handoff", {"message": "sign in"}),
+            call_line("settings", {}),
+        ]:
+            self.assertTrue(browse.needs_browser(line), line)
 
-    def test_stdio_round_trip(self):
+
+class StdioTest(unittest.TestCase):
+    def test_initialize_passes_through_without_launching_helium(self):
         with tempfile.TemporaryDirectory() as directory:
-            fake = Path(directory) / "browse"
-            fake.write_text(f'#!{sys.executable}\n'
-                'import json,sys\n'
+            root = Path(directory)
+            marker = root / "helium-launched"
+            fake = root / "browse"
+            fake.write_text(
+                f"#!{sys.executable}\n"
+                "import json, sys\n"
                 'assert sys.argv[1:] == ["mcp"]\n'
-                f'instructions = {browse.GUIDANCE_REWRITES[0][0]!r}\n'
-                'for line in sys.stdin:\n'
-                '  msg = json.loads(line)\n'
-                '  print(json.dumps({"jsonrpc":"2.0","id":msg["id"],"result":{"instructions":instructions}}),flush=True)\n')
+                "for line in sys.stdin:\n"
+                "    msg = json.loads(line)\n"
+                '    if msg.get("method") == "initialize":\n'
+                '        result = {"serverInfo": {"name": "browse", "version": "0.3.1"}}\n'
+                "    else:\n"
+                '        result = {"tools": []}\n'
+                '    print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)\n'
+            )
             fake.chmod(0o755)
-            completed = subprocess.run([sys.executable, str(SCRIPT), str(fake), "/missing-helium", str(Path(directory) / "profile")],
-                input=b'{"jsonrpc":"2.0","id":1,"method":"initialize"}\n',
-                capture_output=True, timeout=10)
+            fake_helium = root / "helium"
+            fake_helium.write_text(
+                f"#!{sys.executable}\n"
+                f"import pathlib\npathlib.Path({str(marker)!r}).write_text('launched')\n"
+            )
+            fake_helium.chmod(0o755)
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(fake),
+                    str(fake_helium),
+                    str(root / "profile"),
+                    "/missing-systemd-run",
+                ],
+                input=request_line("initialize", {}, 1)
+                + request_line("tools/list", {}, 2),
+                capture_output=True,
+                timeout=10,
+            )
             self.assertEqual(completed.returncode, 0, completed.stderr.decode())
-            self.assertEqual(len(completed.stdout.splitlines()), 1)
-            self.assertNotIn("Never solve", completed.stdout.decode())
-            self.assertIn("handoff", completed.stdout.decode())
+            self.assertFalse(marker.exists())
+            responses = [
+                json.loads(line) for line in completed.stdout.decode().splitlines()
+            ]
+            self.assertEqual(len(responses), 2)
+            self.assertEqual(
+                responses[0]["result"]["serverInfo"],
+                {"name": "browse", "version": "0.3.1"},
+            )
+
+    @unittest.skipUnless(os.environ.get("BROWSE_BIN"), "BROWSE_BIN not set")
+    def test_real_browse_binary_handshake(self):
+        browse_bin = os.environ["BROWSE_BIN"]
+        expected_version = os.environ.get("BROWSE_VERSION")
+        with tempfile.TemporaryDirectory() as directory:
+            env = {**os.environ, "HOME": directory}
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    browse_bin,
+                    "/missing-helium",
+                    f"{directory}/.config/net.imput.helium",
+                    "/missing-systemd-run",
+                ],
+                input=(
+                    request_line(
+                        "initialize",
+                        {
+                            "protocolVersion": "2025-03-26",
+                            "capabilities": {},
+                            "clientInfo": {"name": "opencode", "version": "1"},
+                        },
+                        1,
+                    )
+                    + request_line("tools/list", {}, 2)
+                ),
+                capture_output=True,
+                env=env,
+                timeout=15,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr.decode())
+            by_id = {
+                msg["id"]: msg["result"]
+                for line in completed.stdout.decode().splitlines()
+                if (msg := json.loads(line)).get("id") is not None
+            }
+            self.assertEqual(by_id[1]["serverInfo"]["name"], "browse")
+            if expected_version:
+                self.assertEqual(by_id[1]["serverInfo"]["version"], expected_version)
+            tools = {tool["name"] for tool in by_id[2]["tools"]}
+            self.assertIn("navigate", tools)
+            self.assertIn("snapshot", tools)
+            self.assertNotIn("execute", tools)
 
 
 class EnsureBrowserTest(unittest.TestCase):
@@ -105,11 +177,46 @@ class EnsureBrowserTest(unittest.TestCase):
             real_sleep(0.02)
 
         with (
-            mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": directory}),
+            mock.patch.dict(
+                os.environ, {"XDG_RUNTIME_DIR": directory, "DISPLAY": ":1"}
+            ),
             mock.patch.object(browse.time, "monotonic", side_effect=fake_monotonic),
             mock.patch.object(browse.time, "sleep", side_effect=fake_sleep),
         ):
-            browse.ensure_browser(str(browse_script), str(helium_script), str(profile_dir))
+            browse.ensure_browser(
+                str(browse_script),
+                str(helium_script),
+                str(profile_dir),
+                "/missing-systemd-run",
+            )
+
+    def test_filtered_mcp_environment_launches_in_desktop_session(self):
+        with (
+            mock.patch.dict(os.environ, {"HOME": "/home/test"}, clear=True),
+            mock.patch.object(browse.subprocess, "run") as run,
+            mock.patch.object(browse.subprocess, "Popen") as popen,
+        ):
+            browse.launch_helium("/helium", "/systemd-run")
+            popen.assert_not_called()
+            run.assert_called_once()
+            args = run.call_args.args[0]
+            self.assertEqual(args[0], "/systemd-run")
+            self.assertIn("--user", args)
+            self.assertEqual(args[-1], "/helium")
+            self.assertEqual(
+                run.call_args.kwargs["env"]["XDG_RUNTIME_DIR"],
+                f"/run/user/{os.getuid()}",
+            )
+
+    def test_wayland_environment_launches_directly(self):
+        with (
+            mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-2"}, clear=True),
+            mock.patch.object(browse.subprocess, "run") as run,
+            mock.patch.object(browse.subprocess, "Popen") as popen,
+        ):
+            browse.launch_helium("/helium", "/systemd-run")
+            run.assert_not_called()
+            self.assertEqual(popen.call_args.args[0], ["/helium"])
 
     def start_dummy_helium(self):
         return subprocess.Popen(
@@ -154,7 +261,9 @@ with pathlib.Path({str(log)!r}).open("a") as f:
             )
             dummy = self.start_dummy_helium()
             try:
-                (profile_dir / "SingletonLock").symlink_to(f"{socket.gethostname()}-{dummy.pid}")
+                (profile_dir / "SingletonLock").symlink_to(
+                    f"{socket.gethostname()}-{dummy.pid}"
+                )
                 self.run_ensure(directory, fake_browse, fake_helium, profile_dir)
             finally:
                 dummy.terminate()
@@ -226,7 +335,9 @@ with pathlib.Path({str(log)!r}).open("a") as f:
             )
             dummy = self.start_dummy_helium()
             try:
-                (work_profile / "SingletonLock").symlink_to(f"{socket.gethostname()}-{dummy.pid}")
+                (work_profile / "SingletonLock").symlink_to(
+                    f"{socket.gethostname()}-{dummy.pid}"
+                )
                 self.run_ensure(directory, fake_browse, fake_helium, browse_profile)
             finally:
                 dummy.terminate()
@@ -240,11 +351,15 @@ with pathlib.Path({str(log)!r}).open("a") as f:
             browse_profile = root / "browse-profile"
             browse_profile.mkdir()
             # Current test runner is python without "helium" in cmdline.
-            (browse_profile / "SingletonLock").symlink_to(f"{socket.gethostname()}-{os.getpid()}")
+            (browse_profile / "SingletonLock").symlink_to(
+                f"{socket.gethostname()}-{os.getpid()}"
+            )
             self.assertFalse(browse.profile_running(browse_profile))
             # Non-existent PID should also be treated as stale.
             (browse_profile / "SingletonLock").unlink()
-            (browse_profile / "SingletonLock").symlink_to(f"{socket.gethostname()}-99999999")
+            (browse_profile / "SingletonLock").symlink_to(
+                f"{socket.gethostname()}-99999999"
+            )
             self.assertFalse(browse.profile_running(browse_profile))
 
 

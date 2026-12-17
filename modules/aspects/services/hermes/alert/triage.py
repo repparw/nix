@@ -1,4 +1,5 @@
 """Authenticated Grafana alert HTTP receiver for Hermes triage. No host actions."""
+
 import argparse
 import hashlib
 import hmac
@@ -53,9 +54,12 @@ def normalize(payload, now=None):
         if service and not re.fullmatch(r"[\w.@:-]{1,80}", service, re.ASCII):
             continue
         fingerprint, starts = item.get("fingerprint"), item.get("startsAt")
-        if (not isinstance(fingerprint, str) or
-                not re.fullmatch(r"[a-fA-F0-9]{8,64}", fingerprint) or
-                not isinstance(starts, str) or not 10 <= len(starts) <= 64):
+        if (
+            not isinstance(fingerprint, str)
+            or not re.fullmatch(r"[a-fA-F0-9]{8,64}", fingerprint)
+            or not isinstance(starts, str)
+            or not 10 <= len(starts) <= 64
+        ):
             continue
         status = item.get("status", payload.get("status"))
         if status not in ("firing", "resolved"):
@@ -63,19 +67,32 @@ def normalize(payload, now=None):
         alertname = compact(labels.get("alertname"), 100)
         if not alertname:
             continue
-        annotations = item.get("annotations") if isinstance(item.get("annotations"), dict) else {}
+        annotations = (
+            item.get("annotations") if isinstance(item.get("annotations"), dict) else {}
+        )
         url = item.get("generatorURL", "")
-        if not isinstance(url, str) or not url.startswith("https://repparw.grafana.net/"):
+        if not isinstance(url, str) or not url.startswith(
+            "https://repparw.grafana.net/"
+        ):
             url = ""
-        identity = hashlib.sha256((fingerprint.lower() + "\0" + starts).encode()).hexdigest()
-        events.append({
-            "id": identity, "status": status, "host": host, "service": service,
-            "alertname": alertname, "starts_at": starts, "received_at": now,
-            "severity": compact(labels.get("severity"), 20),
-            "summary": compact(annotations.get("summary"), 400),
-            "description": compact(annotations.get("description"), 800),
-            "grafana_url": url[:512],
-        })
+        identity = hashlib.sha256(
+            (fingerprint.lower() + "\0" + starts).encode()
+        ).hexdigest()
+        events.append(
+            {
+                "id": identity,
+                "status": status,
+                "host": host,
+                "service": service,
+                "alertname": alertname,
+                "starts_at": starts,
+                "received_at": now,
+                "severity": compact(labels.get("severity"), 20),
+                "summary": compact(annotations.get("summary"), 400),
+                "description": compact(annotations.get("description"), 800),
+                "grafana_url": url[:512],
+            }
+        )
     return events
 
 

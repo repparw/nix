@@ -7,162 +7,203 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("readiness", Path(__file__).with_name("upstream-readiness.py"))
+spec = importlib.util.spec_from_file_location(
+    "readiness", Path(__file__).with_name("upstream-readiness.py")
+)
 watch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(watch)
-LOCK = {"nodes": {"root": {"inputs": {"nixpkgs": "np", "home-manager": "hm"}}, "np": {"locked": {"rev": "nix-pin"}}, "hm": {"locked": {"rev": "hm-pin"}}}}
+LOCK = {
+    "nodes": {
+        "root": {"inputs": {"nixpkgs": "np", "home-manager": "hm"}},
+        "np": {"locked": {"rev": "nix-pin"}},
+        "hm": {"locked": {"rev": "hm-pin"}},
+    }
+}
 
 
 class Readiness(unittest.TestCase):
-    def fsr_spec(self, commit=None):
-        return patch.object(watch.Path, "read_text", return_value=json.dumps({
-            "fsr4-rdna2": {"baseline_release": "GE-Proton11-11", "support_commit": commit}}))
-
-    def test_fsr_release_notes_only_request_review_never_ready(self):
-        def release(tag, body, **extra):
-            return dict(tag_name=tag, body=body, draft=False, prerelease=False, **extra)
-        releases = [release("GE-Proton11-11", "FSR4 support"),
-                    release("GE-Proton11-12", "Video playback fixes"),
-                    release("GE-Proton11-13", "FSR 4.1 RDNA2 support")]
-        with self.fsr_spec(), patch.object(watch, "api", return_value=releases), \
-                patch.object(watch, "ge_package_contains") as probe:
-            self.assertEqual(watch.detect("fsr4-rdna2", LOCK),
-                             "upstream-review-required:GE-Proton11-13")
-            probe.assert_not_called()
-        releases[-1]["prerelease"] = True
-        with self.fsr_spec(), patch.object(watch, "api", return_value=releases):
-            self.assertEqual(watch.detect("fsr4-rdna2", LOCK), "waiting-upstream")
-        with self.fsr_spec(), patch.object(watch, "api", return_value=[releases[0]] * 100):
-            self.assertEqual(watch.detect("fsr4-rdna2", LOCK), "waiting-upstream")
-
-    def test_fsr_ancestry_gates_channel_and_pin_independently(self):
-        commit = "b" * 40
-        lock = json.loads(json.dumps(LOCK))
-        lock["nodes"]["np"]["original"] = {"ref": "nixos-unstable"}
-        def api(endpoint):
-            if endpoint.endswith("releases/latest"):
-                return {"tag_name": "GE-Proton11-12", "draft": False, "prerelease": False}
-            return {"sha": "a" * 40}
-        for package_results, expected in (([False], "waiting-unstable"),
-                                          ([True, False], "merged-not-pinned"),
-                                          ([True, True], "PINNED-READY")):
-            with self.subTest(expected=expected), self.fsr_spec(commit), \
-                    patch.object(watch, "api", side_effect=api), \
-                    patch.object(watch, "contains", return_value=True), \
-                    patch.object(watch, "ge_package_contains", side_effect=package_results) as probe:
-                self.assertEqual(watch.detect("fsr4-rdna2", lock), expected)
-                self.assertEqual(probe.call_args_list[0].args, ("a" * 40, commit))
-                if len(package_results) == 2:
-                    self.assertEqual(probe.call_args_list[1].args, ("nix-pin", commit))
-        with self.fsr_spec(commit), patch.object(watch, "api", side_effect=api), \
-                patch.object(watch, "contains", return_value=False), \
-                patch.object(watch, "ge_package_contains") as probe:
-            self.assertEqual(watch.detect("fsr4-rdna2", lock), "waiting-upstream")
-            probe.assert_not_called()
-
-    def test_fsr_rejects_unknown_archive_and_unstable_packaged_release(self):
-        archive = ('https://github.com/GloriousEggroll/proton-ge-custom/releases/'
-                   'download/${finalAttrs.version}/${finalAttrs.version}-x86_64.tar.gz')
-        package = 'version = "GE-Proton11-12"; url = "' + archive + '";'
-        with patch.object(watch, "source", return_value=package.replace("github.com", "example.com")):
-            with self.assertRaises(ValueError):
-                watch.ge_package_contains("pin", "b" * 40)
-        with patch.object(watch, "source", return_value=package), patch.object(watch, "api", return_value={
-                "tag_name": "GE-Proton11-12", "draft": False, "prerelease": True}):
-            with self.assertRaises(ValueError):
-                watch.ge_package_contains("pin", "b" * 40)
-
-    def test_fsr_api_errors_and_invalid_evidence_fail_closed(self):
-        for commit, result in (("short", []), (None, [{}]), (None, [{}] * 100)):
-            with self.subTest(commit=commit), self.fsr_spec(commit), \
-                    patch.object(watch, "api", return_value=result):
-                self.assertTrue(watch.inspect("fsr4-rdna2", LOCK).startswith("unavailable"))
-
     def test_tridactyl_waits_for_the_selected_extension_release(self):
-        lock = {"nodes": {"root": {"inputs": {"firefox-addons": "addons"}},
-                          "addons": {"locked": {"rev": "addon-pin"}}}}
-        selected = {"revision": "addon-pin", "addons": [
-            {"version": "1.25.1", "addonId": "tridactyl.vim@cmcaine.co.uk"}]}
+        lock = {
+            "nodes": {
+                "root": {"inputs": {"firefox-addons": "addons"}},
+                "addons": {"locked": {"rev": "addon-pin"}},
+            }
+        }
+        selected = {
+            "revision": "addon-pin",
+            "addons": [{"version": "1.25.1", "addonId": "tridactyl.vim@cmcaine.co.uk"}],
+        }
         merged = {"merged": True, "merge_commit_sha": "fix"}
-        with patch.object(watch, "api", return_value={"merged": False}), \
-                patch.object(watch.subprocess, "run") as run:
+        with (
+            patch.object(watch, "api", return_value={"merged": False}),
+            patch.object(watch.subprocess, "run") as run,
+        ):
             self.assertEqual(watch.detect("tridactyl-reader", lock), "waiting-upstream")
             run.assert_not_called()
-        for included, expected in ((False, "merged-not-pinned"), (True, "PINNED-READY")):
-            with self.subTest(included=included), \
-                    patch.object(watch, "api", return_value=merged), \
-                    patch.object(watch.subprocess, "run", return_value=subprocess.CompletedProcess(
-                        [], 0, json.dumps(selected))), \
-                    patch.object(watch, "contains", return_value=included) as contains:
+        for included, expected in (
+            (False, "merged-not-pinned"),
+            (True, "PINNED-READY"),
+        ):
+            with (
+                self.subTest(included=included),
+                patch.object(watch, "api", return_value=merged),
+                patch.object(
+                    watch.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess(
+                        [], 0, json.dumps(selected)
+                    ),
+                ),
+                patch.object(watch, "contains", return_value=included) as contains,
+            ):
                 self.assertEqual(watch.detect("tridactyl-reader", lock), expected)
                 contains.assert_called_once_with("tridactyl/tridactyl", "fix", "1.25.1")
 
     def test_tridactyl_rejects_wrong_pin_ambiguous_and_preview_metadata(self):
-        lock = {"nodes": {"root": {"inputs": {"firefox-addons": "addons"}},
-                          "addons": {"locked": {"rev": "addon-pin"}}}}
+        lock = {
+            "nodes": {
+                "root": {"inputs": {"firefox-addons": "addons"}},
+                "addons": {"locked": {"rev": "addon-pin"}},
+            }
+        }
         addon = {"version": "1.25.1", "addonId": "tridactyl.vim@cmcaine.co.uk"}
-        for revision, addons in (("wrong-pin", [addon]), ("addon-pin", []),
-                                 ("addon-pin", [addon, addon]),
-                                 ("addon-pin", [{**addon, "version": "1.26.0pre"}]),
-                                 ("addon-pin", [{**addon, "addonId": "other"}])):
+        for revision, addons in (
+            ("wrong-pin", [addon]),
+            ("addon-pin", []),
+            ("addon-pin", [addon, addon]),
+            ("addon-pin", [{**addon, "version": "1.26.0pre"}]),
+            ("addon-pin", [{**addon, "addonId": "other"}]),
+        ):
             selected = {"revision": revision, "addons": addons}
-            with self.subTest(selected=selected), \
-                    patch.object(watch, "api", return_value={"merged": True}), \
-                    patch.object(watch.subprocess, "run", return_value=subprocess.CompletedProcess(
-                        [], 0, json.dumps(selected))), patch.object(watch, "contains") as contains:
-                self.assertEqual(watch.inspect("tridactyl-reader", lock), "unavailable (ValueError)")
+            with (
+                self.subTest(selected=selected),
+                patch.object(watch, "api", return_value={"merged": True}),
+                patch.object(
+                    watch.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess(
+                        [], 0, json.dumps(selected)
+                    ),
+                ),
+                patch.object(watch, "contains") as contains,
+            ):
+                self.assertEqual(
+                    watch.inspect("tridactyl-reader", lock), "unavailable (ValueError)"
+                )
                 contains.assert_not_called()
 
     def test_ancestry_including_exact_pin_and_wrong_merge_base(self):
-        for status, base, expected in [("ahead", "fix", True), ("identical", "fix", True), ("behind", "fix", False), ("diverged", "fix", False), ("ahead", "other", False)]:
-            with self.subTest(status=status, base=base), patch.object(watch, "api", return_value={"status": status, "merge_base_commit": {"sha": base}}):
+        for status, base, expected in [
+            ("ahead", "fix", True),
+            ("identical", "fix", True),
+            ("behind", "fix", False),
+            ("diverged", "fix", False),
+            ("ahead", "other", False),
+        ]:
+            with (
+                self.subTest(status=status, base=base),
+                patch.object(
+                    watch,
+                    "api",
+                    return_value={"status": status, "merge_base_commit": {"sha": base}},
+                ),
+            ):
                 self.assertEqual(watch.contains("repo", "fix", "pin"), expected)
 
     def test_upstream_unmerged_and_pin_behind(self):
         with patch.object(watch, "api", return_value={"merged": False}):
             self.assertEqual(watch.detect("tasks-org", LOCK), "waiting-upstream")
-        with patch.object(watch, "api", return_value={"merged": True, "merge_commit_sha": "fix"}), patch.object(watch, "contains", return_value=False):
+        with (
+            patch.object(
+                watch, "api", return_value={"merged": True, "merge_commit_sha": "fix"}
+            ),
+            patch.object(watch, "contains", return_value=False),
+        ):
             self.assertEqual(watch.detect("tasks-org", LOCK), "merged-not-pinned")
 
+    def test_glance_reddit_proxy_requires_pinned_source_ancestry(self):
+        with patch.object(watch, "api", return_value={"merged": False}) as api:
+            self.assertEqual(
+                watch.detect("glance-reddit-proxy", LOCK), "waiting-upstream"
+            )
+            api.assert_called_once_with("repos/glanceapp/glance/pulls/1142")
+        for fixed, expected in ((False, "merged-not-pinned"), (True, "PINNED-READY")):
+            with (
+                self.subTest(fixed=fixed),
+                patch.object(
+                    watch,
+                    "api",
+                    return_value={"merged": True, "merge_commit_sha": "fix"},
+                ),
+                patch.object(
+                    watch, "package_contains", return_value=fixed
+                ) as package_contains,
+            ):
+                self.assertEqual(watch.detect("glance-reddit-proxy", LOCK), expected)
+                package_contains.assert_called_once_with(
+                    "glance", "glanceapp/glance", "fix", "nix-pin"
+                )
+
     def test_packages_require_source_ancestry_not_release_date(self):
-        with patch.object(watch, "source", return_value='version = "5.9.0"; tag = "release-${finalAttrs.version}";'), patch.object(watch, "contains", return_value=False) as contains:
-            self.assertFalse(watch.package_contains("qbittorrent", "qbittorrent/qBittorrent", "fix", "pin"))
-            contains.assert_called_once_with("qbittorrent/qBittorrent", "fix", "release-5.9.0")
+        with (
+            patch.object(
+                watch,
+                "source",
+                return_value='version = "5.9.0"; tag = "release-${finalAttrs.version}";',
+            ),
+            patch.object(watch, "contains", return_value=False) as contains,
+        ):
+            self.assertFalse(
+                watch.package_contains(
+                    "qbittorrent", "qbittorrent/qBittorrent", "fix", "pin"
+                )
+            )
+            contains.assert_called_once_with(
+                "qbittorrent/qBittorrent", "fix", "release-5.9.0"
+            )
 
     def test_version_tag_expression_is_resolved_exactly(self):
-        self.assertEqual(watch.source_ref('version = "1.3.0"; tag = finalAttrs.version;'), "1.3.0")
+        self.assertEqual(
+            watch.source_ref('version = "1.3.0"; tag = finalAttrs.version;'), "1.3.0"
+        )
 
-    def test_t3code_0_1_14_requires_source_ancestry_and_distinguishes_pr_state(self):
-        unwrapped_old = 'version = "0.1.8"; tag = "v${finalAttrs.version}";'
-        unwrapped_new = 'version = "0.1.14"; tag = "v${finalAttrs.version}";'
-        with patch.object(watch, "source", return_value=unwrapped_new) as fetched, \
-                patch.object(watch, "contains", return_value=True) as contains, \
-                patch.object(watch, "api") as api:
-            self.assertEqual(watch.detect("t3code-0-1-14", LOCK), "PINNED-READY")
-            fetched.assert_called_once_with("NixOS/nixpkgs", watch.T3CODE_UNWRAPPED, "nix-pin")
-            contains.assert_called_once_with("pingdotgg/t3code", watch.T3CODE_0_1_14_COMMIT, "v0.1.14")
-            api.assert_not_called()
-        for merged, expected in ((False, "waiting-upstream"), (True, "merged-not-pinned")):
-            with self.subTest(merged=merged), \
-                    patch.object(watch, "source", return_value=unwrapped_old), \
-                    patch.object(watch, "contains", return_value=False) as contains, \
-                    patch.object(watch, "api", return_value={"merged": merged}) as api:
-                self.assertEqual(watch.detect("t3code-0-1-14", LOCK), expected)
-                contains.assert_called_once_with("pingdotgg/t3code", watch.T3CODE_0_1_14_COMMIT, "v0.1.8")
-                api.assert_called_once_with("repos/NixOS/nixpkgs/pulls/589125")
-
-    def test_t3code_0_1_14_fails_closed_on_missing_source_metadata(self):
-        with patch.object(watch, "source", return_value='pname = "t3code-unwrapped";'):
-            self.assertEqual(watch.inspect("t3code-0-1-14", LOCK), "unavailable (ValueError)")
+    def test_t3code_mcp_integration_is_a_plain_pr_wait(self):
+        merged = {"merged": True, "merge_commit_sha": "merge-sha"}
+        with patch.object(watch, "api", return_value={"merged": False}) as api:
+            self.assertEqual(
+                watch.detect("t3code-mcp-integration", LOCK), "waiting-upstream"
+            )
+            api.assert_called_once_with("repos/nix-community/home-manager/pulls/10312")
+        for included, expected in (
+            (False, "merged-not-pinned"),
+            (True, "PINNED-READY"),
+        ):
+            with (
+                self.subTest(included=included),
+                patch.object(watch, "api", return_value=merged),
+                patch.object(watch, "contains", return_value=included) as contains,
+                patch.object(watch, "source") as source,
+            ):
+                self.assertEqual(watch.detect("t3code-mcp-integration", LOCK), expected)
+                contains.assert_called_once_with(
+                    "nix-community/home-manager", "merge-sha", "hm-pin"
+                )
+                source.assert_not_called()
 
     def test_completed_reads_checked_out_tree(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(watch, "ROOT", Path(directory)), patch.object(watch, "detect") as detect:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(watch, "ROOT", Path(directory)),
+            patch.object(watch, "detect") as detect,
+        ):
             self.assertEqual(watch.inspect("tasks-org", LOCK), "completed")
             detect.assert_not_called()
 
     def test_post_lock_workarounds_have_one_removable_file(self):
         root = Path(__file__).resolve().parents[2]
-        registry = json.loads((root / "modules/aspects/upstream/watchers.json").read_text())
+        registry = json.loads(
+            (root / "modules/aspects/upstream/watchers.json").read_text()
+        )
         for name, spec in registry.items():
             if spec["mode"] != "post-lock":
                 continue
@@ -173,9 +214,7 @@ class Readiness(unittest.TestCase):
                 if not (root / relative).exists():
                     self.assertEqual(watch.inspect(name, LOCK), "completed")
 
-
-    def test_tarball_nixpkgs_lock_resolves_channel_and_rev(self):
-        commit = "b" * 40
+    def test_tarball_nixpkgs_lock_resolves_rev(self):
         pinned_rev = "c" * 40
         tarball_lock = {
             "root": "root",
@@ -195,28 +234,6 @@ class Readiness(unittest.TestCase):
             },
         }
         self.assertEqual(watch.pin(tarball_lock, "nixpkgs"), pinned_rev)
-        self.assertEqual(watch.channel_branch(tarball_lock["nodes"]["np"]), "nixos-unstable")
-
-        def api(endpoint):
-            if endpoint.endswith("releases/latest"):
-                return {"tag_name": "GE-Proton11-12", "draft": False, "prerelease": False}
-            if endpoint == "repos/NixOS/nixpkgs/commits/nixos-unstable":
-                return {"sha": "a" * 40}
-            raise AssertionError(endpoint)
-
-        with self.fsr_spec(commit), \
-                patch.object(watch, "api", side_effect=api), \
-                patch.object(watch, "contains", return_value=True), \
-                patch.object(watch, "ge_package_contains", side_effect=[True, True]) as probe:
-            self.assertEqual(watch.detect("fsr4-rdna2", tarball_lock), "PINNED-READY")
-            self.assertEqual(probe.call_args_list[0].args, ("a" * 40, commit))
-            self.assertEqual(probe.call_args_list[1].args, (pinned_rev, commit))
-
-        bad_channel = json.loads(json.dumps(tarball_lock))
-        bad_channel["nodes"]["np"]["original"]["url"] = "https://example.com/nixos-unstable/nixexprs.tar.zst"
-        with self.fsr_spec(commit), patch.object(watch, "api", side_effect=api), \
-                patch.object(watch, "contains", return_value=True):
-            self.assertEqual(watch.inspect("fsr4-rdna2", bad_channel), "unavailable (ValueError)")
 
 
 if __name__ == "__main__":

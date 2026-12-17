@@ -5,7 +5,7 @@
 }:
 {
   flake-file.inputs.hermes-agent = {
-    url = "github:NousResearch/hermes-agent/v1.0.0";
+    url = "github:NousResearch/hermes-agent";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
@@ -21,6 +21,7 @@
       den.aspects.repparw._.interactive
       den.aspects.host-backup
       den.aspects.monitoring._.backup
+      den.aspects.activity-tracking._.server
       den.aspects.nixos-services._.edge
       den.aspects.nixos-services._.market-desk
       den.aspects.nixos-services._.hermes
@@ -42,14 +43,14 @@
         imports = [ ../_services/glance.nix ];
 
         sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets/users-epsilon.sops.yaml;
+          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
           key = "repparwPasswordHash";
           neededForUsers = true;
         };
         users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
 
         sops.secrets.grafana-alert-triage-token = {
-          sopsFile = ../../secrets/grafana-alert-triage-epsilon.sops.yaml;
+          sopsFile = ../../secrets + "/${config.networking.hostName}/grafana-alert-triage.sops.yaml";
           restartUnits = [ "grafana-alert-triage.service" ];
         };
         modules.grafana-alert-triage = {
@@ -58,12 +59,17 @@
         };
 
         sops.secrets.bnaBillsEnv = {
-          sopsFile = ../../secrets/bna-bills-epsilon.sops.yaml;
+          sopsFile = ../../secrets + "/${config.networking.hostName}/bna-bills.sops.yaml";
           restartUnits = [ "bna-bills.service" ];
         };
         modules.bna-bills = {
           enable = true;
           environmentFile = config.sops.secrets.bnaBillsEnv.path;
+          paperlessMail = {
+            afterUid = 75995;
+            uidValidity = 2;
+            deliver = false;
+          };
         };
 
         modules.services.bridgePrefix = "10.231.137";
@@ -198,7 +204,6 @@
           iifname "ve-*" oifname "eth0" accept comment "container internet egress"
           iifname "eth0" oifname "ve-*" ct state established,related accept comment "container internet replies"
           iifname "ve-glance" oifname "tailscale0" ip daddr { ${config.modules.services.hostAddresses.alpha}, ${config.modules.services.hostAddresses.pi} } accept comment "glance monitor checks via tailscale"
-          iifname "ve-glance" oifname "ve-paperless" ip daddr ${config.containers.paperless.localAddress} tcp dport ${toString config.modules.services.definitions.paperless.port} accept comment "glance paperless monitor check"
           iifname "ve-hermes" oifname "tailscale0" ip daddr { ${config.modules.services.hostAddresses.alpha}, ${config.modules.services.hostAddresses.pi} } accept comment "hermes egress to home hosts via tailscale"
           iifname "tailscale0" oifname { "ve-glance", "ve-hermes" } ct state established,related accept comment "container tailscale replies"
         '';

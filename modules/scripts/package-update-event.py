@@ -25,9 +25,18 @@ ARROW = " -> "
 NONE = "<none>"
 
 RELEVANT = (
-    "linux", "mesa", "systemd", "nix",
-    "firefox", "chromium", "moonshine", "steam", "niri",
-    "neovim", "heroic", "jellyfin", "authelia",
+    "linux",
+    "mesa",
+    "systemd",
+    "nix",
+    "firefox",
+    "chromium",
+    "moonshine",
+    "steam",
+    "niri",
+    "neovim",
+    "heroic",
+    "jellyfin",
 )
 
 HOSTS = ("alpha", "pi", "epsilon")
@@ -48,17 +57,23 @@ def parse_diff(diff):
         old, separator, new = transition.partition(ARROW)
         if not separator:
             continue
-        old = ", ".join(part.strip() for part in old.replace(NONE, "").split(",") if part.strip())
-        new = ", ".join(part.strip() for part in new.replace(NONE, "").split(",") if part.strip())
+        old = ", ".join(
+            part.strip() for part in old.replace(NONE, "").split(",") if part.strip()
+        )
+        new = ", ".join(
+            part.strip() for part in new.replace(NONE, "").split(",") if part.strip()
+        )
         if not relevant(name) or name in seen:
             continue
         if not old and not new:
             continue  # pure path addition or removal, not a version transition
-        packages.append({
-            "name": name,
-            "from": old,
-            "to": new,
-        })
+        packages.append(
+            {
+                "name": name,
+                "from": old,
+                "to": new,
+            }
+        )
         seen.add(name)
         if len(packages) >= 32:
             break
@@ -82,14 +97,24 @@ def main():
         return
     timestamp_us = int(time.time() * 1_000_000)
     payload = json.dumps(
-        {"host": args.host, "revision": args.revision, "packages": packages, "timestamp_us": timestamp_us},
-        sort_keys=True, separators=(",", ":"),
+        {
+            "host": args.host,
+            "revision": args.revision,
+            "packages": packages,
+            "timestamp_us": timestamp_us,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
     ).encode()
     event_id = hashlib.sha256(
         json.dumps(
-            {"host": args.host, "revision": args.revision,
-             "packages": sorted((p["name"], p["from"], p["to"]) for p in packages)},
-            sort_keys=True, separators=(",", ":"),
+            {
+                "host": args.host,
+                "revision": args.revision,
+                "packages": sorted((p["name"], p["from"], p["to"]) for p in packages),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
         ).encode()
     ).hexdigest()
     event = json.loads(payload)

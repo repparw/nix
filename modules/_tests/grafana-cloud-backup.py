@@ -35,7 +35,10 @@ class BackupTests(unittest.TestCase):
                 self.assertEqual(manifest["dashboards"], 1)
                 self.assertIn("dashboard-fleet-permissions.json", manifest["files"])
                 self.assertIn("folder-folder-permissions.json", manifest["files"])
-                self.assertIn("decrypt=true", json.load(handle.extractfile("contact-points.json"))["fixture"])
+                self.assertIn(
+                    "decrypt=true",
+                    json.load(handle.extractfile("contact-points.json"))["fixture"],
+                )
             previous = archive.read_bytes()
 
             def failing_fetch(endpoint):
@@ -51,7 +54,9 @@ class BackupTests(unittest.TestCase):
 
     def test_redirect_cannot_forward_backup_credentials(self):
         with self.assertRaisesRegex(RuntimeError, "redirect"):
-            backup.NoRedirects().redirect_request(None, None, 302, "Found", {}, "https://other.example")
+            backup.NoRedirects().redirect_request(
+                None, None, 302, "Found", {}, "https://other.example"
+            )
 
 
 if __name__ == "__main__":

@@ -74,18 +74,27 @@ class Readiness(unittest.TestCase):
         arguments = [str(self.probe), "--state", str(state)]
         if watcher is not None:
             arguments += ["--watcher", watcher]
-        return subprocess.run(["bash", *arguments], env=self.env, text=True, capture_output=True)
+        return subprocess.run(
+            ["bash", *arguments], env=self.env, text=True, capture_output=True
+        )
 
     def run_deliver(self, state):
         script = self.root / "deliver"
-        script.write_text(DELIVER_SOURCE.replace("@FLEET_ALPHA_ADDRESS@", "alpha-fixture"))
+        script.write_text(
+            DELIVER_SOURCE.replace("@FLEET_ALPHA_ADDRESS@", "alpha-fixture")
+        )
         return subprocess.run(
-            ["bash", str(script)], env=self.env | {"FLEET_UPDATE_STATE": str(state)},
-            text=True, capture_output=True,
+            ["bash", str(script)],
+            env=self.env | {"FLEET_UPDATE_STATE": str(state)},
+            text=True,
+            capture_output=True,
         )
 
     def events(self, state):
-        events = [json.loads(p.read_text()) for p in (state / "readiness-events").glob("*.json")]
+        events = [
+            json.loads(p.read_text())
+            for p in (state / "readiness-events").glob("*.json")
+        ]
         return sorted(events, key=lambda event: event["timestamp_us"])
 
     def last(self, state, watcher):
@@ -98,28 +107,45 @@ class Readiness(unittest.TestCase):
         self.setUpProbe()
         state = self.root / "state"
         self.assertNotEqual(self.run_probe(state, watcher="nope").returncode, 0)
-        self.assertNotEqual(self.run_probe(state, watcher="moonshine-pr227-runtime; invalid").returncode, 0)
+        self.assertNotEqual(
+            self.run_probe(
+                state, watcher="moonshine-pr227-runtime; invalid"
+            ).returncode,
+            0,
+        )
 
     def test_moonshine_ready_requires_running_generated_binary(self):
         self.setUpProbe()
         broken = [
             READY_MOONSHINE.replace("service_active=true", "service_active=false"),
             READY_MOONSHINE.replace("running_exe=/nix/store/upstream", "running_exe="),
-            READY_MOONSHINE.replace("generated_binary=/nix/store/upstream", "generated_binary=/nix/store/other"),
-            READY_MOONSHINE.replace("generated_binary=/nix/store/upstream/bin/moonshine\n", ""),
+            READY_MOONSHINE.replace(
+                "generated_binary=/nix/store/upstream",
+                "generated_binary=/nix/store/other",
+            ),
+            READY_MOONSHINE.replace(
+                "generated_binary=/nix/store/upstream/bin/moonshine\n", ""
+            ),
         ]
         for i, response in enumerate(broken):
             state = self.root / f"moonshine-bad-{i}"
-            result = self.run_probe(state, watcher="moonshine-pr227-runtime", response=response)
+            result = self.run_probe(
+                state, watcher="moonshine-pr227-runtime", response=response
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.events(state)[0]["status"], "waiting")
 
     def test_moonshine_ready_is_config_match_not_test_build_absence(self):
         self.setUpProbe()
         state = self.root / "moonshine-config-match"
-        self.run_probe(state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE.replace(
-            "/nix/store/upstream/bin/moonshine", "/nix/store/test-build/bin/moonshine"
-        ))
+        self.run_probe(
+            state,
+            watcher="moonshine-pr227-runtime",
+            response=READY_MOONSHINE.replace(
+                "/nix/store/upstream/bin/moonshine",
+                "/nix/store/test-build/bin/moonshine",
+            ),
+        )
         event = self.events(state)[0]
         self.assertEqual(event["status"], "ready")
         self.assertIn("runtime matches its generated unit", event["message"])
@@ -127,42 +153,64 @@ class Readiness(unittest.TestCase):
     def test_unavailable_keeps_previous_status_and_resumes(self):
         self.setUpProbe()
         state = self.root / "state"
-        self.run_probe(state, watcher="moonshine-pr227-runtime", response=WAITING_MOONSHINE)
+        self.run_probe(
+            state, watcher="moonshine-pr227-runtime", response=WAITING_MOONSHINE
+        )
         self.assertEqual(len(self.events(state)), 1)
 
         result = self.run_probe(state, watcher="moonshine-pr227-runtime", fail=True)
-        self.assertEqual(result.returncode, 0, "an unreachable Alpha must never fail the caller")
+        self.assertEqual(
+            result.returncode, 0, "an unreachable Alpha must never fail the caller"
+        )
         self.assertIn("unavailable", result.stderr)
         self.assertEqual(len(self.events(state)), 1)
-        self.assertEqual(self.last(state, "moonshine-pr227-runtime")["status"], "waiting")
+        self.assertEqual(
+            self.last(state, "moonshine-pr227-runtime")["status"], "waiting"
+        )
 
-        self.run_probe(state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE)
+        self.run_probe(
+            state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE
+        )
         events = self.events(state)
-        self.assertEqual(len(events), 2, "resume after failure reports the pending transition")
+        self.assertEqual(
+            len(events), 2, "resume after failure reports the pending transition"
+        )
         self.assertEqual(events[1]["status"], "ready")
 
     def test_crash_after_enqueue_does_not_duplicate(self):
         self.setUpProbe()
         state = self.root / "state"
-        self.run_probe(state, watcher="moonshine-pr227-runtime", response=WAITING_MOONSHINE)
+        self.run_probe(
+            state, watcher="moonshine-pr227-runtime", response=WAITING_MOONSHINE
+        )
         self.assertEqual(len(self.events(state)), 1)
         (state / "readiness" / "last-moonshine-pr227-runtime.json").unlink()
-        self.run_probe(state, watcher="moonshine-pr227-runtime", response=WAITING_MOONSHINE)
+        self.run_probe(
+            state, watcher="moonshine-pr227-runtime", response=WAITING_MOONSHINE
+        )
         events = self.events(state)
         self.assertEqual(len(events), 1, "replayed transition must not enqueue twice")
-        self.assertEqual(self.last(state, "moonshine-pr227-runtime")["status"], "waiting")
+        self.assertEqual(
+            self.last(state, "moonshine-pr227-runtime")["status"], "waiting"
+        )
 
     def test_moonshine_reports_override_evidence_then_clear(self):
         self.setUpProbe()
         state = self.root / "state"
-        self.run_probe(state, watcher="moonshine-pr227-runtime", response=WAITING_MOONSHINE)
+        self.run_probe(
+            state, watcher="moonshine-pr227-runtime", response=WAITING_MOONSHINE
+        )
         events = self.events(state)
         self.assertEqual(events[0]["status"], "waiting")
         self.assertIn("runtime=true", events[0]["message"])
         self.assertIn("stream_active=true", events[0]["message"])
-        self.assertEqual(events[0]["evidence"]["running_exe"], "/nix/store/candidate/bin/moonshine")
+        self.assertEqual(
+            events[0]["evidence"]["running_exe"], "/nix/store/candidate/bin/moonshine"
+        )
 
-        self.run_probe(state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE)
+        self.run_probe(
+            state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE
+        )
         events = self.events(state)
         self.assertEqual(events[1]["status"], "ready")
         self.assertIn("runtime matches its generated unit", events[1]["message"])
@@ -170,7 +218,9 @@ class Readiness(unittest.TestCase):
     def test_events_carry_complete_protocol(self):
         self.setUpProbe()
         state = self.root / "state"
-        self.run_probe(state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE)
+        self.run_probe(
+            state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE
+        )
         event = self.events(state)[0]
         self.assertEqual(event["schema_version"], 1)
         self.assertEqual(event["kind"], "readiness")
@@ -181,7 +231,9 @@ class Readiness(unittest.TestCase):
     def test_deliverer_posts_once_and_acks(self):
         self.setUpProbe()
         state = self.root / "state"
-        self.run_probe(state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE)
+        self.run_probe(
+            state, watcher="moonshine-pr227-runtime", response=READY_MOONSHINE
+        )
         entries = sorted((state / "readiness-events").glob("*.json"))
         self.assertEqual(len(entries), 1)
 
@@ -193,29 +245,41 @@ class Readiness(unittest.TestCase):
         self.assertIn("post", calls[0])
         self.assertIn("ready", calls[0])
 
-        self.run_probe(state, watcher="moonshine-pr227-runtime", response=WAITING_MOONSHINE)
+        self.run_probe(
+            state, watcher="moonshine-pr227-runtime", response=WAITING_MOONSHINE
+        )
         (self.fix / "discord-calls").unlink(missing_ok=True)
         (self.fix / "discord-fails").write_text("1")
         result = self.run_deliver(state)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(list((state / "readiness-events").glob("*.json"))), 1,
-                         "a failed post must leave the exact bytes queued")
+        self.assertEqual(
+            len(list((state / "readiness-events").glob("*.json"))),
+            1,
+            "a failed post must leave the exact bytes queued",
+        )
 
         (self.fix / "discord-fails").unlink()
         (self.fix / "discord-calls").unlink(missing_ok=True)
         self.run_deliver(state)
         self.assertEqual(len(list((state / "readiness-events").glob("*.json"))), 0)
-        self.assertEqual(len((self.fix / "discord-calls").read_text().splitlines()), 1,
-                         "the retried post must happen exactly once")
+        self.assertEqual(
+            len((self.fix / "discord-calls").read_text().splitlines()),
+            1,
+            "the retried post must happen exactly once",
+        )
 
     def test_three_undelivered_transitions_remain_distinct_and_ordered(self):
         self.setUpProbe()
         state = self.root / "cycle"
         for response in (WAITING_MOONSHINE, READY_MOONSHINE, WAITING_MOONSHINE):
-            result = self.run_probe(state, watcher="moonshine-pr227-runtime", response=response)
+            result = self.run_probe(
+                state, watcher="moonshine-pr227-runtime", response=response
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
         events = self.events(state)
-        self.assertEqual([event["status"] for event in events], ["waiting", "ready", "waiting"])
+        self.assertEqual(
+            [event["status"] for event in events], ["waiting", "ready", "waiting"]
+        )
         self.assertEqual(len({event["event_id"] for event in events}), 3)
         result = self.run_deliver(state)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -230,7 +294,9 @@ class Readiness(unittest.TestCase):
         state = self.root / "state"
         (state / "readiness-events").mkdir(parents=True)
         (state / "readiness-events" / "broken.json").write_text("{not json")
-        (state / "readiness-events" / "wrong.json").write_text(json.dumps({"schema_version": 2, "kind": "readiness"}))
+        (state / "readiness-events" / "wrong.json").write_text(
+            json.dumps({"schema_version": 2, "kind": "readiness"})
+        )
         result = self.run_deliver(state)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(list((state / "readiness-events").glob("*.json"))), 2)
@@ -243,7 +309,10 @@ class Readiness(unittest.TestCase):
         outbox = state / "readiness-events"
         for status in ("waiting", "ready"):
             entry = outbox / f"retired-{status}.json"
-            event = self.events(state)[0] | {"watcher": "sonarr-jellyfin", "status": status}
+            event = self.events(state)[0] | {
+                "watcher": "sonarr-jellyfin",
+                "status": status,
+            }
             entry.write_text(json.dumps(event))
             if status == "ready":
                 entry.with_suffix(".json.posted").touch()

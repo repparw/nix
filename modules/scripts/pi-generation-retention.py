@@ -1,4 +1,5 @@
 """Prune only Pi system generations, then collect unrooted store paths."""
+
 import argparse
 import fcntl
 from pathlib import Path
@@ -43,7 +44,10 @@ def sweep_stale_roots(gcroots, protected_targets, max_age_days, now, remove):
                 try:
                     entry.unlink()
                 except OSError as error:
-                    print(f"warning: could not remove stale root {entry}: {error}", file=sys.stderr)
+                    print(
+                        f"warning: could not remove stale root {entry}: {error}",
+                        file=sys.stderr,
+                    )
                     continue
             removed.append(entry.name)
     return removed
@@ -53,9 +57,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["plan", "apply"])
     parser.add_argument("--keep", type=int, default=5)
-    parser.add_argument("--root-age", type=int, default=14,
-                        help="sweep top-level gcroot links older than this many days")
-    parser.add_argument("--profile", type=Path, default=Path("/nix/var/nix/profiles/system"))
+    parser.add_argument(
+        "--root-age",
+        type=int,
+        default=14,
+        help="sweep top-level gcroot links older than this many days",
+    )
+    parser.add_argument(
+        "--profile", type=Path, default=Path("/nix/var/nix/profiles/system")
+    )
     parser.add_argument("--current", type=Path, default=Path("/run/current-system"))
     parser.add_argument("--booted", type=Path, default=Path("/run/booted-system"))
     parser.add_argument("--gcroots", type=Path, default=Path("/nix/var/nix/gcroots"))
@@ -71,15 +81,31 @@ def main():
             print("Pi retention deferred: another fleet operation holds the lock")
             return
 
-        protected = {args.current.resolve(strict=True), args.booted.resolve(strict=True)}
-        for name, target in [("current-system", args.current), ("booted-system", args.booted)]:
-            if (args.gcroots / name).resolve(strict=True) != target.resolve(strict=True):
+        protected = {
+            args.current.resolve(strict=True),
+            args.booted.resolve(strict=True),
+        }
+        for name, target in [
+            ("current-system", args.current),
+            ("booted-system", args.booted),
+        ]:
+            if (args.gcroots / name).resolve(strict=True) != target.resolve(
+                strict=True
+            ):
                 raise ValueError(f"GC root {name} does not protect its runtime system")
         swept = sweep_stale_roots(
-            args.gcroots, protected, args.root_age, time.time(), remove=args.mode == "apply"
+            args.gcroots,
+            protected,
+            args.root_age,
+            time.time(),
+            remove=args.mode == "apply",
         )
         if swept:
-            label = "Swept stale gcroots:" if args.mode == "apply" else "Stale gcroots eligible for sweep:"
+            label = (
+                "Swept stale gcroots:"
+                if args.mode == "apply"
+                else "Stale gcroots eligible for sweep:"
+            )
             print(label, " ".join(sorted(swept)), flush=True)
         selected = args.profile.resolve(strict=True)
         generations = []
@@ -91,9 +117,12 @@ def main():
         if not generations or not any(target == selected for _, target in generations):
             raise ValueError("current profile has no valid generation link")
         generations.sort(reverse=True)
-        keep = {number for number, _ in generations[:args.keep]}
+        keep = {number for number, _ in generations[: args.keep]}
         for number, target in generations:
-            closure = {Path(path) for path in command("nix-store", "--query", "--requisites", str(target))}
+            closure = {
+                Path(path)
+                for path in command("nix-store", "--query", "--requisites", str(target))
+            }
             if target == selected or protected.intersection(closure):
                 keep.add(number)
         prune = [str(number) for number, _ in generations if number not in keep]
@@ -101,7 +130,16 @@ def main():
         print("Eligible system generations:", " ".join(prune) or "none", flush=True)
         if args.mode == "apply":
             if prune:
-                subprocess.run(["nix-env", "--profile", str(args.profile), "--delete-generations", *prune], check=True)
+                subprocess.run(
+                    [
+                        "nix-env",
+                        "--profile",
+                        str(args.profile),
+                        "--delete-generations",
+                        *prune,
+                    ],
+                    check=True,
+                )
             subprocess.run(["nix-collect-garbage"], check=True)
 
 

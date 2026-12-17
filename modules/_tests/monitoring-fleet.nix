@@ -78,6 +78,7 @@ assert lib.all (path: !(builtins.elem path persistencePaths)) [
   "/var/lib/prometheus2"
 ];
 assert lib.all (host: (cfg host).systemd.timers ? fleet-health-metrics) hosts;
+assert lib.all (host: (cfg host).environment.etc ? "ssh/authorized_keys.d/root") hosts;
 pkgs.runCommand "check-monitoring-fleet"
   {
     nativeBuildInputs = [

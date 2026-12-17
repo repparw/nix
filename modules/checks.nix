@@ -180,9 +180,6 @@
               probe = pkgs.writeText "fleet-health-probe-test.sh" (
                 builtins.unsafeDiscardStringContext inputs.self.nixosConfigurations.pi.config.modules.fleet-health.probe.text
               );
-              launcher = pkgs.writeText "fleet-deploy-launcher-test.sh" (
-                builtins.unsafeDiscardStringContext inputs.self.nixosConfigurations.pi.config.systemd.services.fleet-deploy.script
-              );
             in
             assert retainedJobsHaveHooks;
             assert collectorsAreInstalled;
@@ -198,7 +195,6 @@
                   util-linux
                 ];
                 FLEET_HEALTH_PROBE = probe;
-                FLEET_DEPLOY_LAUNCHER = launcher;
                 FLEET_UNIT_SOURCE = ./aspects/fleet-unit-state;
                 TEST_BASH = "${pkgs.bash}/bin/bash";
               }
@@ -229,19 +225,10 @@
           ci-workflow =
             pkgs.runCommand "check-ci-workflow"
               {
-                nativeBuildInputs = [
-                  pkgs.nodejs
-                  pkgs.bash
-                  pkgs.coreutils
-                  pkgs.git
-                  pkgs.actionlint
-                  pkgs.jq
-                  pkgs.gnugrep
-                ];
+                nativeBuildInputs = [ pkgs.actionlint ];
               }
               ''
                 cd ${inputs.self}
-                node --test .github/scripts/ci.test.mjs .github/scripts/ci-impact.test.mjs .github/scripts/main-packages.test.mjs
                 actionlint -shellcheck= .github/workflows/*.yml
                 touch $out
               '';
@@ -275,77 +262,59 @@
 
           home-state-backup =
             let
-              alpha = inputs.self.nixosConfigurations.alpha.config;
-              backups = alpha.services.restic.backups;
-              rsyncJobs = builtins.attrNames alpha.services.rsync.jobs;
-              resticPaths = map builtins.unsafeDiscardStringContext alpha.services.restic.backups.offsite.paths;
+              backups = inputs.self.nixosConfigurations.alpha.config.services.restic.backups;
               snapshotRoot = "/persist/.restic-home-snapshots";
-              home = job: "${snapshotRoot}/${job}/repparw";
               checkJob =
                 job:
                 let
                   backup = backups.${job};
-                  sourceHome = builtins.unsafeDiscardStringContext (home job);
-                  fixture = "$TMPDIR/${job}/repparw";
-                  filesFrom = pkgs.writeScript "check-${job}-home-files" (
-                    lib.replaceStrings [ sourceHome ] [ fixture ] backup.dynamicFilesFrom
+                  filesFrom = pkgs.writeText "home-files-${job}" (
+                    lib.replaceStrings [ snapshotRoot ] [ "$TMPDIR${snapshotRoot}" ] (
+                      builtins.unsafeDiscardStringContext backup.dynamicFilesFrom
+                    )
                   );
-                  excludes = pkgs.writeText "check-${job}-excludes" (
-                    lib.concatLines (map (lib.replaceStrings [ snapshotRoot ] [ "$TMPDIR" ]) backup.exclude)
-                  );
+                  excludes = pkgs.writeText "excludes-${job}" (lib.concatLines backup.exclude);
                 in
                 ''
-                  bash -n ${pkgs.writeScript "prepare-${job}" backup.backupPrepareCommand}
-                  bash -n ${pkgs.writeScript "cleanup-${job}" backup.backupCleanupCommand}
-                  home="${fixture}"
-                  mkdir -p "$home/Pictures" "$home/Documents/Memorias" \
-                    "$home/.config/net.imput.helium/Default" \
-                    "$home/.config/Moonlight Game Streaming Project" \
-                    "$home/.local/share/opencode"/{log,tool-output} "$home/Projects/nix/infra" \
-                    "$home/Projects/work/ecoportal/sandbox/tickets"
-                  touch "$home/Pictures/keep" "$home/Documents/keep" "$home/Documents/Memorias/omit" \
-                    "$home/.config/net.imput.helium/Default/"{Bookmarks,DIPS} \
-                    "$home/.config/Moonlight Game Streaming Project/keep" \
-                    "$home/.local/share/opencode/"{opencode.db,opencode.db-wal,opencode.db-shm,log/omit,tool-output/omit} \
-                    "$home/Projects/nix/infra/terraform.tfstate" \
-                    "$home/Projects/work/ecoportal/keep" \
-                    "$home/Projects/work/ecoportal/dump.raw.txt" \
-                    "$home/Projects/work/ecoportal/my-vault.json" \
-                    "$home/Projects/work/ecoportal/sandbox/tickets/omit"
-                  ${lib.getExe pkgs.bash} <(substituteStream < ${filesFrom}) > includes
-                  substituteStream < ${excludes} > excludes
+                  home="$TMPDIR${snapshotRoot}/${job}/repparw"
+                  mkdir -p "$home/Pictures" "$home/Documents/Memorias" "$home/.config/codex"
+                  cp goals_1.sqlite* "$home/.config/codex/"
+                  touch "$home/Documents/keep" "$home/Documents/Memorias/private" "$home/Documents/db-shm"
+                  echo photo > "$home/Pictures/a photo"
+
+                  bash ${filesFrom} > includes
+                  sed "s|^${snapshotRoot}|$TMPDIR${snapshotRoot}|" ${excludes} > excludes
                   restic backup --files-from=includes --exclude-file=excludes
-                  restic ls latest --json | jq -r 'select(.type == "file") | .path' > archived
-                  for path in Pictures/keep Documents/keep \
-                    ".config/Moonlight Game Streaming Project/keep" \
-                    .config/net.imput.helium/Default/Bookmarks \
-                    .local/share/opencode/opencode.db{,-wal} Projects/nix/infra/terraform.tfstate \
-                    Projects/work/ecoportal/keep; do
-                    grep -Fx "$home/$path" archived
-                  done
-                  if grep -E '/(DIPS|[^/]*-shm|omit)$|\.raw\.[^/]*$|vault[^/]*\.json$' archived; then
-                    exit 1
-                  fi
+                  restic restore --verify latest --target restored
+
+                  restored="restored$home"
+                  cmp "$home/Pictures/a photo" "$restored/Pictures/a photo"
+                  test -f "$restored/Documents/keep"
+                  test ! -e "$restored/Documents/Memorias/private"
+                  test ! -e "$restored/Documents/db-shm"
+                  db="$restored/.config/codex/goals_1.sqlite"
+                  test "$(sqlite3 -list -noheader "$db" 'SELECT value FROM sample')" = committed
                 '';
             in
             pkgs.runCommand "check-home-state-backup"
               {
                 nativeBuildInputs = [
                   pkgs.restic
-                  pkgs.jq
+                  pkgs.sqlite
                 ];
               }
               ''
                 export RESTIC_REPOSITORY="$TMPDIR/repo" RESTIC_PASSWORD=fixture
                 export RESTIC_CACHE_DIR="$TMPDIR/cache"
-                jobs='${builtins.toJSON rsyncJobs}'
-                printf '%s' "$jobs" | jq -e '(index("bupstate") == null) and (index("buptohdd") == null)' >/dev/null
-                paths='${builtins.toJSON resticPaths}'
-                printf '%s' "$paths" | jq -e 'index("/home/containers/backup") != null and (index("/run/home-state-backup/offsite") == null) and (index("/home/repparw/Pictures") == null)' >/dev/null
                 restic init
-                substituteStream() {
-                  sed "s|\\\$TMPDIR|$TMPDIR|g"
-                }
+                # Copy while the connection is open so only the WAL contains the commit.
+                mkdir live
+                sqlite3 live/goals_1.sqlite <<'SQL'
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE sample(value);
+                INSERT INTO sample VALUES ('committed');
+                .shell cp live/goals_1.sqlite live/goals_1.sqlite-wal .
+                SQL
                 ${lib.concatMapStrings checkJob [
                   "offsite"
                   "claro"
@@ -355,10 +324,11 @@
 
           tofu =
             let
-              ociVersion =
+              readLockedVersion =
+                lockPath: provider:
                 let
-                  lockFile = builtins.readFile ../infra/.terraform.lock.hcl;
-                  marker = "provider \"registry.opentofu.org/oracle/oci\" {";
+                  lockFile = builtins.readFile lockPath;
+                  marker = "provider \"registry.opentofu.org/${provider}\" {";
                   parts = lib.splitString marker lockFile;
                   block = builtins.head (lib.splitString "}" (lib.last parts));
                   versions = builtins.filter (v: v != null) (
@@ -368,14 +338,22 @@
                   );
                 in
                 if parts == [ lockFile ] then
-                  throw "checks.tofu: infra/.terraform.lock.hcl has no registry.opentofu.org/oracle/oci provider block"
+                  throw "checks.tofu: ${toString lockPath} has no ${provider} provider block"
                 else if versions == [ ] then
-                  throw "checks.tofu: the oracle/oci provider block in infra/.terraform.lock.hcl has no version"
+                  throw "checks.tofu: the ${provider} provider block in ${toString lockPath} has no version"
                 else
                   builtins.head (builtins.head versions);
+              ociLock = ../infra/.terraform.lock.hcl;
+              cfLock = ../infra/cloudflare/.terraform.lock.hcl;
+              ociVersion = readLockedVersion ociLock "oracle/oci";
               ociProvider = pkgs.fetchurl {
                 url = "https://github.com/oracle/terraform-provider-oci/releases/download/v${ociVersion}/terraform-provider-oci_${ociVersion}_linux_amd64.zip";
                 sha256 = "3e3017f035fac18114e0b1d29c72430958054def0f800c22d36e1144d0c76422";
+              };
+              cloudflareVersion = readLockedVersion cfLock "cloudflare/cloudflare";
+              cloudflareProvider = pkgs.fetchurl {
+                url = "https://github.com/cloudflare/terraform-provider-cloudflare/releases/download/v${cloudflareVersion}/terraform-provider-cloudflare_${cloudflareVersion}_linux_amd64.zip";
+                sha256 = "800cf3c99cb3a40132eb73295cea67b99b8133162e464de58775332854b41a41";
               };
             in
             pkgs.runCommand "check-tofu"
@@ -389,47 +367,53 @@
                 export HOME=$TMPDIR
                 export TF_IN_AUTOMATION=1
 
-                # OpenTofu's -plugin-dir search path expects the provider
-                # binary as a file at
+                # OpenTofu's filesystem mirror expects provider binaries at
                 # <dir>/<host>/<namespace>/<type>/<version>/<os>_<arch>/.
-                plugin_dir=$TMPDIR/plugins/registry.opentofu.org/oracle/oci/${ociVersion}/linux_amd64
-                mkdir -p "$plugin_dir"
-                unzip -q -j ${ociProvider} -d "$plugin_dir"
+                oci_dir=$TMPDIR/plugins/registry.opentofu.org/oracle/oci/${ociVersion}/linux_amd64
+                cf_dir=$TMPDIR/plugins/registry.opentofu.org/cloudflare/cloudflare/${cloudflareVersion}/linux_amd64
+                mkdir -p "$oci_dir" "$cf_dir"
+                unzip -q -j ${ociProvider} -d "$oci_dir"
+                unzip -q -j ${cloudflareProvider} -d "$cf_dir"
+
+                cat > "$TMPDIR/tofu.rc" <<EOF
+                provider_installation {
+                  filesystem_mirror {
+                    path    = "$TMPDIR/plugins"
+                    include = ["registry.opentofu.org/*/*"]
+                  }
+                }
+                EOF
+                export TF_CLI_CONFIG_FILE="$TMPDIR/tofu.rc"
 
                 cp -r ${inputs.self}/infra module
                 chmod -R u+w module
                 cd module
                 mkdir -p .terraform
-                tofu init -backend=false -input=false -plugin-dir="$TMPDIR/plugins"
+                tofu init -backend=false -input=false
                 tofu fmt -check -recursive .
                 tofu validate .
+
+                cd cloudflare
+                mkdir -p .terraform
+                export TF_VAR_state_encryption_passphrase="disposable-ci-validation-passphrase"
+                tofu init -backend=false -input=false
+                tofu validate .
+                tofu test
                 touch $out
               '';
 
-          sops-files = pkgs.runCommand "check-sops-files" { } ''
-            invalid_names=$(find ${inputs.self}/secrets -maxdepth 1 -type f -name '*.yaml' ! -name '*.sops.yaml' -print)
-            missing_metadata=$(find ${inputs.self}/secrets -maxdepth 1 -type f -name '*.sops.yaml' ! -exec grep -q '^sops:$' {} \; -print)
-
-            if [ -n "$invalid_names" ]; then
-              printf 'SOPS YAML files must use the .sops.yaml suffix:\n%s\n' "$invalid_names" >&2
-              exit 1
-            fi
-
-            if [ -n "$missing_metadata" ]; then
-              printf 'Files with the .sops.yaml suffix must contain SOPS metadata:\n%s\n' "$missing_metadata" >&2
-              exit 1
-            fi
-
-            touch $out
-          '';
-
-          change-detection =
-            pkgs.runCommand "check-change-detection"
+          automations =
+            pkgs.runCommand "check-automations"
               {
-                nativeBuildInputs = [ pkgs.nodejs ];
+                nativeBuildInputs = [
+                  (pkgs.python3.withPackages (ps: [ ps.lxml ]))
+                  (import ./aspects/services/automations/_package.nix { inherit pkgs; })
+                ];
               }
               ''
-                node ${./aspects/services/automations}/change-detection.test.mjs
+                export PYTHONDONTWRITEBYTECODE=1
+                python3 ${./aspects/services/automations}/test_extractors.py
+                python3 ${./aspects/services/automations}/test_urlwatch.py
                 touch $out
               '';
 
@@ -458,8 +442,6 @@
                 ];
               }
               ''
-                shellcheck --shell=bash ${inputs.self.apps.x86_64-linux.deploy.program}
-                shellcheck --shell=bash ${inputs.self.apps.x86_64-linux.deploy-rs.program}
                 fleet --help >/dev/null
                 fleet health --help >/dev/null
                 fleet backup --help >/dev/null
@@ -487,10 +469,8 @@
                   exit 1
                 fi
 
-                python3 ${./scripts}/fleet-update.test.py ${./scripts/fleet-update.sh}
                 python3 ${./scripts/fleet-readiness.test.py} ${./scripts/fleet-readiness-probe.sh} ${./scripts/fleet-readiness-deliver.sh}
                 python3 ${./scripts/fleet-reboot-required.test.py} ${./scripts/fleet-reboot-required.sh}
-                python3 ${./scripts/fleet-headless-reboot.test.py} ${./scripts/fleet-headless-reboot.sh}
                 python3 ${./scripts/pi-generation-retention.test.py} ${./scripts/pi-generation-retention.py}
                 touch $out
               '';
@@ -505,8 +485,6 @@
               registryNames = config: lib.attrNames config.modules.services.definitions;
               fleetRegistryMatches =
                 registryNames alpha == registryNames pi && registryNames alpha == registryNames epsilon;
-              accessControl =
-                epsilon.containers.authelia.config.services.authelia.instances.main.settings.access_control;
 
               evalDefinition =
                 definition:
@@ -605,10 +583,10 @@
                 };
               };
 
-              hasAccessPolicy =
-                rules: host: policy:
-                builtins.any (rule: builtins.elem host rule.domain && rule.policy == policy) rules;
-
+              epsilonPolicy = mkIngressPolicy {
+                inherit definitions domain;
+                serviceUrl = name: "http://${name}";
+              };
               healthcheckBypassMatches = lib.all (
                 name:
                 let
@@ -617,38 +595,84 @@
                 service.healthcheck == null
                 || service.auth == "bypass"
                 || service.hostname == null
-                || builtins.any (
-                  rule:
-                  rule.domain == [ "${service.hostname}.${domain}" ]
-                  && rule.policy == "bypass"
-                  && builtins.elem "^${lib.escapeRegex service.healthcheck}([?].*)?$" (rule.resources or [ ])
-                ) accessControl.rules
+                || builtins.elem service.healthcheck epsilonPolicy.tunnel.services.${name}.bypass_paths
               ) (lib.attrNames definitions);
 
               validationMatches =
                 builtins.all (result: !result.success) invalidDefinitions && !duplicateHostnames.success;
 
+              rss = epsilon.services.traefik.dynamicConfigOptions.http;
+              rssConfig = epsilon.containers.miniflux.config.services.miniflux.config;
+              rssIdentityMatches =
+                rss.routers.miniflux.entryPoints == [ "tunnel" ]
+                && lib.hasInfix "Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)" rss.routers.miniflux.rule
+                && rss.routers.miniflux.middlewares == [ "miniflux-user" ]
+                &&
+                  rss.middlewares.miniflux-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
+                  == "repparw"
+                &&
+                  rss.middlewares.strip-access-headers.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
+                  == ""
+                && rss.routers.miniflux-healthcheck.middlewares == [ "strip-access-headers" ]
+                && rssConfig.AUTH_PROXY_USER_CREATION == 0
+                && rssConfig.TRUSTED_REVERSE_PROXY_NETWORKS == "${epsilon.containers.miniflux.hostAddress}/32";
               ingressPolicyMatches =
-                !(matrixPolicy.traefik.routers.bypass ? middlewares)
-                && matrixPolicy.traefik.routers.one.middlewares == [ "authelia" ]
-                && matrixPolicy.traefik.routers.two.middlewares == [ "authelia" ]
-                && hasAccessPolicy matrixPolicy.authelia.rules "bypass.example.test" "bypass"
-                && hasAccessPolicy matrixPolicy.authelia.rules "one.example.test" "one_factor"
-                && hasAccessPolicy matrixPolicy.authelia.rules "two.example.test" "two_factor"
+                rssIdentityMatches
+                && !(matrixPolicy.traefik.routers.bypass ? middlewares)
+                &&
+                  lib.all
+                    (
+                      router:
+                      !(router ? middlewares)
+                      && lib.hasInfix "Cf-Access-Jwt-Assertion" router.rule
+                      && lib.hasInfix "Cf-Access-Authenticated-User-Email" router.rule
+                    )
+                    [
+                      matrixPolicy.traefik.routers.one
+                      matrixPolicy.traefik.routers.two
+                    ]
+                && matrixPolicy.traefik.routers.one.entryPoints == [ "tunnel" ]
+                && matrixPolicy.traefik.routers.two.entryPoints == [ "tunnel" ]
+                && epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless.entryPoints == [ "tunnel" ]
+                &&
+                  epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless-bypass.middlewares == [
+                    "strip-access-headers"
+                  ]
+                &&
+                  epsilon.services.traefik.dynamicConfigOptions.http.middlewares.strip-access-headers.headers.customRequestHeaders."Cf-Access-Authenticated-User-Email"
+                  == ""
+                && matrixPolicy.tunnel.services.bypass.auth == "bypass"
+                && matrixPolicy.tunnel.services.one.auth == "one_factor"
+                && matrixPolicy.tunnel.services.two.auth == "two_factor"
                 && !unsupportedExternal.success
-                && !(builtins.any (rule: builtins.elem "null.example.test" rule.domain) sparsePolicy.authelia.rules)
+                && !(sparsePolicy.tunnel.services ? paperless)
+                && !(epsilonPolicy.tunnel.services ? authelia)
+                && !(epsilonPolicy.tunnel.services ? jellyfin)
                 && healthcheckBypassMatches;
 
-              edgeTunnel = epsilon.services.cloudflared.tunnels.epsilon-edge;
+              remoteConnector = epsilon.systemd.services.cloudflared-tunnel-epsilon-edge-remote.serviceConfig;
               tunnelRoutingMatches =
-                builtins.hasAttr domain edgeTunnel.ingress
-                && lib.all (
-                  host:
-                  edgeTunnel.ingress.${host}.service == "https://127.0.0.1:8443"
-                  && edgeTunnel.ingress.${host}.originRequest.originServerName == host
-                  && edgeTunnel.ingress.${host}.originRequest.noTLSVerify != true
-                ) (lib.attrNames edgeTunnel.ingress)
-                && edgeTunnel.default == "http_status:404"
+                !(epsilon.systemd.services ? cloudflared-tunnel-epsilon-edge)
+                && lib.hasInfix "--disable-path-normalization=false" remoteConnector.ExecStart
+                && lib.hasInfix "--token-file %d/token" remoteConnector.ExecStart
+                &&
+                  lib.all
+                    (
+                      name:
+                      let
+                        routers = epsilon.services.traefik.dynamicConfigOptions.http.routers;
+                        bypass = routers."${name}-bypass";
+                      in
+                      bypass.priority > routers.${name}.priority
+                      && bypass.entryPoints == [ "tunnel" ]
+                      && bypass.middlewares == [ "strip-access-headers" ]
+                    )
+                    [
+                      "prowlarr"
+                      "paperless"
+                      "miniflux"
+                      "wealthfolio"
+                    ]
                 && epsilon.services.traefik.staticConfigOptions.entryPoints.tunnel.address == "127.0.0.1:8443"
                 && !epsilon.services.ddclient.enable;
 

@@ -64,21 +64,30 @@ The state records resource identities and the last applied state. Treat it as
 sensitive and keep it out of Git.
 
 After an apply, import, or state repair, run
-`sudo systemctl start --wait restic-backups-offsite.service`. The job checks
-the captured OpenTofu state for a lock, invalid JSON, and the disappearance
-of previously seen files.
+`sudo systemctl start --wait restic-backups-offsite.service` separately from
+OpenTofu. The job rejects locked, malformed or previously seen but missing
+OCI and router state. Cloudflare uses [encrypted state](../../infra/cloudflare/README.md#encrypted-state-recovery)
+and requires its passphrase for validation.
 
-To recover, follow the isolated Restic restore procedure below. In a new archive,
-look under `persist/.restic-home-snapshots/<job>/repparw/`, where `<job>` is
-`offsite` or `claro`. Inspect `Projects/nix/infra/terraform.tfstate` with
+To recover, locate the [archived home](#recover-alpha-home-files) in an
+isolated restore. Inspect `Projects/nix/infra/terraform.tfstate` with
 `tofu state list -state=...` before replacing the live file. Prefer a verified
 snapshot over an import, which can adopt out-of-band drift as the new baseline.
+
+## Recover Alpha home files
+
+Use `restic ls "$SNAPSHOT_ID"` to identify the layout before restoring into
+an isolated directory. New archives keep selected home files together under
+`persist/.restic-home-snapshots/<job>/repparw/`, where `<job>` is `offsite`
+or `claro`. Restic groups snapshots by host and path list for retention, so
+the old layout can retain its own recovery points after the switch.
 
 For SQLite recovery, copy the database and any captured `-wal` or `-journal`
 files together into a writable isolation directory. SQLite rebuilds the
 `-shm` file as needed. For older archives, restore ordinary files from
 `home/repparw/` and merge any corresponding SQLite exports from
-`run/home-state-backup/offsite/` before restoring the application.
+`run/home-state-backup/offsite/` before restoring the application. Run
+`sqlite3 "$DB" 'PRAGMA integrity_check;'` on the isolated copy and expect `ok`.
 
 A power loss can leave a snapshot under `/persist/.restic-home-snapshots`. The
 next run of the corresponding job deletes its stale read-only snapshot before

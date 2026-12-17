@@ -65,7 +65,9 @@ def ingest_event(home, raw, namespace, decode):
     private_dir(receipts)
     destination = inbox / (event["event_id"] + ".json")
     receipt = receipts / destination.name
-    canonical = json.dumps(event, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    canonical = json.dumps(
+        event, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode()
 
     # Use a relative path after privilege drop; mkstemp resolves private ancestors
     # to an absolute path, which may no longer be accessible.

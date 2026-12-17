@@ -1,58 +1,42 @@
 ---
 name: manage-page-watchers
-description: Add, change, or troubleshoot web-page change detection in the fleet automations service, including value extraction, runtime overrides, saved baselines, and notifications.
+description: Add or debug HTTP page watchers, runtime overrides, silent baselines and failed Discord deliveries on Epsilon.
 ---
 
 # Manage page watchers
 
-Use this skill for watchers that detect changes on HTTP pages. For upstream
-dependency fixes and for retiring workarounds, use
-[watch-upstream](../watch-upstream/SKILL.md).
+For upstream dependency fixes, use [watch-upstream](../watch-upstream/SKILL.md).
 
-## Edit and test a watcher
+## Change a watcher
 
-Start with the watcher helpers and `defaultWatchers` in
-[automations.nix](../../../modules/aspects/services/automations.nix). Then read
-the [implementation](../../../modules/aspects/services/automations/change-detection.mjs)
-and its [tests](../../../modules/aspects/services/automations/change-detection.test.mjs).
+Edit the [defaults](../../../modules/aspects/services/automations/_package.nix)
+or the runtime array in `/home/containers/config/automations/change-watchers.json`.
+Keep the file in place with `[]` when there are no overrides. An entry replaces
+the entire default with the same slug. Use `{"slug":"example","enabled":false}`
+to disable one. Removing that override restores the default.
 
-Keep the slug of an existing watcher so its history stays useful. For a new
-watcher, pick a unique slug and extract a stable value from the page, such as a
-version number. Inspect the response using the watcher's real URL and transport.
-Set `fetcher = "curl"` when Node fetch returns different content than curl.
-Use only the arguments the helper supports. When the fetch URL and the
-notification URL differ, use `fetchUrl` for extraction and `url` for the link
-people open.
+Keep the visible URL stable. urlwatch uses it for cache identity, so two
+active jobs must have distinct visible URLs. Set `fetchUrl` when the request
+target differs. Keep credentials out of reports and URLs.
 
-Give a custom extractor validation, display formatting, and test fixtures for
-both expected and malformed responses. If the content is invalid, the extractor
-must fail instead of returning a value it made up. Run the tests from the
-repository root:
+Require extractors to exit nonzero without printing a value on incomplete
+pages. Add malformed and successful fixtures. Run the packaged command with
+loopback pages and stub Discord through the flake check.
 
 ```sh
-node --test modules/aspects/services/automations/change-detection.test.mjs
+nix build --no-link --no-update-lock-file -L .#checks.x86_64-linux.automations
 ```
 
-To check generated configuration and builds, use
-[verify-fleet-change](../verify-fleet-change/SKILL.md). For authorized
-activation and runtime checks, use
-[fleet-operations](../fleet-operations/SKILL.md).
+## Diagnose delivery
 
-A live run of `change-detection.service` can post to Discord. Local fixtures do
-not need a live notification. In an authorized live check, read the journal and
-`change-detection.timer`, confirm the result is what you intended, and
-afterward remove any temporary override you added to test delivery.
+The first successful observation of a new location is silent. The old
+`change-detection-state.json` remains available for rollback. Preserve
+`cache.db` when correcting a parser so changes remain visible.
 
-## Diagnose overrides and baselines
+After three consecutive failures, urlwatch reports the error to Discord.
+A failed Discord post leaves a private `pending-*.txt` report for the next
+run. Preserve these files. A restart after Discord accepts a message but
+before the file is removed can repeat that message.
 
-The file `/home/containers/config/automations/change-watchers.json` must exist.
-With no overrides, it contains `[]`. An entry replaces the whole default that
-has the same slug. To disable a default, add
-`{"slug":"example-watcher","enabled":false}` to the override array.
-
-The adjacent `change-detection-state.json` holds the baselines. A new slug sets
-its baseline without notifying. Later value changes notify. A fetch or
-extraction failure can stop the watchers that run after it. Before you change
-patterns or state, inspect the response, the journal, and the overrides. Narrow
-a noisy extraction to the field you care about. When you fix a URL or parser
-failure, keep the existing baselines.
+Use [fleet-operations](../fleet-operations/SKILL.md) for authorized live
+checks. Starting the service can deliver every queued report.

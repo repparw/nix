@@ -18,7 +18,7 @@
       den.aspects.nixos-services._.homeassistant
       den.aspects.nixos-services._.fleet-health
       den.aspects.nixos-services._.fleet-readiness
-      den.aspects.fleet-controller
+      den.aspects.nixos-services._.reddit-proxy
       den.aspects.pi-generation-retention
       den.aspects.lan-edge
     ];
@@ -32,12 +32,13 @@
       }:
       {
         sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets/users-pi.sops.yaml;
+          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
           key = "repparwPasswordHash";
           neededForUsers = true;
         };
 
         modules.fleet-readiness.enable = true;
+        modules.reddit-proxy.enable = true;
         modules.monitoring.health.disks = [
           {
             mount = "/persist";
@@ -75,9 +76,8 @@
         #    unreachable while the link reports up -- a link down/up resets
         #    the stalled GEM and always recovers (dtype.org; their same
         #    watchdog was the primary protection before their driver patch).
-        #    Skipped while the fleet deploy controller is mid-transaction:
-        #    a bounce would sever its ssh session to the host being
-        #    activated.
+        #    Not deferred for an in-flight nixos-upgrade: if eth0 is wedged
+        #    the upgrade cannot fetch/build either, so bounce regardless.
         systemd.services.eth0-rp1-tx-mitigation = {
           description = "Disable TSO and scatter-gather on eth0 (RP1 macb TX stall mitigation)";
           after = [ "network-pre.target" ];
@@ -113,9 +113,6 @@
                 fi
               fi
               ip -o link show eth0 | grep -q 'state UP' || exit 0
-              if systemctl -q is-active fleet-deploy-run.service; then
-                exit 0
-              fi
               gw=$(ip -4 route show default | awk '{print $3; exit}')
               [ -n "$gw" ] || exit 0
               if ! ping -c 3 -W 2 -I eth0 "$gw" >/dev/null 2>&1; then
@@ -293,6 +290,11 @@
         hardware.bluetooth.enable = true;
 
         nixpkgs.hostPlatform = lib.mkDefault "aarch64-linux";
+
+        services.tailscale = {
+          useRoutingFeatures = "server";
+          extraSetFlags = [ "--advertise-exit-node" ];
+        };
 
         networking = {
           nat = {
