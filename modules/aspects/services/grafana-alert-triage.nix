@@ -44,7 +44,13 @@
         systemd.services.grafana-alert-triage = {
           description = "Authenticated Grafana Cloud alert intake for Hermes";
           wantedBy = [ "multi-user.target" ];
-          after = [ "network.target" ];
+          # The shifted UID exists only while systemd-machined has the container
+          # registered, so an activation that restarts both must order this after it.
+          requires = [ "container@hermes.service" ];
+          after = [
+            "network.target"
+            "container@hermes.service"
+          ];
           serviceConfig = {
             Type = "simple";
             User = hermesHostUid;
