@@ -63,9 +63,10 @@ does not change live hosts.
 
 ## Storage and firmware safeguards
 
-Pi's generation cleanup protects active, selected and controller-rooted
-rollback systems. Use `pi-generation-retention plan` before an authorized
-cleanup, not `nix-collect-garbage -d`, which bypasses that policy.
+Hosts with bounded generation retention (Pi and Epsilon) protect active,
+selected, and controller-rooted rollback systems. Use
+`generation-retention plan` before an authorized cleanup, not
+`nix-collect-garbage -d`, which bypasses that policy.
 An interrupted Btrfs balance can continue in the kernel; inspect the device
 before retrying.
 

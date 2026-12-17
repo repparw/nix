@@ -472,9 +472,30 @@
 
                 python3 ${./scripts/fleet-readiness.test.py} ${./scripts/fleet-readiness-probe.sh} ${./scripts/fleet-readiness-deliver.sh}
                 python3 ${./scripts/fleet-reboot-required.test.py} ${./scripts/fleet-reboot-required.sh}
-                python3 ${./scripts/pi-generation-retention.test.py} ${./scripts/pi-generation-retention.py}
+                python3 ${./scripts/generation-retention.test.py} ${./scripts/generation-retention.py}
                 touch $out
               '';
+
+          generation-retention =
+            let
+              pi = inputs.self.nixosConfigurations.pi.config;
+              epsilon = inputs.self.nixosConfigurations.epsilon.config;
+              piMatches =
+                pi.nix.gc.dates == "daily"
+                && pi.nix.gc.options == ""
+                && lib.hasInfix "apply --keep 3 --root-age 14" pi.systemd.services.nix-gc.script
+                && pi.services.journald.settings.Journal.SystemMaxUse == "64M";
+              epsilonMatches =
+                epsilon.nix.gc.dates == "daily"
+                && epsilon.nix.gc.options == ""
+                && lib.hasInfix "apply --keep 5 --root-age 14" epsilon.systemd.services.nix-gc.script
+                && epsilon.services.journald.settings.Journal.SystemMaxUse == "512M";
+            in
+            assert piMatches;
+            assert epsilonMatches;
+            pkgs.runCommand "check-generation-retention" { } ''
+              touch $out
+            '';
 
           service-definitions =
             let

@@ -100,14 +100,14 @@ needed.
 
 ## Maintain only the requested resource
 
-Preview Pi generation retention first (on Pi):
+Preview generation retention first (on hosts using bounded retention, e.g. Pi or Epsilon):
 
 ```sh
-pi-generation-retention plan
+generation-retention plan
 ```
 
 Apply retention or run `nix-gc.service` only with authorization. Avoid
-`nix-collect-garbage -d`, which bypasses Pi's retention policy.
+`nix-collect-garbage -d`, which bypasses the host's retention policy.
 For firmware, inspect with `fwupdmgr get-updates`; refresh, installation,
 and any required restart must be separately scheduled and authorized.
 Use the [storage/firmware reference](../../../docs/runbooks/fleet-operations.md#storage-and-firmware-safeguards)

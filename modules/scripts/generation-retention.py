@@ -1,4 +1,4 @@
-"""Prune only Pi system generations, then collect unrooted store paths."""
+"""Prune system generations, then collect unrooted store paths."""
 
 import argparse
 import fcntl
@@ -78,7 +78,9 @@ def main():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            print("Pi retention deferred: another fleet operation holds the lock")
+            print(
+                "Generation retention deferred: another fleet operation holds the lock"
+            )
             return
 
         protected = {
@@ -147,5 +149,5 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        print(f"Pi retention aborted: {error}", file=sys.stderr)
+        print(f"Generation retention aborted: {error}", file=sys.stderr)
         sys.exit(1)

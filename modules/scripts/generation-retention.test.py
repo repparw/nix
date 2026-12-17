@@ -89,7 +89,7 @@ class Retention(unittest.TestCase):
             "PATH": str(self.bin) + ":" + os.environ["PATH"],
         }
 
-    def run_cli(self, mode="apply", **env):
+    def run_cli(self, mode="apply", extra_args=(), **env):
         result = subprocess.run(
             [
                 PYTHON,
@@ -105,6 +105,7 @@ class Retention(unittest.TestCase):
                 str(self.gcroots),
                 "--lock",
                 str(self.root / "lock"),
+                *extra_args,
             ],
             env=self.env | env,
             capture_output=True,
@@ -222,6 +223,41 @@ class Retention(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("deferred", result.stdout)
         self.assertEqual(self.calls, [])
+
+    def test_custom_keep_count_retains_requested_generations_and_runtime(self):
+        result = self.run_cli(extra_args=("--keep", "3"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        retained = sorted(
+            path.name for path in self.profile.parent.glob("system-*-link")
+        )
+        self.assertEqual(
+            retained,
+            [
+                "system-1-link",
+                "system-2-link",
+                "system-6-link",
+                "system-7-link",
+                "system-8-link",
+            ],
+        )
+
+    def test_keep_below_two_is_rejected(self):
+        result = self.run_cli(extra_args=("--keep", "1"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("at least two", result.stderr)
+        self.assertEqual(self.calls, [])
+
+    def test_custom_root_age_controls_stale_sweep(self):
+        five_days_old = self.gcroots / "five-day-root"
+        five_days_old.symlink_to(self.targets[5])
+        ts = time.time() - 5 * 86400
+        os.utime(five_days_old, ns=(int(ts * 1e9),) * 2, follow_symlinks=False)
+        result = self.run_cli(extra_args=("--root-age", "14"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(five_days_old.exists())
+        result = self.run_cli(extra_args=("--root-age", "3"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(five_days_old.exists())
 
 
 if __name__ == "__main__":

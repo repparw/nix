@@ -19,7 +19,7 @@
       den.aspects.nixos-services._.fleet-health
       den.aspects.nixos-services._.fleet-readiness
       den.aspects.nixos-services._.reddit-proxy
-      den.aspects.pi-generation-retention
+      den.aspects.generation-retention
       den.aspects.lan-edge
     ];
 
@@ -39,6 +39,11 @@
 
         modules.fleet-readiness.enable = true;
         modules.reddit-proxy.enable = true;
+        # Three generations: current, booted, and one rollback. The 40G nvme
+        # cannot hold five closures plus the working set for a deploy
+        # (observed 2026-11-10 to 11-11: builds ENOSPC or the min-free
+        # auto-GC deletes in-flight substitutes mid-build).
+        modules.generation-retention.keep = 3;
         modules.monitoring.health.disks = [
           {
             mount = "/persist";
