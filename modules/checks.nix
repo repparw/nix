@@ -283,7 +283,7 @@
                 stateRoot = "/tmp/home-state-fixture-root";
                 persistentStateDir = "/tmp/home-state-fixture-persistent";
                 paths = [
-                  ".config/vesktop/settings.json"
+                  ".config/discord/settings.json"
                   ".config/net.imput.helium/Default/Bookmarks"
                   ".local/share/opencode/"
                   "Projects/nix/infra/terraform.tfstate"
@@ -320,11 +320,11 @@
                                 home=/tmp/home-state-fixture-home
                                 state_root=/tmp/home-state-fixture-root
                                 rm -rf /tmp/home-state-fixture-*
-                                mkdir -p "$home/.config/vesktop" \
+                                mkdir -p "$home/.config/discord" \
                                   "$home/.config/net.imput.helium/Default" \
                                   "$home/.local/share/opencode/log" \
                                   "$home/Projects/nix/infra" "$state_root"
-                                printf '{}' > "$home/.config/vesktop/settings.json"
+                                printf '{}' > "$home/.config/discord/settings.json"
                                 printf '{"roots":{}}\n' > "$home/.config/net.imput.helium/Default/Bookmarks"
                                 printf '{"version":4,"serial":1,"resources":[]}\n' > "$home/Projects/nix/infra/terraform.tfstate"
                                 printf 'log' > "$home/.local/share/opencode/log/current.log"
@@ -367,7 +367,7 @@
                                 staged="$state_root/offsite"
                                 test -f "$staged/.export-complete"
                                 jq -e '.status == "complete"' "$staged/.export-status.json" >/dev/null
-                                test ! -e "$staged/.config/vesktop/settings.json"
+                                test ! -e "$staged/.config/discord/settings.json"
                                 test ! -e "$staged/Projects/nix/infra/terraform.tfstate"
                                 test ! -e "$staged/.config/net.imput.helium/Default/Bookmarks"
                                 test ! -e "$staged/.config/net.imput.helium/Default/DIPS"
@@ -383,7 +383,7 @@
                 paths = set(Path(os.fsdecode(part)) for part in
                             Path(sys.argv[2]).read_bytes().split(b"\0") if part)
                 expected = {
-                    home / ".config/vesktop/settings.json",
+                    home / ".config/discord/settings.json",
                     home / ".config/net.imput.helium/Default/Bookmarks",
                     home / "Projects/nix/infra/terraform.tfstate",
                     home / ".local/share/opencode",
