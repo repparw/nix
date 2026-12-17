@@ -124,7 +124,7 @@ class NotifyTest(unittest.TestCase):
     def test_gog_login_and_captcha_include_show_flag(self):
         (self.state / "logs" / "gog.status").write_text("1\n")
         (self.state / "logs" / "gog.log").write_text(
-            "Not signed in anymore\nCAPTCHA challenge\n"
+            "GOG: saved session expired; headed login required.\nCAPTCHA challenge\n"
         )
         result = self.run_notify(service_result="exit-code")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -141,6 +141,21 @@ class NotifyTest(unittest.TestCase):
         )
         self.assertNotIn("during the run", msg)
         self.assertNotIn("while the run is waiting", msg)
+
+    def test_gog_expired_session_alone_reports_login_hint(self):
+        (self.state / "logs" / "gog.status").write_text("1\n")
+        (self.state / "logs" / "gog.log").write_text(
+            "Error: GOG: saved session expired; headed login required.\n"
+        )
+        result = self.run_notify(service_result="exit-code")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        msg = self.messages()[0]
+        self.assertIn(
+            "gog needs login: start an opt-in VNC recovery run with "
+            "FGC_ENABLE_VNC=1 and SHOW=1 (see docs/services/free-games-claimer.md).",
+            msg,
+        )
+        self.assertNotIn("captcha", msg.lower())
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ for store in epic-games gog; do
   if [ "$store" = "gog" ]; then
     recovery_env="FGC_ENABLE_VNC=1 and SHOW=1"
   fi
-  if [ "$status" != 0 ] && grep -q "Not signed in anymore" "$logs/$store.log" 2>/dev/null; then
+  if [ "$status" != 0 ] && grep -Eq "Not signed in anymore|GOG: saved session expired; headed login required\." "$logs/$store.log" 2>/dev/null; then
     lines+=("$store needs login: start an opt-in VNC recovery run with $recovery_env (see docs/services/free-games-claimer.md).")
   fi
   if [ "$status" != 0 ] && grep -qi "captcha" "$logs/$store.log" 2>/dev/null; then

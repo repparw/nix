@@ -28,18 +28,19 @@ sets `FGC_ENABLE_VNC=1` (and `SHOW=1` if recovering GOG so its browser is
 visible) and automatically removes only that drop-in when the run exits.
 Starting the service changes live state, so get authorization first.
 
-Forward loopback port 5900 in one terminal, start the one-shot recovery run in
-a second terminal, and read the per-run mode `0600` password from
-`$FGC_STATE_DIR/vnc.passwd` (default
+Forward loopback port 5900 in one terminal, open a root shell on `pi` in a
+second terminal and run the one-shot recovery subshell block there, and read the
+per-run mode `0600` password as `fgc` from `$FGC_STATE_DIR/vnc.passwd` (default
 `/home/containers/config/free-games-claimer/vnc.passwd`) and connect in a third:
 
 ```sh
 # Terminal 1: forward loopback VNC port
 ssh -N -L 5900:127.0.0.1:5900 pi
 
-# Terminal 2: one-shot recovery run (cleans up only vnc-recovery.conf on exit)
-# Add `Environment=SHOW=1\n` as well when recovering GOG.
-ssh -t pi sudo bash -c '
+# Terminal 2: open a root shell on pi, then paste the subshell block below
+# (cleans up only vnc-recovery.conf on exit; add `Environment=SHOW=1\n` for GOG)
+ssh -t pi sudo -i
+(
   set -euo pipefail
   dropin=/run/systemd/system/free-games-claimer.service.d/vnc-recovery.conf
   cleanup() {
@@ -48,15 +49,15 @@ ssh -t pi sudo bash -c '
     systemctl daemon-reload
   }
   trap cleanup EXIT
-  trap "exit 1" INT TERM HUP
+  trap 'exit 1' INT TERM HUP
   install -d /run/systemd/system/free-games-claimer.service.d
-  printf "[Service]\nEnvironment=FGC_ENABLE_VNC=1\n" > "$dropin"
+  printf '[Service]\nEnvironment=FGC_ENABLE_VNC=1\n' > "$dropin"
   systemctl daemon-reload
   systemctl start free-games-claimer.service
-'
+)
 
-# Terminal 3: read the per-run password and connect
-ssh -t pi sudo cat /home/containers/config/free-games-claimer/vnc.passwd
+# Terminal 3: read the per-run password as fgc and connect
+ssh -t pi sudo -u fgc cat -- /home/containers/config/free-games-claimer/vnc.passwd
 nix shell nixpkgs#tigervnc -c vncviewer localhost:5900
 ```
 
@@ -68,7 +69,8 @@ shell was killed abruptly before cleanup ran, remove only the named drop-in
 directly (avoid `systemctl revert`, which removes unrelated overrides):
 
 ```sh
-ssh -t pi sudo bash -c 'rm -f /run/systemd/system/free-games-claimer.service.d/vnc-recovery.conf && systemctl daemon-reload'
+ssh -t pi sudo rm -f /run/systemd/system/free-games-claimer.service.d/vnc-recovery.conf
+ssh -t pi sudo systemctl daemon-reload
 ```
 
 VNC is unavailable outside an opt-in recovery run, and `vnc.passwd` is removed

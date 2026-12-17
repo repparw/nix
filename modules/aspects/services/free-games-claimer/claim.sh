@@ -20,6 +20,7 @@ done
 xvfb_pid=
 vnc_pid=
 vnc_passwd=
+vnc_ready=
 # shellcheck disable=SC2329
 cleanup() {
   if [ -n "$vnc_pid" ]; then
@@ -27,6 +28,9 @@ cleanup() {
   fi
   if [ -n "$vnc_passwd" ]; then
     rm -f "$vnc_passwd"
+  fi
+  if [ -n "$vnc_ready" ]; then
+    rm -f "$vnc_ready"
   fi
   if [ -n "$xvfb_pid" ]; then
     kill "$xvfb_pid" 2>/dev/null || true
@@ -48,13 +52,26 @@ if [ ! -S /tmp/.X11-unix/X99 ]; then
 fi
 if [ "${FGC_ENABLE_VNC:-0}" = "1" ]; then
   vnc_passwd="$state/vnc.passwd"
+  vnc_ready="$state/vnc.ready"
   (
     umask 077
-    rm -f "$vnc_passwd"
+    rm -f "$vnc_passwd" "$vnc_ready"
     head -c 6 /dev/urandom | base64 | tr '/+' '09' >"$vnc_passwd"
   )
-  x11vnc -display :99 -localhost -forever -passwdfile "$vnc_passwd" -rfbport 5900 -quiet &
+  x11vnc -display :99 -localhost -forever -passwdfile "$vnc_passwd" -rfbport 5900 -flag "$vnc_ready" -quiet &
   vnc_pid=$!
+  for _ in $(seq 1 50); do
+    [ -s "$vnc_ready" ] && break
+    if ! kill -0 "$vnc_pid" 2>/dev/null; then
+      echo "x11vnc failed to start" >&2
+      exit 1
+    fi
+    sleep 0.1
+  done
+  if [ ! -s "$vnc_ready" ] || ! kill -0 "$vnc_pid" 2>/dev/null; then
+    echo "x11vnc failed to start" >&2
+    exit 1
+  fi
 fi
 
 rc=0
