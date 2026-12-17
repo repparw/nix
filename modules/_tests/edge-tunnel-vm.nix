@@ -1,6 +1,24 @@
 { inputs, pkgs, ... }:
 let
   epsilon = inputs.self.nixosConfigurations.epsilon.config;
+  mockServer = pkgs.writeText "mock-traefik-tunnel.py" ''
+    import http.server
+    import socketserver
+
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok\n")
+
+        def log_message(self, format, *args):
+            pass
+
+
+    socketserver.TCPServer.allow_reuse_address = True
+    http.server.ThreadingHTTPServer(("127.0.0.1", 8443), Handler).serve_forever()
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "edge-tunnel-listener-isolation";
@@ -20,7 +38,7 @@ pkgs.testers.runNixOSTest {
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
         DynamicUser = true;
-        ExecStart = "${pkgs.python3}/bin/python3 -c 'import http.server, socketserver; socketserver.TCPServer.allow_reuse_address = True; s = http.server.ThreadingHTTPServer((\"127.0.0.1\", 8443), type(\"H\", (http.server.BaseHTTPRequestHandler,), {\"do_GET\": lambda self: (self.send_response(200), self.end_headers(), self.wfile.write(b\"ok\\n\")), \"log_message\": lambda *a: None})); s.serve_forever()'";
+        ExecStart = "${pkgs.python3}/bin/python3 ${mockServer}";
       };
     };
     environment.systemPackages = [
