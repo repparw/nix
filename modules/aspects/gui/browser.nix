@@ -346,6 +346,14 @@ in
       {
         imports = [ inputs.helium-nix.homeModules.default ];
 
+        # Keep bookmarks, preferences and sessions without cookies or tracking databases.
+        home.backup.paths = [
+          ".config/net.imput.helium/Default/Bookmarks"
+          ".config/net.imput.helium/Default/Preferences"
+          ".config/net.imput.helium/Default/Sessions"
+          ".config/net.imput.helium/Local State"
+        ];
+
         home.packages = [
           (pkgs.writeShellScriptBin "helium-ecoportal" ''
             exec ${heliumPackage}/bin/helium \

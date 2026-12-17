@@ -2,6 +2,31 @@
 {
   den.aspects.backup = {
     includes = [ den.aspects.backup._.restic ];
+
+    provides.home.homeManager =
+      { lib, ... }:
+      let
+        homePaths =
+          description:
+          lib.mkOption {
+            inherit description;
+            type = lib.types.listOf (
+              lib.types.addCheck (lib.types.strMatching "[^\r\n]+") (
+                path: lib.path.subpath.isValid path && lib.path.subpath.components path != [ ]
+              )
+            );
+            default = [ ];
+            apply =
+              paths: lib.unique (map (path: lib.concatStringsSep "/" (lib.path.subpath.components path)) paths);
+          };
+      in
+      {
+        options.home.backup = {
+          paths = homePaths "Files and directories relative to the user's home for hosts with selective backups.";
+          excludes = homePaths "Home-relative Restic exclusion patterns for hosts with selective backups.";
+        };
+      };
+
     nixos =
       {
         config,

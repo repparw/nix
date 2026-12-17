@@ -31,52 +31,12 @@
       let
         home = config.users.users.repparw.home;
         btrfsRootDevice = "/dev/disk/by-uuid/1337eff3-56ef-4918-8726-b5d0f3c3c041";
-        homeState = [
-          ".config/moonshine/"
-          ".config/kdeconnect/"
-          ".config/vicinae/settings.json"
-          ".config/unity3d/"
-          ".config/Wasteland3/"
-          ".config/Loop_Hero/"
-          ".config/Zelda64Recompiled/"
-          ".config/godot/"
-          ".config/discord/settings.json"
-          ".config/Moonlight Game Streaming Project/"
-          ".config/codex/config.toml"
-          ".config/codex/skills/"
-          ".config/codex/plugins/"
-          ".config/codex/goals_1.sqlite"
-          ".config/codex/goals_1.sqlite-wal"
-          ".config/codex/goals_1.sqlite-journal"
-          ".t3/workflows/"
-          ".config/opencode/plugins/"
-          # Only personal Helium state worth recovering. Excludes cookies,
-          # DIPS, caches and other live Chromium databases.
-          ".config/net.imput.helium/Default/Bookmarks"
-          ".config/net.imput.helium/Default/Preferences"
-          ".config/net.imput.helium/Default/Sessions/"
-          ".config/net.imput.helium/Local State"
-          ".config/fish/fish_variables"
-          ".config/mpv/watch_later"
-          ".config/Raspberry Pi/Raspberry Pi Imager.conf"
-          ".local/share/vicinae/metadata.json"
-          ".local/share/vicinae/script-metadata.json"
-          ".local/share/fish/fish_history"
-          ".local/share/tmux/resurrect/"
-          ".local/state/nvim/undo/"
-          ".local/state/nvim/shada"
-          ".local/state/nvim/file_frecency.bin"
-          ".local/state/nvim/avante/"
-          ".local/share/shadPS4/savedata/"
-          ".local/share/shadPS4/keys.json"
-          ".config/bbport-launcher/"
-          "Games/bbport/source/data/bbport.ini"
-          "Games/bbport/source/data/user/"
+        homeBackup = config.home-manager.users.repparw.home.backup;
+        projectState = [
           # Cloudflare encrypts its state, so the plaintext OpenTofu checks do not apply.
           "Projects/nix/infra/cloudflare/terraform.tfstate"
           "Projects/nix/infra/router/inventory.auto.tfvars"
-          "Projects/work/ecoportal/"
-          ".local/share/opencode/"
+          "Projects/work/ecoportal"
         ];
         criticalHomeState = [
           "Projects/nix/infra/terraform.tfstate"
@@ -148,9 +108,7 @@
               fi
               printf '%s\n' "$directory"
             done
-            for relative in ${
-              lib.escapeShellArgs (map (lib.removeSuffix "/") (homeState ++ criticalHomeState))
-            }; do
+            for relative in ${lib.escapeShellArgs (homeBackup.paths ++ projectState ++ criticalHomeState)}; do
               path="$home/$relative"
               if [[ -e "$path" || -L "$path" ]] &&
                  [[ "$(realpath -e -- "''${path%/*}")" == "''${path%/*}" ]]; then
@@ -178,16 +136,16 @@
 
         modules.backup = {
           paths = [ "/home/containers/backup" ];
-          excludes = map (suffix: "${snapshotHome "*"}/${suffix}") [
-            ".config/heroic/**"
-            "Documents/Memorias/**"
-            "Projects/work/*/sandbox/tickets/**"
-            "Projects/work/**/*.raw.*"
-            "Projects/work/**/*vault*.json"
-            ".local/share/opencode/log"
-            ".local/share/opencode/tool-output"
-            "**/*-shm"
-          ];
+          excludes = map (suffix: "${snapshotHome "*"}/${suffix}") (
+            homeBackup.excludes
+            ++ [
+              "Documents/Memorias/**"
+              "Projects/work/*/sandbox/tickets/**"
+              "Projects/work/**/*.raw.*"
+              "Projects/work/**/*vault*.json"
+              "**/*-shm"
+            ]
+          );
         };
 
         modules.coredump-watch = {

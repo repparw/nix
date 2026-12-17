@@ -8,6 +8,12 @@
     homeManager =
       { pkgs, ... }:
       {
+        home.backup.paths = [
+          ".config/vicinae/settings.json"
+          ".local/share/vicinae/metadata.json"
+          ".local/share/vicinae/script-metadata.json"
+        ];
+
         home.packages = with pkgs; [
           wl-clipboard
           nautilus

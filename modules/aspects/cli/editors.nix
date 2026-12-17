@@ -14,6 +14,13 @@
         ...
       }:
       {
+        home.backup.paths = [
+          ".local/state/nvim/undo"
+          ".local/state/nvim/shada"
+          ".local/state/nvim/file_frecency.bin"
+          ".local/state/nvim/avante"
+        ];
+
         home.sessionVariables = {
           MANPAGER = "nvim +Man!";
           EDITOR = "nvim";

@@ -21,6 +21,12 @@
         ...
       }:
       {
+        home.backup.paths = [
+          ".config/godot"
+          ".config/discord/settings.json"
+          ".config/Raspberry Pi/Raspberry Pi Imager.conf"
+        ];
+
         home.packages = with pkgs; [
           discord
           godot

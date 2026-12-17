@@ -11,6 +11,15 @@
         defuddle = lib.getExe pkgs.defuddle;
       in
       {
+        home.backup.paths = [
+          ".config/opencode/plugins"
+          ".local/share/opencode"
+        ];
+        home.backup.excludes = [
+          ".local/share/opencode/log"
+          ".local/share/opencode/tool-output"
+        ];
+
         xdg.configFile."opencode/plugins/webfetch-defuddle.ts".text = ''
           import { execFile } from "node:child_process"
           import { promisify } from "node:util"

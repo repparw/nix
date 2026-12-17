@@ -56,6 +56,19 @@
     provides.to-users.homeManager =
       { pkgs, ... }:
       {
+        home.backup.paths = [
+          ".config/unity3d"
+          ".config/Wasteland3"
+          ".config/Loop_Hero"
+          ".config/Zelda64Recompiled"
+          ".local/share/shadPS4/savedata"
+          ".local/share/shadPS4/keys.json"
+          ".config/bbport-launcher"
+          "Games/bbport/source/data/bbport.ini"
+          "Games/bbport/source/data/user"
+        ];
+        home.backup.excludes = [ ".config/heroic/**" ];
+
         home.file.".local/share/Steam/compatibilitytools.d/GE-Proton".source =
           pkgs.proton-ge-bin.steamcompattool;
         programs.mangohud = {

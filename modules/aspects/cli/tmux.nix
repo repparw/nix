@@ -9,6 +9,8 @@
     homeManager =
       { pkgs, lib, ... }:
       {
+        home.backup.paths = [ ".local/share/tmux/resurrect" ];
+
         programs.tmux = {
           enable = true;
           historyLimit = 10000;

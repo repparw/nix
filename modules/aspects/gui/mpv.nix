@@ -7,6 +7,8 @@
     homeManager =
       { pkgs, ... }:
       {
+        home.backup.paths = [ ".config/mpv/watch_later" ];
+
         home.packages = [
           (pkgs.writeShellApplication {
             name = "mpvclip";

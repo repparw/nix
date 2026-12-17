@@ -187,6 +187,8 @@
           ''
         );
 
+        home.backup.paths = [ ".t3/workflows" ];
+
         programs.t3code = {
           enable = true;
           enableMcpIntegration = true;

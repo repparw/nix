@@ -64,6 +64,7 @@
 
       provides.to-users = {
         includes = [
+          den.aspects.backup._.home
           den.aspects.shell
           den.aspects.fish
           den.aspects.editors

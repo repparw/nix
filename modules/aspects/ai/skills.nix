@@ -14,6 +14,15 @@
       ) (builtins.readDir skillsDir);
     in
     {
+      home.backup.paths = [
+        ".config/codex/config.toml"
+        ".config/codex/skills"
+        ".config/codex/plugins"
+        ".config/codex/goals_1.sqlite"
+        ".config/codex/goals_1.sqlite-wal"
+        ".config/codex/goals_1.sqlite-journal"
+      ];
+
       programs.codex = {
         enable = true;
         package = null;
