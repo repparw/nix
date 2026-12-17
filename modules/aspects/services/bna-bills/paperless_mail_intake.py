@@ -92,15 +92,20 @@ def open_inbox(client, validity, *, readonly):
         )
 
 
-def collect(client, after_uid, now, match_statement):
+def collect_batch(client, after_uid, now, match_statement):
     first = str(after_uid + 1)
     ids = _check(
         client.uid("SEARCH", None, "UID", first + ":*", "X-GM-RAW", GMAIL_QUERY),
         "search",
     )
-    for uid in ids[0].split():
-        if int(uid) <= after_uid:
+    events = []
+    scanned_uids = []
+    pending_uids = []
+    for uid in sorted(ids[0].split(), key=int):
+        uid_int = int(uid)
+        if uid_int <= after_uid:
             continue
+        scanned_uids.append(uid_int)
         response = _check(
             client.uid("FETCH", uid, "(X-GM-MSGID INTERNALDATE BODY.PEEK[])"), "fetch"
         )
@@ -121,7 +126,7 @@ def collect(client, after_uid, now, match_statement):
         root, text = match_statement(slug, checksums)
         event = {
             "id": f"mail-{int(identity[1]):x}",
-            "mail_uid": int(uid),
+            "mail_uid": uid_int,
             "slug": slug,
             "received_date": received.astimezone(
                 ZoneInfo("America/Argentina/Buenos_Aires")
@@ -130,13 +135,32 @@ def collect(client, after_uid, now, match_statement):
             .isoformat(),
         }
         if text:
-            yield {
-                **event,
-                "document_id": root,
-                "text": body if slug.startswith("bapro-") else text,
-            }
+            events.append(
+                {
+                    **event,
+                    "document_id": root,
+                    "text": body if slug.startswith("bapro-") else text,
+                }
+            )
         elif reason := import_failure(checksums, received, now, root):
-            yield {**event, "reason": reason}
+            events.append({**event, "reason": reason})
+        else:
+            pending_uids.append(uid_int)
+    if pending_uids:
+        last_uid = max(after_uid, min(pending_uids) - 1)
+    elif scanned_uids:
+        last_uid = max(after_uid, max(scanned_uids))
+    else:
+        last_uid = after_uid
+    return {
+        "events": events,
+        "last_uid": last_uid,
+        "pending_uids": pending_uids,
+    }
+
+
+def collect(client, after_uid, now, match_statement):
+    yield from collect_batch(client, after_uid, now, match_statement)["events"]
 
 
 def archive(client, ready, after_uid, clear_document_inbox):
@@ -183,13 +207,11 @@ def main():
         if operation == "collect":
             print(
                 json.dumps(
-                    list(
-                        collect(
-                            client,
-                            int(after_uid),
-                            dt.datetime.now(dt.timezone.utc),
-                            match_statement,
-                        )
+                    collect_batch(
+                        client,
+                        int(after_uid),
+                        dt.datetime.now(dt.timezone.utc),
+                        match_statement,
                     )
                 )
             )

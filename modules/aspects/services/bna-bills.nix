@@ -15,24 +15,34 @@
       reminders = pkgs.writeShellApplication {
         name = "paperless-bill-reminders";
         runtimeInputs = [
+          pkgs.coreutils
           pkgs.python3
           pkgs.util-linux
         ];
         text = ''
+          ledger="/var/lib/paperless-bill-reminders/delivered.sqlite3"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+
           intake() {
             /run/current-system/sw/bin/nixos-container run paperless -- paperless-manage shell -v 0 -c \
-              "import sys; sys.path.insert(0, '${./bna-bills}'); sys.argv = ['bank-mail', '$1', '${toString mail.afterUid}', '${toString mail.uidValidity}']; from paperless_mail_intake import main; main()"
+              "import sys; sys.path.insert(0, '${./bna-bills}'); sys.argv = ['bank-mail', '$1', '$2', '${toString mail.uidValidity}']; from paperless_mail_intake import main; main()"
           }
+
+          after_uid="$(${process} --ledger "$ledger" --read-watermark "${toString mail.afterUid}" "${toString mail.uidValidity}")"
+          intake collect "$after_uid" > "$tmp/collected.json"
+          next_uid="$(python3 -c 'import json, sys; print(json.load(sys.stdin)["last_uid"])' < "$tmp/collected.json")"
           ${
             if mail.deliver then
               ''
-                intake collect |
-                  ${process} --write --archive-ready --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3 |
-                  intake archive
+                ${process} --write --archive-ready --ledger "$ledger" < "$tmp/collected.json" > "$tmp/ready.json"
+                intake archive "$after_uid" < "$tmp/ready.json"
+                ${process} --ledger "$ledger" --commit-watermark "${toString mail.uidValidity}" "$next_uid" --commit-archived < "$tmp/ready.json"
               ''
             else
               ''
-                intake collect | ${process}
+                ${process} < "$tmp/collected.json"
+                ${process} --ledger "$ledger" --commit-watermark "${toString mail.uidValidity}" "$next_uid"
               ''
           }
         '';
@@ -112,13 +122,13 @@
             User = "bnabills";
             Group = "bnabills";
             UMask = "0077";
+            StateDirectory = "paperless-bill-reminders";
+            StateDirectoryMode = "0700";
             # The container command needs host root. The writer runs as bnabills.
             ExecStart = "+${lib.getExe reminders}";
           }
           // lib.optionalAttrs mail.deliver {
             EnvironmentFile = cfg.environmentFile;
-            StateDirectory = "paperless-bill-reminders";
-            StateDirectoryMode = "0700";
           };
         };
         systemd.timers.paperless-bill-reminders = lib.mkIf (mail != null) {
