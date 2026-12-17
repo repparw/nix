@@ -177,12 +177,22 @@
                 in
                 lib.elem config.modules.fleet-unit-state.snapshot config.environment.systemPackages
               ) (lib.attrNames expectedJobs);
+              activationPrunesUntrackedUnits = lib.all (
+                host:
+                let
+                  config = inputs.self.nixosConfigurations.${host}.config;
+                  text = config.system.activationScripts.fleet-unit-state-prune.text;
+                in
+                lib.hasInfix "/fleet-unit-prune " text
+                && lib.all (job: lib.hasInfix "${job}.service" text) expectedJobs.${host}
+              ) (lib.attrNames expectedJobs);
               probe = pkgs.writeText "fleet-health-probe-test.sh" (
                 builtins.unsafeDiscardStringContext inputs.self.nixosConfigurations.pi.config.modules.fleet-health.probe.text
               );
             in
             assert retainedJobsHaveHooks;
             assert collectorsAreInstalled;
+            assert activationPrunesUntrackedUnits;
             pkgs.runCommand "check-fleet-failed-units"
               {
                 nativeBuildInputs = with pkgs; [
@@ -199,7 +209,7 @@
                 TEST_BASH = "${pkgs.bash}/bin/bash";
               }
               ''
-                ${pkgs.shellcheck}/bin/shellcheck -s bash ${probe}
+                ${pkgs.shellcheck}/bin/shellcheck -s bash ${probe} ${./aspects/fleet-unit-state/prune.sh}
                 node --test ${./_tests/fleet-failed-units.mjs}
                 touch $out
               '';
