@@ -97,25 +97,16 @@
             set -euo pipefail
             ${cleanupSnapshot job}
           '';
-          dynamicFilesFrom = ''
-            #!${pkgs.bash}/bin/bash
-            set -euo pipefail
-            home=${lib.escapeShellArg (snapshotHome job)}
-            for directory in "$home/Pictures" "$home/Documents" "${snapshot job}/containers/config"; do
-              if [[ ! -d "$directory" || "$(realpath -e -- "$directory")" != "$directory" ]]; then
-                echo "Expected a directory in the home snapshot: $directory" >&2
-                exit 1
-              fi
-              printf '%s\n' "$directory"
-            done
-            for relative in ${lib.escapeShellArgs (homeBackup.paths ++ projectState ++ criticalHomeState)}; do
-              path="$home/$relative"
-              if [[ -e "$path" || -L "$path" ]] &&
-                 [[ "$(realpath -e -- "''${path%/*}")" == "''${path%/*}" ]]; then
-                printf '%s\n' "$path"
-              fi
-            done
-          '';
+          dynamicFilesFrom = import ../_home-backup.nix {
+            inherit lib pkgs;
+            home = snapshotHome job;
+            required = [
+              "${snapshotHome job}/Pictures"
+              "${snapshotHome job}/Documents"
+              "${snapshot job}/containers/config"
+            ];
+            optional = homeBackup.paths ++ projectState ++ criticalHomeState;
+          };
         };
       in
       {
@@ -136,7 +127,6 @@
 
         modules.backup = {
           paths = [
-            "/home/containers/backup"
             "/var/lib/bluetooth"
             "/var/lib/fail2ban"
             "/var/lib/fleet-health"
@@ -377,8 +367,14 @@
         };
 
         services.restic.backups = lib.genAttrs [ "offsite" "claro" ] homeSnapshotBackup;
-        systemd.services.restic-backups-offsite.unitConfig.RequiresMountsFor = "/home /persist";
-        systemd.services.restic-backups-claro.unitConfig.RequiresMountsFor = "/home /persist";
+        systemd.services.restic-backups-offsite.unitConfig.RequiresMountsFor = [
+          "/home"
+          "/persist"
+        ];
+        systemd.services.restic-backups-claro.unitConfig.RequiresMountsFor = [
+          "/home"
+          "/persist"
+        ];
 
         # The WD80EAZZ ignores the ATA standby timer (hdparm -S and smartctl
         # --set standby are clamped by a vendor minimum that never engages);

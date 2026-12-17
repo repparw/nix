@@ -12,7 +12,7 @@
       den.aspects.notifications
       den.aspects.persistence
       den.aspects.repparw._.interactive
-      den.aspects.host-backup
+      den.aspects.server-backup
       den.aspects.pi-services-backup
       den.aspects.nixos-services._.free-games-claimer
       den.aspects.nixos-services._.homeassistant
@@ -135,8 +135,6 @@
         };
 
         modules.backup.paths = [
-          "/home/repparw"
-          "/home/containers/config"
           "/var/lib/auto-update"
           "/var/lib/fleet-health"
           "/var/lib/bluetooth"

@@ -93,6 +93,8 @@
           retentionArgs = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [
+              # Path lists vary with optional files. Keep named recovery checkpoints separate.
+              "--group-by host,tags"
               "--keep-daily 7"
               "--keep-weekly 4"
               "--keep-monthly 12"
