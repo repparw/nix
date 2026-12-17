@@ -215,6 +215,23 @@
         "type": "github"
       }
     },
+    "free-games-claimer": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797442786,
+        "narHash": "sha256-8aXGB2ePS40W53IvGlv2C/CLjLFMZyZfJwdsmBP/qCY=",
+        "owner": "repparw",
+        "repo": "free-games-claimer",
+        "rev": "d29d154972ff132913844c4334f2e96ad12ed1ce",
+        "type": "github"
+      },
+      "original": {
+        "owner": "repparw",
+        "ref": "fleet",
+        "repo": "free-games-claimer",
+        "type": "github"
+      }
+    },
     "fromYaml": {
       "flake": false,
       "locked": {
@@ -571,6 +588,7 @@
         "flake-file": "flake-file",
         "flake-parts": "flake-parts",
         "flake-utils": "flake-utils",
+        "free-games-claimer": "free-games-claimer",
         "fromYaml": [
           "stylix",
           "base16",

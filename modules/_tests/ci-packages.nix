@@ -48,12 +48,7 @@ let
         pi = host "aarch64-linux";
         epsilon = host "aarch64-linux";
       };
-      # Exercise the ARM explicit-package list without importing Nixpkgs.
-      # This catches incorrect relative package paths before main-packages.
-      nixpkgs.legacyPackages.aarch64-linux.callPackage =
-        path: _:
-        assert builtins.pathExists path;
-        pkgs.hello;
+      self.packages.aarch64-linux.free-games-claimer = pkgs.hello;
     };
   };
   paths = system: map (package: package.drvPath) (lib.attrValues module.flake.ciPackages.${system});
