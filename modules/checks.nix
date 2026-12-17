@@ -239,6 +239,7 @@
                   jq
                   shellcheck
                 ];
+                TEST_BASH = "${pkgs.bash}/bin/bash";
               }
               ''
                 shellcheck -s bash ${./_tests/curl-auth-config.sh}

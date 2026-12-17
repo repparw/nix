@@ -15,12 +15,14 @@ trap 'rm -rf -- "$tmp_dir"' EXIT
 stub_bin="$tmp_dir/bin"
 mkdir -p "$stub_bin"
 
+bash_bin="${TEST_BASH:-$(command -v bash)}"
+
 # Strip writeShellApplication's leading PATH export so the stub curl in PATH is used.
 prepare_script() {
   local src="$1"
   local dst="$2"
   {
-    printf '#!/usr/bin/env bash\nset -euo pipefail\n'
+    printf '#!%s\nset -euo pipefail\n' "$bash_bin"
     if grep -q '^export PATH=' "$src"; then
       sed '1,/^export PATH=/d' "$src"
     else
@@ -41,8 +43,9 @@ CONFIG_LOG="$tmp_dir/config.log"
 : > "$CONFIG_LOG"
 export CMDLINE_LOG CONFIG_LOG
 
-cat > "$stub_bin/curl" <<'STUB'
-#!/usr/bin/env bash
+{
+  printf '#!%s\n' "$bash_bin"
+  cat <<'STUB'
 set -euo pipefail
 
 tr '\0' '\n' < "/proc/$$/cmdline" >> "$CMDLINE_LOG"
@@ -89,6 +92,7 @@ case "${STUB_MODE:-}" in
     ;;
 esac
 STUB
+} > "$stub_bin/curl"
 chmod +x "$stub_bin/curl"
 
 export PATH="$stub_bin:$PATH"
