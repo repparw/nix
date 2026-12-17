@@ -27,7 +27,7 @@ class ClaimExitTest(unittest.TestCase):
             wait_snippet = ""
             if wait_for_vnc:
                 wait_snippet = (
-                    'for _ in $(seq 1 100); do\n'
+                    "for _ in $(seq 1 100); do\n"
                     f'  [ -f "{vnc_record}" ] && break\n'
                     "  sleep 0.02\n"
                     "done\n"
@@ -80,9 +80,7 @@ class ClaimExitTest(unittest.TestCase):
                 '\' "$@"\n'
             )
             x11vnc.chmod(0o755)
-            env = {
-                k: v for k, v in os.environ.items() if k != "FGC_ENABLE_VNC"
-            } | {
+            env = {k: v for k, v in os.environ.items() if k != "FGC_ENABLE_VNC"} | {
                 "PATH": str(mockbin) + os.pathsep + os.environ["PATH"],
                 "FGC_STATE_DIR": str(state),
                 "FGC_CLAIMER_DIR": "/dummy/claimer",
