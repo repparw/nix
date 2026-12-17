@@ -14,8 +14,29 @@ _: {
       };
 
     nixos =
-      { lib, ... }:
+      { config, lib, ... }:
+      let
+        cfg = config.modules.services;
+        firewall = config.networking.firewall;
+        fixedPorts = rules: rules.allowedTCPPorts ++ rules.allowedUDPPorts;
+        servicePorts =
+          service:
+          lib.optional (!service.container && service.port != null) service.port
+          ++ lib.optional (service.publishedPort != null) service.publishedPort;
+        localServices = lib.filterAttrs (_: service: service.host == cfg.hostName) cfg.definitions;
+        ports =
+          fixedPorts firewall
+          ++ lib.concatMap fixedPorts (lib.attrValues firewall.interfaces)
+          ++ lib.concatMap servicePorts (lib.attrValues localServices)
+          ++ lib.concatMap (c: map (p: p.hostPort) c.forwardPorts) (lib.attrValues config.containers)
+          ++ lib.optionals config.services.openssh.enable config.services.openssh.ports
+          ++ lib.optional config.services.tailscale.enable config.services.tailscale.port;
+      in
       {
+        boot.kernel.sysctl."net.ipv4.ip_local_reserved_ports" = lib.concatMapStringsSep "," toString (
+          lib.sort builtins.lessThan (lib.unique (builtins.filter (p: p > 0) ports))
+        );
+
         programs.mosh = {
           enable = true;
           openFirewall = false;
