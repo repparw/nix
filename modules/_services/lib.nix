@@ -1,7 +1,6 @@
 {
   lib,
   pkgs,
-  discordEnvFile ? "/run/secrets/hermes-env",
 }:
 let
   discordNotifyText = ''
@@ -12,7 +11,7 @@ let
     cmd="$1"; shift
 
     # shellcheck disable=SC1091
-    source ${lib.escapeShellArg discordEnvFile}
+    source /run/secrets/hermes-env
     token="''${DISCORD_BOT_TOKEN:-}"
     token="''${token%$'\r'}"
     if [ -z "$token" ]; then
