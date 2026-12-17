@@ -592,21 +592,35 @@ class DeliveryTests(unittest.TestCase):
 
         class FlakyInbox:
             def __init__(self):
+                self.inbox = {"41"}
+                self.imported = set()
                 self.fail_store = True
                 self.searches = 0
 
             def uid(self, method, *args):
                 if method == "SEARCH":
                     self.searches += 1
-                    return "OK", [b"41"]
+                    uid = args[2]
+                    query = args[-1]
+                    if "label:paperless-imported" in query:
+                        matched = uid in self.inbox & self.imported
+                    elif "in:inbox" in query:
+                        matched = uid in self.inbox
+                    else:
+                        raise AssertionError(query)
+                    return "OK", [uid.encode() if matched else b""]
                 if method == "STORE":
-                    return ("NO", []) if self.fail_store else ("OK", [])
+                    if self.fail_store:
+                        return "NO", []
+                    self.inbox.remove(args[0])
+                    return "OK", []
                 raise AssertionError(method)
 
         inbox = FlakyInbox()
         cleared = []
 
-        # Run 1: CalDAV delivery succeeds, archive fails -> state not committed
+        # Run 1: CalDAV delivery succeeds, but message is still in inbox awaiting
+        # label:paperless-imported -> archive() defers it and watermark stays retryable
         ready1 = json.loads(
             self.run_cli_args(
                 ["--write", "--archive-ready"],
@@ -616,16 +630,18 @@ class DeliveryTests(unittest.TestCase):
         )
         self.assertEqual(ready1, [{"mail_uid": 41, "document_id": 9}])
         self.assertEqual(len(self.calls), 1)
-        with self.assertRaisesRegex(RuntimeError, "archive failed"):
-            intake.archive(inbox, ready1, base_after_uid, cleared.append)
+        result1 = intake.archive(inbox, ready1, base_after_uid, cleared.append)
+        self.assertEqual(result1, {"archived": [], "pending_uids": [41]})
+        self.assertEqual(inbox.inbox, {"41"})
+        self.assertEqual(cleared, [])
+        self.commit_state(uid_validity, batch["last_uid"], result1)
         self.assertEqual(
             self.read_watermark(base_after_uid, uid_validity), base_after_uid
         )
 
-        # Run 2: no CalDAV PUT, unarchived item still forwarded to archive(), then committed
+        # Run 2: label arrives, no CalDAV PUT, STORE fails -> state not committed
         self.calls.clear()
-        inbox.fail_store = False
-        inbox.searches = 0
+        inbox.imported.add("41")
         ready2 = json.loads(
             self.run_cli_args(
                 ["--write", "--archive-ready"],
@@ -635,16 +651,17 @@ class DeliveryTests(unittest.TestCase):
         )
         self.assertEqual(self.calls, [])
         self.assertEqual(ready2, [{"mail_uid": 41, "document_id": 9}])
-        intake.archive(inbox, ready2, base_after_uid, cleared.append)
-        self.assertEqual(inbox.searches, 1)
-        self.assertEqual(cleared, [9])
-        self.commit_state(uid_validity, batch["last_uid"], ready2)
-        self.assertEqual(self.read_watermark(base_after_uid, uid_validity), 41)
+        with self.assertRaisesRegex(RuntimeError, "archive failed"):
+            intake.archive(inbox, ready2, base_after_uid, cleared.append)
+        self.assertEqual(
+            self.read_watermark(base_after_uid, uid_validity), base_after_uid
+        )
+        self.assertEqual(cleared, [])
 
-        # Run 3: replaying the same event skips both CalDAV PUT and archive()
+        # Run 3: no CalDAV PUT, archive() succeeds and returns confirmed acknowledgement
         self.calls.clear()
+        inbox.fail_store = False
         inbox.searches = 0
-        cleared.clear()
         ready3 = json.loads(
             self.run_cli_args(
                 ["--write", "--archive-ready"],
@@ -653,8 +670,41 @@ class DeliveryTests(unittest.TestCase):
             )
         )
         self.assertEqual(self.calls, [])
-        self.assertEqual(ready3, [])
-        intake.archive(inbox, ready3, base_after_uid, cleared.append)
+        self.assertEqual(ready3, [{"mail_uid": 41, "document_id": 9}])
+        result3 = intake.archive(inbox, ready3, base_after_uid, cleared.append)
+        self.assertEqual(
+            result3,
+            {"archived": [{"mail_uid": 41, "document_id": 9}], "pending_uids": []},
+        )
+        self.assertEqual(inbox.searches, 1)
+        self.assertEqual(inbox.inbox, set())
+        self.assertEqual(cleared, [9])
+        # Already archived in Gmail is confirmed rather than deferred
+        cleared.clear()
+        already_archived = intake.archive(inbox, ready3, base_after_uid, cleared.append)
+        self.assertEqual(
+            already_archived,
+            {"archived": [{"mail_uid": 41, "document_id": 9}], "pending_uids": []},
+        )
+        self.assertEqual(cleared, [9])
+        self.commit_state(uid_validity, batch["last_uid"], result3)
+        self.assertEqual(self.read_watermark(base_after_uid, uid_validity), 41)
+
+        # Run 4: replaying the same event skips both CalDAV PUT and archive()
+        self.calls.clear()
+        inbox.searches = 0
+        cleared.clear()
+        ready4 = json.loads(
+            self.run_cli_args(
+                ["--write", "--archive-ready"],
+                stdin_data=json.dumps(batch),
+                write=True,
+            )
+        )
+        self.assertEqual(self.calls, [])
+        self.assertEqual(ready4, [])
+        result4 = intake.archive(inbox, ready4, base_after_uid, cleared.append)
+        self.assertEqual(result4, {"archived": [], "pending_uids": []})
         self.assertEqual(inbox.searches, 0)
         self.assertEqual(cleared, [])
 
@@ -683,29 +733,105 @@ class DeliveryTests(unittest.TestCase):
         )
 
     def test_watermark_uidvalidity_and_shadow_mode(self):
-        # Fresh ledger falls back to afterUid
-        self.assertEqual(self.read_watermark(100, 2), 100)
-        # Shadow mode validation succeeds and commits watermark without archived rows
-        event = {
-            "id": "mail-bb",
-            "mail_uid": 105,
-            "document_id": 11,
-            "slug": "bapro-mastercard",
-            "received_date": "2026-12-03",
-            "text": "Vencimiento: 14/12/26\nSaldo en Pesos: $ 12,34",
+        base_after_uid = 100
+        uid_validity = 2
+        messages = {
+            105: (
+                b'105 (X-GM-MSGID 299 INTERNALDATE "04-Dec-2026 01:00:00 +0000")',
+                self._bank_email(14, 12, 2026),
+            ),
         }
-        batch = {"events": [event], "last_uid": 105, "pending_uids": []}
-        stdout = self.run_cli_args([], stdin_data=json.dumps(batch), write=False)
+
+        class Mailbox:
+            def __init__(self):
+                self.inbox = {"105"}
+                self.imported = {"105"}
+                self.fetches = 0
+
+            def uid(self, method, *args):
+                if method == "SEARCH":
+                    query = args[-1]
+                    if "in:inbox" in query:
+                        uid = args[2]
+                        matched = (
+                            uid in self.inbox & self.imported
+                            if "label:paperless-imported" in query
+                            else uid in self.inbox
+                        )
+                        return "OK", [uid.encode() if matched else b""]
+                    first_uid = int(args[2].split(":")[0])
+                    matched = [
+                        str(u).encode() for u in sorted(messages) if u >= first_uid
+                    ]
+                    return "OK", [b" ".join(matched)]
+                if method == "FETCH":
+                    self.fetches += 1
+                    return "OK", [messages[int(args[0])]]
+                if method == "STORE":
+                    self.inbox.remove(args[0])
+                    return "OK", []
+                raise AssertionError(method)
+
+        mailbox = Mailbox()
+        now = dt.datetime(2026, 12, 4, 2, tzinfo=dt.timezone.utc)
+
+        # Fresh ledger falls back to afterUid
+        self.assertEqual(self.read_watermark(base_after_uid, uid_validity), 100)
+
+        # Shadow mode validation is read-only: no reminder, no ledger, no watermark commit
+        shadow_batch = intake.collect_batch(
+            mailbox, base_after_uid, now, lambda slug, checksums: (11, "readable")
+        )
+        self.assertEqual(shadow_batch["last_uid"], 105)
+        stdout = self.run_cli_args([], stdin_data=json.dumps(shadow_batch), write=False)
         self.assertIn("validated", stdout)
-        self.commit_state(2, batch["last_uid"])
+        self.assertFalse(self.ledger.exists())
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.tasks, {})
+        self.assertEqual(self.read_watermark(base_after_uid, uid_validity), 100)
+
+        # Switching to live delivery with the same UIDVALIDITY delivers and archives 105 once
+        start_uid = self.read_watermark(base_after_uid, uid_validity)
+        self.assertEqual(start_uid, 100)
+        live_batch = intake.collect_batch(
+            mailbox, start_uid, now, lambda slug, checksums: (11, "readable")
+        )
+        ready = json.loads(
+            self.run_cli_args(
+                ["--write", "--archive-ready"],
+                stdin_data=json.dumps(live_batch),
+                write=True,
+            )
+        )
+        self.assertEqual(ready, [{"mail_uid": 105, "document_id": 11}])
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(self.tasks), 1)
+        cleared = []
+        archive_result = intake.archive(mailbox, ready, start_uid, cleared.append)
+        self.assertEqual(archive_result, {"archived": ready, "pending_uids": []})
+        self.assertEqual(mailbox.inbox, set())
+        self.assertEqual(cleared, [11])
+        self.commit_state(uid_validity, live_batch["last_uid"], archive_result)
+
+        # Subsequent live run starts at 106 and skips 105 (delivered exactly once)
+        mailbox.fetches = 0
+        self.calls.clear()
+        next_start = self.read_watermark(base_after_uid, uid_validity)
+        self.assertEqual(next_start, 105)
+        steady_batch = intake.collect_batch(
+            mailbox, next_start, now, lambda slug, checksums: (11, "readable")
+        )
+        self.assertEqual(mailbox.fetches, 0)
+        self.assertEqual(steady_batch["events"], [])
+        self.assertEqual(self.calls, [])
+
         # Matching UIDVALIDITY returns max(afterUid, stored)
-        self.assertEqual(self.read_watermark(100, 2), 105)
-        self.assertEqual(self.read_watermark(120, 2), 120)
+        self.assertEqual(self.read_watermark(120, uid_validity), 120)
         # Different UIDVALIDITY falls back to afterUid
         self.assertEqual(self.read_watermark(100, 3), 100)
         # Watermark never regresses for the same UIDVALIDITY
-        self.commit_state(2, 102)
-        self.assertEqual(self.read_watermark(100, 2), 105)
+        self.commit_state(uid_validity, 102)
+        self.assertEqual(self.read_watermark(100, uid_validity), 105)
 
 
 if __name__ == "__main__":

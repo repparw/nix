@@ -164,6 +164,8 @@ def collect(client, after_uid, now, match_statement):
 
 
 def archive(client, ready, after_uid, clear_document_inbox):
+    archived = []
+    pending_uids = []
     for item in ready:
         uid = int(item["mail_uid"])
         if uid <= after_uid:
@@ -183,7 +185,29 @@ def archive(client, ready, after_uid, clear_document_inbox):
             _check(
                 client.uid("STORE", str(uid), "-X-GM-LABELS", r"(\Inbox)"), "archive"
             )
+            clear_document_inbox(item["document_id"])
+            archived.append(item)
+            continue
+        in_inbox = _check(
+            client.uid(
+                "SEARCH",
+                None,
+                "UID",
+                str(uid),
+                "X-GM-RAW",
+                '"in:inbox"',
+            ),
+            "archive inbox check",
+        )
+        if str(uid).encode() in in_inbox[0].split():
+            pending_uids.append(uid)
+            continue
         clear_document_inbox(item["document_id"])
+        archived.append(item)
+    return {
+        "archived": archived,
+        "pending_uids": pending_uids,
+    }
 
 
 def main():
@@ -196,6 +220,7 @@ def main():
     operation, after_uid, validity = sys.argv[1:]
     acknowledgements = json.load(sys.stdin) if operation == "archive" else []
     if operation == "archive" and not acknowledgements:
+        print(json.dumps({"archived": [], "pending_uids": []}))
         return
     account = MailAccount.objects.get(name="Gmail Paperless")
     with get_mailbox(
@@ -226,7 +251,11 @@ def main():
                     if tags:
                         document.tags.remove(*tags)
 
-            archive(client, acknowledgements, int(after_uid), clear_inbox)
+            print(
+                json.dumps(
+                    archive(client, acknowledgements, int(after_uid), clear_inbox)
+                )
+            )
         else:
             raise ValueError("Unknown bank-mail intake operation")
 

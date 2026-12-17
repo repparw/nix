@@ -310,7 +310,17 @@ def main():
         if not arguments.ledger:
             cli.error("--commit-watermark requires --ledger")
         uid_validity, last_uid = arguments.commit_watermark
-        archived_items = json.load(sys.stdin) if arguments.commit_archived else ()
+        if arguments.commit_archived:
+            archive_result = json.load(sys.stdin)
+            if isinstance(archive_result, dict):
+                archived_items = archive_result.get("archived", ())
+                pending_uids = archive_result.get("pending_uids", ())
+                if pending_uids:
+                    last_uid = min(last_uid, min(int(uid) for uid in pending_uids) - 1)
+            else:
+                archived_items = archive_result
+        else:
+            archived_items = ()
         commit_state(arguments.ledger, uid_validity, last_uid, archived_items)
         return
     if arguments.write and not arguments.ledger:
