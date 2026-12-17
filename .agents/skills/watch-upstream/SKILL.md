@@ -41,8 +41,8 @@ evidence in the pinned source. Missing evidence must leave the watcher pending.
 
 For a `PINNED-READY` fix, the
 [publisher](../../../.github/scripts/upstream-publish.py) uses the GitHub App to
-create or refresh a cleanup PR and arm auto-merge. The
-[cleanup helper](../../../.github/scripts/upstream_cleanup.py) stages one deletion.
+create or refresh a cleanup PR and arm auto-merge. It verifies existing branches
+against the same single-file deletion it commits through a temporary Git index.
 Check [candidate validation](../../../.github/scripts/upstream-validate.py) for the
 actual package builds and host probes. Preserve reviewer edits. If branch ownership
 or the candidate tree is uncertain, leave it for review.

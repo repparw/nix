@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from upstream_cleanup import module_path, remove_module
+from upstream_cleanup import module_path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -24,9 +24,7 @@ def gh_json(*args):
 
 
 def arm_automerge(repo, number):
-    # GitHub merges the candidate exactly when the required checks pass and
-    # the branch is current with main (strict up-to-date protection). A
-    # repeat request on an already-armed candidate is not an error.
+    # A repeat request on an already-armed candidate is not an error.
     try:
         run("gh", "pr", "merge", str(number), "--repo", repo, "--squash", "--auto")
     except subprocess.CalledProcessError as error:
@@ -37,21 +35,56 @@ def arm_automerge(repo, number):
             ) from None
 
 
-def expected_tree(candidate, base, path):
-    # Reconstruct the exact tree after deleting a tracked workaround file.
-    environment = {
-        **os.environ,
-        "GIT_INDEX_FILE": str(candidate.parent / f"expected-index-{base[:8]}"),
-    }
-    run("git", "cat-file", "-e", f"{base}:{path}", cwd=candidate)
-    run("git", "read-tree", base, cwd=candidate, env=environment)
-    run("git", "update-index", "--force-remove", path, cwd=candidate, env=environment)
-    return run("git", "write-tree", cwd=candidate, env=environment)
+def cleanup_tree(base, path):
+    # Use the same single-file deletion for verification and publication.
+    run("git", "cat-file", "-e", f"{base}:{path}")
+    with tempfile.TemporaryDirectory(prefix="upstream-index-") as directory:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index")}
+        run("git", "read-tree", base, env=env)
+        run("git", "update-index", "--force-remove", path, env=env)
+        return run("git", "write-tree", env=env)
+
+
+def push_cleanup(name, path, branch, base, previous):
+    if previous:
+        run("git", "fetch", "--quiet", "origin", f"refs/heads/{branch}")
+        (parent,) = run("git", "show", "-s", "--format=%P", previous).split()
+        expected = cleanup_tree(parent, path)
+        if run("git", "rev-parse", f"{previous}^{{tree}}") != expected:
+            raise ValueError("candidate differs from the exact cleanup recipe")
+        if parent == base:
+            return previous
+        if run("git", "rev-parse", f"{parent}:{path}") != run(
+            "git", "rev-parse", f"{base}:{path}"
+        ):
+            raise ValueError("workaround changed on main; needs review")
+
+    sha = run(
+        "git",
+        "-c",
+        "user.name=github-actions[bot]",
+        "-c",
+        "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+        "commit-tree",
+        cleanup_tree(base, path),
+        "-p",
+        base,
+        "-m",
+        f"fix(upstream): retire {name} workaround",
+    )
+    # An empty lease requires a new branch. A refresh must still own its tip.
+    run(
+        "git",
+        "push",
+        f"--force-with-lease=refs/heads/{branch}:{previous or ''}",
+        "origin",
+        f"{sha}:refs/heads/{branch}",
+    )
+    return sha
 
 
 def publish(name, repo):
     path = module_path(name)
-    paths = {path}
     branch = f"automation/upstream-{name}"
     prs = gh_json(
         "pr",
@@ -67,8 +100,19 @@ def publish(name, repo):
         "--json",
         "number,headRefOid",
     )
-    remote = run("git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
-    sha = remote.split()[0] if remote else None
+    remote = run(
+        "git",
+        "ls-remote",
+        "--heads",
+        "origin",
+        "refs/heads/main",
+        f"refs/heads/{branch}",
+    )
+    refs = {ref: sha for sha, ref in (line.split() for line in remote.splitlines())}
+    base = run("git", "rev-parse", "HEAD")
+    if refs.get("refs/heads/main") != base:
+        raise ValueError("main advanced since readiness was checked")
+    sha = refs.get(f"refs/heads/{branch}")
     if prs and (len(prs) != 1 or not sha or prs[0]["headRefOid"] != sha):
         raise ValueError("open PR and remote branch disagree")
     if not prs:
@@ -88,155 +132,30 @@ def publish(name, repo):
         )
         if previous:
             raise ValueError("branch belongs to a closed PR; needs review")
-    with tempfile.TemporaryDirectory(prefix="upstream-candidate-") as directory:
-        candidate = Path(directory) / "checkout"
-        if sha:
-            run("git", "fetch", "--quiet", "origin", f"refs/heads/{branch}")
-            run("git", "worktree", "add", "--detach", str(candidate), sha)
-        else:
-            run("git", "worktree", "add", "--detach", str(candidate), "HEAD")
-        try:
-            if sha:
-                # The candidate must equal the recipe applied to current main.
-                # An automation-authored tip that predates a main advance is
-                # refreshed onto main and revalidated; anything else needs
-                # review, and is never overwritten.
-                run(
-                    "git",
-                    "fetch",
-                    "--quiet",
-                    "origin",
-                    "refs/heads/main",
-                    cwd=candidate,
-                )
-                main_sha = run("git", "rev-parse", "FETCH_HEAD", cwd=candidate)
-                branch_tree = run("git", "rev-parse", "HEAD^{tree}", cwd=candidate)
-                parent = run("git", "rev-parse", "HEAD^", cwd=candidate)
-                if parent != main_sha:
-                    original = run(
-                        "git", "rev-parse", f"{parent}:{path}", cwd=candidate
-                    )
-                    current = run(
-                        "git", "rev-parse", f"{main_sha}:{path}", cwd=candidate
-                    )
-                    if original != current:
-                        raise ValueError("workaround changed on main; needs review")
-                main_expected = expected_tree(candidate, main_sha, path)
-                if branch_tree != main_expected:
-                    tip_expected = expected_tree(candidate, "HEAD^", path)
-                    single = run(
-                        "git", "rev-list", "--count", "HEAD^..HEAD", cwd=candidate
-                    )
-                    if branch_tree != tip_expected or single != "1":
-                        raise ValueError(
-                            "candidate differs from the exact cleanup recipe"
-                        )
-                    run(
-                        "git",
-                        "checkout",
-                        "--quiet",
-                        "--detach",
-                        main_sha,
-                        cwd=candidate,
-                    )
-                    remove_module(name, candidate)
-                    changed = set(
-                        run(
-                            "git", "diff", "--cached", "--name-only", cwd=candidate
-                        ).splitlines()
-                    )
-                    if changed != paths:
-                        raise ValueError("cleanup changed unexpected paths")
-                    run(
-                        "git",
-                        "-c",
-                        "user.name=github-actions[bot]",
-                        "-c",
-                        "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                        "-c",
-                        "core.hooksPath=/dev/null",
-                        "commit",
-                        "-m",
-                        f"fix(upstream): retire {name} workaround",
-                        cwd=candidate,
-                    )
-                    refreshed = run("git", "rev-parse", "HEAD", cwd=candidate)
-                    run(
-                        "git",
-                        "push",
-                        f"--force-with-lease=refs/heads/{branch}:{sha}",
-                        "origin",
-                        f"HEAD:refs/heads/{branch}",
-                        cwd=candidate,
-                    )
-                    sha = refreshed
-            else:
-                remove_module(name, candidate)
-                changed = set(
-                    run(
-                        "git", "diff", "--cached", "--name-only", cwd=candidate
-                    ).splitlines()
-                )
-                if changed != paths:
-                    raise ValueError("cleanup changed unexpected paths")
-                run(
-                    "git",
-                    "-c",
-                    "user.name=github-actions[bot]",
-                    "-c",
-                    "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                    "-c",
-                    "core.hooksPath=/dev/null",
-                    "commit",
-                    "-m",
-                    f"fix(upstream): retire {name} workaround",
-                    cwd=candidate,
-                )
-                sha = run("git", "rev-parse", "HEAD", cwd=candidate)
-                # Require the branch to be absent, including races with another writer.
-                run(
-                    "git",
-                    "push",
-                    f"--force-with-lease=refs/heads/{branch}:",
-                    "origin",
-                    f"HEAD:refs/heads/{branch}",
-                    cwd=candidate,
-                )
-            if prs:
-                number = prs[0]["number"]
-            else:
-                # This also recovers a published branch whose PR creation failed.
-                body = Path(directory) / "body.md"
-                body.write_text(
-                    f"Retires the {name} workaround after the upstream fix reached "
-                    "the flake's checked-out pin.\n\n"
-                    f"Removed file: `{path}`.\n"
-                    f"Candidate: `{sha}`.\n\n"
-                    "CI validates the exact revision, evaluates the fleet, and runs "
-                    "the package-specific checks. Auto-merge fires when the required "
-                    "checks pass and main has not moved; a stale or changed candidate "
-                    "requires review.\n"
-                )
-                url = run(
-                    "gh",
-                    "pr",
-                    "create",
-                    "--repo",
-                    repo,
-                    "--base",
-                    "main",
-                    "--head",
-                    branch,
-                    "--title",
-                    f"fix(upstream): retire {name} workaround",
-                    "--body-file",
-                    str(body),
-                )
-                number = int(url.rsplit("/", 1)[1])
-            arm_automerge(repo, number)
-            return {"pr": number, "sha": sha, "status": "automerge-armed"}
-        finally:
-            run("git", "worktree", "remove", "--force", str(candidate))
+    sha = push_cleanup(name, path, branch, base, sha)
+    if prs:
+        number = prs[0]["number"]
+    else:
+        # Also recovers a published branch whose PR creation failed.
+        url = run(
+            "gh",
+            "pr",
+            "create",
+            "--repo",
+            repo,
+            "--base",
+            "main",
+            "--head",
+            branch,
+            "--title",
+            f"fix(upstream): retire {name} workaround",
+            "--body",
+            f"Remove `{path}` now that the pinned input contains the upstream fix.\n\n"
+            f"CI checks candidate `{sha}` before auto-merge.",
+        )
+        number = int(url.rsplit("/", 1)[1])
+    arm_automerge(repo, number)
+    return {"pr": number, "sha": sha, "status": "automerge-armed"}
 
 
 def sweep(registry, readiness, repo):

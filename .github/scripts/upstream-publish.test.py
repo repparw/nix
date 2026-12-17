@@ -149,6 +149,17 @@ class Publication(unittest.TestCase):
         self.assertEqual(self.prs[0]["number"], 42, "the open PR must be reused")
         self.assertEqual(len(self.automerges), 2)
 
+    def test_stale_readiness_cannot_publish(self):
+        self.git("commit", "--quiet", "--allow-empty", "-m", "main advanced")
+        self.git("push", "--quiet", "origin", "main")
+        self.git("checkout", "--quiet", "--detach", "HEAD^")
+        with self.assertRaisesRegex(ValueError, "main advanced"):
+            self.publish()
+        self.assertEqual(
+            self.git("ls-remote", "origin", "automation/upstream-fixture"), ""
+        )
+        self.assertEqual(self.automerges, [])
+
     def test_tampered_candidate_requires_review(self):
         first = self.publish()
         # Simulate a human edit on the candidate branch: the tip no longer
