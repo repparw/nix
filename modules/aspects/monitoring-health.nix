@@ -37,12 +37,6 @@
             module = "healthy";
             service = "homepage";
           }
-          {
-            name = "grafana-cloud";
-            address = "${config.modules.monitoring.cloudUrl}/api/health";
-            module = "healthy";
-            service = "grafana-cloud";
-          }
         ]
       );
       settings = pkgs.writeText "fleet-health-metrics.json" (
