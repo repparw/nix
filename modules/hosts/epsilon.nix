@@ -60,15 +60,16 @@
 
         sops.secrets.bnaBillsEnv = {
           sopsFile = ../../secrets + "/${config.networking.hostName}/bna-bills.sops.yaml";
-          restartUnits = [ "bna-bills.service" ];
+          restartUnits = [ "paperless-bill-reminders.service" ];
         };
         modules.bna-bills = {
           enable = true;
           environmentFile = config.sops.secrets.bnaBillsEnv.path;
+          webhookEnable = false;
           paperlessMail = {
             afterUid = 75995;
             uidValidity = 2;
-            deliver = false;
+            deliver = true;
           };
         };
 
@@ -88,6 +89,12 @@
         environment.persistence."/persist".directories = [
           {
             directory = "/var/lib/credential-remediation";
+            mode = "0700";
+          }
+          {
+            directory = "/var/lib/paperless-bill-reminders";
+            user = "bnabills";
+            group = "bnabills";
             mode = "0700";
           }
           {
