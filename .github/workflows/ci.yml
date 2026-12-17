@@ -60,13 +60,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          fetch-depth: 2
           persist-credentials: false
       - name: Annotate new comments and summarize test changes
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node .github/scripts/pr-feedback.mjs "$BASE_SHA" "$HEAD_SHA"
+        run: node .github/scripts/pr-feedback.mjs HEAD^1 HEAD
 
   promote:
     needs: validate
