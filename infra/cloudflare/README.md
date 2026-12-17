@@ -39,13 +39,7 @@ tofu plan -out=change.tfplan
 
 Review the plan before applying it. The proxied apex targets `epsilon-edge-remote` and the wildcard follows the apex. Keep Jellyfin outside the tunnel. Restore a known good ingress configuration through this root if a route breaks. The former local tunnel has been deleted. Its UUID cannot serve as a DNS rollback target.
 
-The connector and Traefik's local `cf-access-auth` ForwardAuth verifier both validate the Cloudflare Access JWT signature, issuer, expiry, and per-application audience before forwarding a protected request. Export the per-service AUD map from OpenTofu into SOPS/NixOS (`modules.edge-tunnel.access.audiencesFile` or `modules.edge-tunnel.access.audiences`) after creating or rotating Access applications:
-
-```sh
-tofu output -json service_access_audiences
-```
-
-Keep the listener on loopback. `cf-access-auth` strips client-supplied identity headers and maps the verified owner Access email claim to Miniflux's `Remote-User` account; Miniflux trusts only the host side of its container link. Keep API and health routes separate and strip identity headers on them. Disabling local authentication globally in Miniflux also disables Basic Auth for API clients.
+The connector validates the Cloudflare Access JWT signature, issuer, expiry, and per-application audience before forwarding a protected request. Keep the listener on loopback and restricted to the `cloudflared` system user via `nftables` (`meta skuid`) so other local processes cannot bypass the connector. Traefik maps the owner Access email header to Miniflux's `Remote-User` account and strips `Remote-User` on other protected routes; Miniflux trusts only the host side of its container link. Keep API and health routes separate and strip identity headers on them. Disabling local authentication globally in Miniflux also disables Basic Auth for API clients.
 
 To roll back Miniflux proxy login, restore an Epsilon generation that still uses the remote tunnel and predates proxy login. Verify the RSS web page still requires Access, the health check returns 200 and an anonymous request to `/v1/me` returns 401.
 

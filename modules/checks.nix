@@ -87,7 +87,7 @@
           hermes-package-triage = hermesPackages.package.check;
           grafana-alert-triage = hermesPackages.alert.check;
           bna-bills = (import ./aspects/services/bna-bills/_package.nix { inherit pkgs; }).check;
-          cf-access-auth = (import ./_services/cf-access-auth/_package.nix { inherit pkgs; }).check;
+          edge-tunnel-vm = import ./_tests/edge-tunnel-vm.nix { inherit inputs pkgs; };
           lan-presence = pkgs.runCommand "check-lan-presence" { nativeBuildInputs = [ pkgs.python3 ]; } ''
             python3 -B -m unittest discover -s ${./_services/lan-presence} -v
             touch "$out"
@@ -611,35 +611,22 @@
                 "market-desk"
                 "prowlarr"
               ];
-              routerVerifiesJwt =
-                routers: middlewares: name:
+              protectedRouterMatches =
+                routers: name:
                 let
                   router = routers.${name};
-                  mwName = "cf-access-auth-${name}";
-                  mw = middlewares.${mwName};
                 in
                 router.entryPoints == [ "tunnel" ]
-                && !(lib.hasInfix "Cf-Access-Jwt-Assertion" router.rule)
-                && !(lib.hasInfix "Cf-Access-Authenticated-User-Email" router.rule)
-                &&
-                  router.middlewares == [
-                    "strip-identity-headers"
-                    mwName
-                  ]
-                && middlewares ? ${mwName}
-                && mw.forwardAuth.address == "http://127.0.0.1:4181/verify?service=${name}"
-                && mw.forwardAuth.trustForwardHeader == false
-                && builtins.elem "Cf-Access-Authenticated-User-Email" mw.forwardAuth.authResponseHeaders;
+                && lib.hasInfix "HeaderRegexp(`Cf-Access-Jwt-Assertion`, `.+`)" router.rule
+                && router.middlewares == [ (if name == "miniflux" then "miniflux-user" else "strip-remote-user") ];
               rssIdentityMatches =
-                routerVerifiesJwt rss.routers rss.middlewares "miniflux"
-                && !(rss.middlewares ? miniflux-user)
-                && builtins.elem rssConfig.AUTH_PROXY_HEADER rss.middlewares.cf-access-auth-miniflux.forwardAuth.authResponseHeaders
+                lib.hasInfix "Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)" rss.routers.miniflux.rule
+                && rss.routers.miniflux.middlewares == [ "miniflux-user" ]
                 &&
-                  rss.middlewares.strip-identity-headers.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
-                  == ""
+                  rss.middlewares.miniflux-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
+                  == "repparw"
                 &&
-                  rss.middlewares.strip-identity-headers.headers.customRequestHeaders."Cf-Access-Authenticated-User-Email"
-                  == ""
+                  rss.middlewares.strip-remote-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER} == ""
                 &&
                   rss.middlewares.strip-access-headers.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
                   == ""
@@ -649,13 +636,11 @@
               ingressPolicyMatches =
                 rssIdentityMatches
                 && !(matrixPolicy.traefik.routers.bypass ? middlewares)
-                && lib.all (routerVerifiesJwt matrixPolicy.traefik.routers matrixPolicy.traefik.middlewares) [
+                && lib.all (protectedRouterMatches matrixPolicy.traefik.routers) [
                   "one"
                   "two"
                 ]
-                && lib.all (routerVerifiesJwt rss.routers rss.middlewares) protectedNames
-                && epsilon.systemd.services ? cf-access-auth
-                && epsilon.systemd.services.cf-access-auth.serviceConfig.DynamicUser == true
+                && lib.all (protectedRouterMatches rss.routers) protectedNames
                 &&
                   epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless-bypass.middlewares == [
                     "strip-access-headers"
@@ -673,8 +658,16 @@
                 && healthcheckBypassMatches;
 
               remoteConnector = epsilon.systemd.services.cloudflared-tunnel-epsilon-edge-remote.serviceConfig;
+              tunnelNft = epsilon.networking.nftables.tables.edge-tunnel.content;
               tunnelRoutingMatches =
                 !(epsilon.systemd.services ? cloudflared-tunnel-epsilon-edge)
+                && !(epsilon.systemd.services ? cf-access-auth)
+                && remoteConnector.User == "cloudflared"
+                && remoteConnector.Group == "cloudflared"
+                && epsilon.users.users.cloudflared.isSystemUser
+                && epsilon.users.users.cloudflared.uid != null
+                && lib.hasInfix "meta skuid ${toString epsilon.users.users.cloudflared.uid} accept" tunnelNft
+                && lib.hasInfix "tcp dport 8443 counter reject with tcp reset" tunnelNft
                 && lib.hasInfix "--disable-path-normalization=false" remoteConnector.ExecStart
                 && lib.hasInfix "--token-file %d/token" remoteConnector.ExecStart
                 &&

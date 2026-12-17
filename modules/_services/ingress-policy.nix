@@ -3,12 +3,10 @@
   definitions,
   domain,
   serviceUrl,
-  forwardAuthAddress ? "http://127.0.0.1:4181",
 }:
 let
   routableDefinitions = lib.filterAttrs (_: service: service.hostname != null) definitions;
   proxyableDefinitions = lib.filterAttrs (_: service: service.port != null) definitions;
-  protectedDefinitions = lib.filterAttrs (_: service: protected service) routableDefinitions;
   unsupportedExternal = lib.attrNames (
     lib.filterAttrs (_: service: service.auth == "external") definitions
   );
@@ -48,28 +46,23 @@ let
   mkRouter =
     name: service:
     {
-      rule = "Host(`${service.hostname}.${domain}`)";
+      rule =
+        "Host(`${service.hostname}.${domain}`)"
+        + lib.optionalString (protected service) (
+          " && HeaderRegexp(`Cf-Access-Jwt-Assertion`, `.+`)"
+          + (
+            if name == "miniflux" then
+              " && Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)"
+            else
+              " && HeaderRegexp(`Cf-Access-Authenticated-User-Email`, `.+`)"
+          )
+        );
       service = name;
     }
     // lib.optionalAttrs (protected service) {
       priority = 100;
       entryPoints = [ "tunnel" ];
-      middlewares = [
-        "strip-identity-headers"
-        "cf-access-auth-${name}"
-      ];
-    };
-  mkForwardAuthMiddleware =
-    name: _:
-    lib.nameValuePair "cf-access-auth-${name}" {
-      forwardAuth = {
-        address = "${forwardAuthAddress}/verify?service=${name}";
-        trustForwardHeader = false;
-        authResponseHeaders = [
-          "Cf-Access-Authenticated-User-Email"
-        ]
-        ++ lib.optional (name == "miniflux") "Remote-User";
-      };
+      middlewares = [ (if name == "miniflux" then "miniflux-user" else "strip-remote-user") ];
     };
   healthcheckWebsecureRouters =
     lib.mapAttrs'
@@ -139,17 +132,14 @@ else
           };
         };
       middlewares = {
-        strip-identity-headers.headers.customRequestHeaders = {
-          "Cf-Access-Authenticated-User-Email" = "";
-          "Remote-User" = "";
-        };
+        miniflux-user.headers.customRequestHeaders."Remote-User" = "repparw";
+        strip-remote-user.headers.customRequestHeaders."Remote-User" = "";
         strip-access-headers.headers.customRequestHeaders = {
           "Cf-Access-Authenticated-User-Email" = "";
           "Remote-User" = "";
           "Cf-Access-Jwt-Assertion" = "";
         };
-      }
-      // lib.mapAttrs' mkForwardAuthMiddleware protectedDefinitions;
+      };
       services = lib.mapAttrs (name: _: mkBackend name) proxyableDefinitions;
     };
   }
