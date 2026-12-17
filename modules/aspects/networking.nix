@@ -33,8 +33,6 @@ _: {
           ++ lib.optional config.services.tailscale.enable config.services.tailscale.port;
       in
       {
-        # Keep outgoing connections from claiming a listener's port during a restart.
-        # Linux ignores reservations outside the current ephemeral range.
         boot.kernel.sysctl."net.ipv4.ip_local_reserved_ports" = lib.concatMapStringsSep "," toString (
           lib.sort builtins.lessThan (lib.unique (builtins.filter (p: p > 0) ports))
         );

@@ -216,7 +216,6 @@ in
       systemd.user.services.steam-tray = {
         Unit = {
           Description = "Desktop Steam (tray)";
-          # Restarting this unit during activation can terminate a local game.
           X-SwitchMethod = "keep-old";
           After = [ "graphical-session.target" ];
           PartOf = [ "graphical-session.target" ];
