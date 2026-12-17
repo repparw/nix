@@ -75,7 +75,7 @@
               entry = "${pkgs.lib.getExe agentDocsPython} ${./scripts/check-agent-docs.py} .";
               language = "system";
               pass_filenames = false;
-              files = "^(AGENTS\\.md|docs/.*\\.md|\\.agents/.*\\.md|modules/scripts/check-agent-docs(\\.test)?\\.py)$";
+              files = "^((.*/)?AGENTS\\.md|docs/.*\\.md|\\.agents/.*\\.md|modules/scripts/check-agent-docs(\\.test)?\\.py)$";
             };
             shellcheck = {
               enable = true;

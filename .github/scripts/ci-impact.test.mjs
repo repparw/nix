@@ -25,7 +25,8 @@ test('host evaluations fold into configuration and sops-files leaves lightweight
 test('documentation-only PRs select only formatting and documentation checks', () => {
   for (const paths of [['docs/runbooks/host-persistence.md', 'README.md'],
     ['docs/runbooks/monitoring.md'],
-    ['AGENTS.md'], ['.agents/skills/verify-fleet-change/SKILL.md']]) {
+    ['AGENTS.md'], ['infra/AGENTS.md'], ['modules/aspects/services/automations/AGENTS.md'],
+    ['.agents/skills/verify-fleet-change/SKILL.md']]) {
     const result = classifyChanges(paths);
     assert.equal(result.runPersistenceVm, false);
     assert.deepEqual(result.checkMatrix.include, [{ group: 'documentation', checks: 'formatting agent-docs' }]);

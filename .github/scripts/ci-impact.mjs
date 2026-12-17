@@ -19,6 +19,7 @@ const full = reason => ({
 const documentationOnly = path =>
   path.startsWith('docs/') ||
   (path.startsWith('.agents/') && path.endsWith('.md')) ||
+  path.endsWith('/AGENTS.md') ||
   ['AGENTS.md', 'README.md', 'CONTRIBUTING.md'].includes(path);
 
 // Match the inputs actually used by the persistence/recovery VM, plus host
