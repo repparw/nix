@@ -276,8 +276,9 @@
                   excludes = pkgs.writeText "excludes-${job}" (lib.concatLines backup.exclude);
                 in
                 ''
-                  home="$TMPDIR${snapshotRoot}/${job}/repparw"
-                  mkdir -p "$home/Pictures" "$home/Documents/Memorias" "$home/.t3/userdata"
+                  snapshot="$TMPDIR${snapshotRoot}/${job}"
+                  home="$snapshot/repparw"
+                  mkdir -p "$home/Pictures" "$home/Documents/Memorias" "$home/.t3/userdata" "$snapshot/containers/config"
                   cp statev2.sqlite* "$home/.t3/userdata/"
                   touch "$home/Documents/keep" "$home/Documents/Memorias/private" "$home/Documents/db-shm"
                   echo photo > "$home/Pictures/a photo"
