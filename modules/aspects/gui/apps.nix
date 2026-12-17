@@ -21,6 +21,11 @@
         ...
       }:
       {
+        home.backup.paths = [
+          ".config/godot"
+          ".config/discord/settings.json"
+        ];
+
         home.packages = with pkgs; [
           discord
           godot
