@@ -52,6 +52,7 @@
             discordNotify
             gnugrep
             jq
+            python3
             util-linux
           ];
           text = ''
