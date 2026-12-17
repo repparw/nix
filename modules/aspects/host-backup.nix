@@ -1,5 +1,38 @@
 { den, ... }:
 {
+  den.aspects.server-backup = {
+    includes = [ den.aspects.host-backup ];
+    nixos =
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
+      let
+        home = config.users.users.repparw.home;
+        selection = config.home-manager.users.repparw.home.backup;
+        dynamicFilesFrom = import ../_home-backup.nix {
+          inherit lib pkgs home;
+          required = [
+            "${home}/.ssh"
+            "${home}/services"
+          ];
+          optional = selection.paths ++ [
+            "Documents"
+            "Pictures"
+          ];
+        };
+      in
+      {
+        modules.backup.paths = [ "/home/containers/config" ];
+        modules.backup.excludes = map (suffix: "${home}/${suffix}") selection.excludes;
+        services.restic.backups = lib.genAttrs [ "offsite" "claro" ] (_: {
+          inherit dynamicFilesFrom;
+        });
+      };
+  };
+
   den.aspects.host-backup = {
     includes = [ den.aspects.backup ];
     nixos =
@@ -34,8 +67,6 @@
             "**/node_modules/**"
             "**/.direnv/**"
             "**/__pycache__/**"
-            "/home/repparw/.swapfile"
-            "/home/repparw/.local/share/Trash/**"
           ]
           ++ map (path: "/var/lib/nixos-containers/*/${path}") [
             "nix"

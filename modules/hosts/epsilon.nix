@@ -19,7 +19,7 @@
       den.aspects.notifications
       den.aspects.persistence
       den.aspects.repparw._.interactive
-      den.aspects.host-backup
+      den.aspects.server-backup
       den.aspects.nixos-services._.edge
       den.aspects.nixos-services._.market-desk
       den.aspects.nixos-services._.hermes
@@ -64,10 +64,6 @@
           }
         ];
 
-        modules.backup.paths = [
-          "/home/repparw"
-          "/home/containers/config"
-        ];
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
 

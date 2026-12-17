@@ -97,6 +97,7 @@
         localBackupCfg = cfg // {
           definitions = lib.filterAttrs (_: service: service.host == cfg.hostName) cfg.definitions;
         };
+        backupMounts = servicesLib.backupMounts localBackupCfg;
       in
       {
         config = {
@@ -119,9 +120,14 @@
 
           services.resolved.settings.Resolve.DNSStubListenerExtra = "0.0.0.0";
 
-          systemd.services = servicesLib.containerBackupAfters localBackupCfg;
+          systemd.services =
+            servicesLib.containerBackupAfters localBackupCfg
+            // lib.genAttrs [ "restic-backups-offsite" "restic-backups-claro" ] (_: {
+              unitConfig.RequiresMountsFor = lib.attrNames backupMounts;
+            });
 
-          fileSystems = servicesLib.backupMounts localBackupCfg // {
+          modules.backup.paths = lib.attrNames backupMounts;
+          fileSystems = backupMounts // {
             "${cfg.mediaPortalDir}/hdd" = {
               depends = [ "/" ];
               device = cfg.dataDir;
