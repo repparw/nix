@@ -1,15 +1,22 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const SLASH_EXTENSIONS = new Set([
   '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx',
-  '.css', '.scss', '.rs', '.go', '.c', '.h', '.cpp', '.java',
+  '.scss', '.rs', '.go', '.c', '.h', '.cpp', '.java',
 ]);
 
 const HASH_EXTENSIONS = new Set([
   '.nix', '.py', '.sh', '.bash', '.yml', '.yaml',
-  '.tf', '.tfvars', '.hcl', '.toml', '.envrc', '.cfg', '.ini',
+  '.toml', '.envrc', '.cfg', '.ini',
+]);
+
+const HCL_EXTENSIONS = new Set(['.tf', '.tfvars', '.hcl']);
+
+const EXTENSIONLESS_HASH_FILES = new Set([
+  'Makefile', 'Dockerfile', 'Containerfile', 'Justfile', 'Procfile',
+  'Brewfile', 'Vagrantfile', '.envrc', '.gitignore', '.dockerignore', '.editorconfig',
 ]);
 
 const IGNORED_FILES = new Set([
@@ -18,6 +25,8 @@ const IGNORED_FILES = new Set([
   'package-lock.json',
   '.terraform.lock.hcl',
 ]);
+
+const MAX_WARNINGS = 10;
 
 export function isIgnoredFile(path) {
   if (!path || path === '/dev/null') return true;
@@ -31,12 +40,14 @@ export function isIgnoredFile(path) {
 
 function commentStyle(path) {
   const base = path.split('/').pop();
-  if (base === '.envrc') return { hash: true, slash: false, block: false, singleQuote: true };
+  if (EXTENSIONLESS_HASH_FILES.has(base)) return { hash: true, slash: false, block: false, singleQuote: true };
   const dot = base.lastIndexOf('.');
-  const ext = dot >= 0 ? base.slice(dot) : '';
+  const ext = dot > 0 ? base.slice(dot) : '';
   if (ext === '.nix') return { hash: true, slash: false, block: true, singleQuote: false };
+  if (ext === '.css') return { hash: false, slash: false, block: true, singleQuote: true };
+  if (HCL_EXTENSIONS.has(ext)) return { hash: true, slash: true, block: true, singleQuote: false };
   if (SLASH_EXTENSIONS.has(ext)) return { hash: false, slash: true, block: true, singleQuote: true };
-  if (HASH_EXTENSIONS.has(ext) || ext === '') return { hash: true, slash: false, block: false, singleQuote: true };
+  if (HASH_EXTENSIONS.has(ext)) return { hash: true, slash: false, block: false, singleQuote: true };
   return { hash: false, slash: false, block: false, singleQuote: true };
 }
 
@@ -44,7 +55,7 @@ function isPinnedActionVersionTag(path, line) {
   if (!path.startsWith('.github/workflows/') && !path.startsWith('.github/actions/')) {
     return false;
   }
-  return /^\s*-?\s*uses:\s+\S+@[0-9a-f]{40}\s+#\s*v?\d/i.test(line);
+  return /^\s*-?\s*uses:\s+\S+@[0-9a-f]{40}\s+#\s*v?\d+(?:\.\d+)*(?:-[\w.]+)?\s*$/i.test(line);
 }
 
 export function findCommentInLine(path, line) {
@@ -96,7 +107,7 @@ export function findCommentInLine(path, line) {
     if (style.block && ch === '/' && next === '*') {
       const prev = i > 0 ? line[i - 1] : '';
       const after = i + 2 < line.length ? line[i + 2] : '';
-      if ((i === 0 || /\s/.test(prev)) && (after === '' || /\s/.test(after))) {
+      if ((i === 0 || /\s/.test(prev)) && after !== '/' && after !== '.') {
         return line.slice(i).trim();
       }
     }
@@ -119,9 +130,18 @@ export function collapseContiguousFindings(findings) {
   return blocks;
 }
 
+function normalizeDiffPath(raw, prefix) {
+  let path = raw.trim();
+  if (path.startsWith('"') && path.endsWith('"') && path.length >= 2) {
+    path = path.slice(1, -1).replace(/\\(["\\])/g, '$1');
+  }
+  return path.startsWith(prefix) ? path.slice(prefix.length) : path;
+}
+
 const testFile = /(^|\/)(_?tests?\/|test_[^/]+\.py$)|\.(test|spec|tftest)\.\w+$|^modules\/checks\.nix$/;
-const testCase = /^\s*(?:(?:async )?def test_\w+\s*\(|(?:test|it)\s*\(|run\s+"[^"]+"\s*\{)/;
-const nixCheck = /^\s*checks\.[\w-]+\s*=/;
+const testCase = /^\s*(?:(?:async )?def test_\w+\s*\(|(?:test|it)(?:\.(?:skip|only|todo|each))?\s*\(|run\s+"[^"]+"\s*\{)/;
+const nixCheck = /^\s*checks\.(?:[\w-]+|"[^"]+")\s*=/;
+const checksFileEntry = /^ {10}(?:[a-z][a-z0-9-]*|"[^"]+")\s*=/;
 
 export function analyzeDiff(diffText) {
   const findings = [];
@@ -134,11 +154,12 @@ export function analyzeDiff(diffText) {
     if (rawLine.startsWith('diff --git ')) {
       oldFile = currentFile = lineNumber = null;
     } else if (rawLine.startsWith('@@ ')) {
-      lineNumber = Number(rawLine.match(/\+(\d+)/)[1]);
+      const match = rawLine.match(/\+(\d+)/);
+      if (match) lineNumber = Number(match[1]);
     } else if (lineNumber === null) {
-      if (rawLine.startsWith('--- ')) oldFile = rawLine.slice(4).trim().replace(/^a\//, '');
+      if (rawLine.startsWith('--- ')) oldFile = normalizeDiffPath(rawLine.slice(4), 'a/');
       if (rawLine.startsWith('+++ ')) {
-        currentFile = rawLine.slice(4).trim().replace(/^b\//, '');
+        currentFile = normalizeDiffPath(rawLine.slice(4), 'b/');
         if (oldFile === '/dev/null' && testFile.test(currentFile) && !isIgnoredFile(currentFile)) {
           tests.newFiles.push(currentFile);
         }
@@ -148,9 +169,14 @@ export function analyzeDiff(diffText) {
     } else if (rawLine.startsWith('+') || rawLine.startsWith('-')) {
       const added = rawLine.startsWith('+');
       const file = added ? currentFile : oldFile;
-      if (isIgnoredFile(file)) continue;
+      if (isIgnoredFile(file)) {
+        if (added) lineNumber++;
+        continue;
+      }
       const content = rawLine.slice(1);
-      const check = file.endsWith('.nix') && nixCheck.test(content);
+      const check = file.endsWith('.nix') && (
+        nixCheck.test(content) || (file === 'modules/checks.nix' && checksFileEntry.test(content))
+      );
       if (testFile.test(file) || check) {
         tests[added ? 'added' : 'removed']++;
         if (check || testCase.test(content)) tests[added ? 'addedCases' : 'removedCases']++;
@@ -178,11 +204,17 @@ export function testSummary({ newFiles, added, removed, addedCases, removedCases
   ].join('\n');
 }
 
-function escapeAnnotation(value) {
+function escapeAnnotationData(value) {
   return String(value)
     .replaceAll('%', '%25')
     .replaceAll('\r', '%0D')
     .replaceAll('\n', '%0A');
+}
+
+function escapeAnnotationProperty(value) {
+  return escapeAnnotationData(value)
+    .replaceAll(':', '%3A')
+    .replaceAll(',', '%2C');
 }
 
 export function formatWarning({ file, line, endLine = line, lineCount = 1, comment }) {
@@ -190,7 +222,29 @@ export function formatWarning({ file, line, endLine = line, lineCount = 1, comme
   const span = lineCount > 1 ? ` (${lineCount} lines)` : '';
   const message = `New comment added${span}: ${snippet} (keep only if code/tests/watchers cannot express this)`;
   const endAttr = endLine > line ? `,endLine=${endLine}` : '';
-  return `::warning file=${escapeAnnotation(file)},line=${line}${endAttr},title=New comment::${escapeAnnotation(message)}`;
+  return `::warning file=${escapeAnnotationProperty(file)},line=${line}${endAttr},title=New comment::${escapeAnnotationData(message)}`;
+}
+
+export function formatWarnings(findings, maxWarnings = MAX_WARNINGS) {
+  if (findings.length <= maxWarnings) {
+    return findings.map(formatWarning);
+  }
+  const shown = Math.max(0, maxWarnings - 1);
+  const omitted = findings.length - shown;
+  const lines = findings.slice(0, shown).map(formatWarning);
+  lines.push(
+    `::warning title=New comments truncated::${escapeAnnotationData(`${omitted} additional new comment finding(s) omitted due to GitHub annotation limits; see the job summary for the full list.`)}`,
+  );
+  return lines;
+}
+
+function isMainEntrypoint(argv1) {
+  if (!argv1) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(argv1)).href;
+  } catch {
+    return import.meta.url === pathToFileURL(argv1).href;
+  }
 }
 
 function main() {
@@ -200,10 +254,24 @@ function main() {
     process.exit(1);
   }
 
-  const diff = spawnSync('git', ['diff', '--unified=0', '--no-color', `${baseSha}...${headSha}`], {
-    encoding: 'utf8',
-    maxBuffer: 20 * 1024 * 1024,
-  });
+  const diff = spawnSync(
+    'git',
+    [
+      '-c', 'core.quotePath=false',
+      'diff', '--unified=0', '--no-color', '--no-ext-diff',
+      '--src-prefix=a/', '--dst-prefix=b/',
+      `${baseSha}...${headSha}`,
+    ],
+    {
+      encoding: 'utf8',
+      maxBuffer: 20 * 1024 * 1024,
+    },
+  );
+
+  if (diff.error) {
+    console.error(diff.error.message);
+    process.exit(1);
+  }
 
   if (diff.status !== 0) {
     console.error(diff.stderr || `git diff failed with status ${diff.status}`);
@@ -211,8 +279,8 @@ function main() {
   }
 
   const { findings, tests } = analyzeDiff(diff.stdout);
-  for (const finding of findings) {
-    console.log(formatWarning(finding));
+  for (const warning of formatWarnings(findings)) {
+    console.log(warning);
   }
 
   const summary = testSummary(tests);
@@ -235,6 +303,6 @@ function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainEntrypoint(process.argv[1])) {
   main();
 }
