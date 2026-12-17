@@ -37,7 +37,7 @@
                 after_uid="$(${process} --ledger "$ledger" --read-watermark "${toString mail.afterUid}" "${toString mail.uidValidity}")"
                 intake collect "$after_uid" > "$tmp/collected.json"
                 next_uid="$(python3 -c 'import json, sys; print(json.load(sys.stdin)["last_uid"])' < "$tmp/collected.json")"
-                ${process} --write --archive-ready --ledger "$ledger" < "$tmp/collected.json" > "$tmp/ready.json"
+                ${process} --write --archive-ready --ledger "$ledger" --uid-validity "${toString mail.uidValidity}" < "$tmp/collected.json" > "$tmp/ready.json"
                 intake archive "$after_uid" < "$tmp/ready.json" > "$tmp/archived.json"
                 ${process} --ledger "$ledger" --commit-watermark "${toString mail.uidValidity}" "$next_uid" --commit-archived < "$tmp/archived.json"
               ''

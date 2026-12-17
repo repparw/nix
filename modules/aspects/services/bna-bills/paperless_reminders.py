@@ -211,9 +211,10 @@ def init_ledger(ledger):
     )
     ledger.execute(
         "CREATE TABLE IF NOT EXISTS archived ("
+        "uid_validity INTEGER NOT NULL, "
         "mail_uid INTEGER NOT NULL, "
         "document_id INTEGER NOT NULL, "
-        "PRIMARY KEY (mail_uid, document_id)"
+        "PRIMARY KEY (uid_validity, mail_uid, document_id)"
         ")"
     )
 
@@ -235,11 +236,14 @@ def read_watermark(ledger_path, after_uid, uid_validity):
     return max(after_uid, row[0]) if row else after_uid
 
 
-def is_archived(ledger, mail_uid, document_id):
+def is_archived(ledger, uid_validity, mail_uid, document_id):
+    if uid_validity is None:
+        return False
     return (
         ledger.execute(
-            "SELECT 1 FROM archived WHERE mail_uid = ? AND document_id = ?",
-            (int(mail_uid), int(document_id)),
+            "SELECT 1 FROM archived "
+            "WHERE uid_validity = ? AND mail_uid = ? AND document_id = ?",
+            (int(uid_validity), int(mail_uid), int(document_id)),
         ).fetchone()
         is not None
     )
@@ -252,8 +256,13 @@ def commit_state(ledger_path, uid_validity, last_uid, archived_items=()):
         with ledger:
             for item in archived_items:
                 ledger.execute(
-                    "INSERT OR IGNORE INTO archived (mail_uid, document_id) VALUES (?, ?)",
-                    (int(item["mail_uid"]), int(item["document_id"])),
+                    "INSERT OR IGNORE INTO archived (uid_validity, mail_uid, document_id) "
+                    "VALUES (?, ?, ?)",
+                    (
+                        int(uid_validity),
+                        int(item["mail_uid"]),
+                        int(item["document_id"]),
+                    ),
                 )
             ledger.execute(
                 "INSERT INTO watermark (uid_validity, last_uid) VALUES (?, ?) "
@@ -276,6 +285,11 @@ def main():
     cli.add_argument("--write", action="store_true")
     cli.add_argument("--ledger", help="SQLite ledger of delivered reminder IDs")
     cli.add_argument("--archive-ready", action="store_true")
+    cli.add_argument(
+        "--uid-validity",
+        type=int,
+        help="IMAP UIDVALIDITY scoping archive deduplication",
+    )
     cli.add_argument(
         "--read-watermark",
         nargs=2,
@@ -346,7 +360,10 @@ def main():
                         not review
                         and "mail_uid" in statement
                         and not is_archived(
-                            ledger, statement["mail_uid"], statement["document_id"]
+                            ledger,
+                            arguments.uid_validity,
+                            statement["mail_uid"],
+                            statement["document_id"],
                         )
                     ):
                         ready.append(

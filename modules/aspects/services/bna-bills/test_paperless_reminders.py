@@ -479,7 +479,7 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(batch1["last_uid"], base_after_uid + 50)
         ready1 = json.loads(
             self.run_cli_args(
-                ["--write", "--archive-ready"],
+                ["--write", "--archive-ready", "--uid-validity", str(uid_validity)],
                 stdin_data=json.dumps(batch1),
                 write=True,
             )
@@ -504,7 +504,7 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(batch2["last_uid"], base_after_uid + 50)
         ready2 = json.loads(
             self.run_cli_args(
-                ["--write", "--archive-ready"],
+                ["--write", "--archive-ready", "--uid-validity", str(uid_validity)],
                 stdin_data=json.dumps(batch2),
                 write=True,
             )
@@ -623,7 +623,7 @@ class DeliveryTests(unittest.TestCase):
         # label:paperless-imported -> archive() defers it and watermark stays retryable
         ready1 = json.loads(
             self.run_cli_args(
-                ["--write", "--archive-ready"],
+                ["--write", "--archive-ready", "--uid-validity", str(uid_validity)],
                 stdin_data=json.dumps(batch),
                 write=True,
             )
@@ -644,7 +644,7 @@ class DeliveryTests(unittest.TestCase):
         inbox.imported.add("41")
         ready2 = json.loads(
             self.run_cli_args(
-                ["--write", "--archive-ready"],
+                ["--write", "--archive-ready", "--uid-validity", str(uid_validity)],
                 stdin_data=json.dumps(batch),
                 write=True,
             )
@@ -664,7 +664,7 @@ class DeliveryTests(unittest.TestCase):
         inbox.searches = 0
         ready3 = json.loads(
             self.run_cli_args(
-                ["--write", "--archive-ready"],
+                ["--write", "--archive-ready", "--uid-validity", str(uid_validity)],
                 stdin_data=json.dumps(batch),
                 write=True,
             )
@@ -696,7 +696,7 @@ class DeliveryTests(unittest.TestCase):
         cleared.clear()
         ready4 = json.loads(
             self.run_cli_args(
-                ["--write", "--archive-ready"],
+                ["--write", "--archive-ready", "--uid-validity", str(uid_validity)],
                 stdin_data=json.dumps(batch),
                 write=True,
             )
@@ -722,7 +722,7 @@ class DeliveryTests(unittest.TestCase):
         batch = {"events": [event], "last_uid": 41, "pending_uids": []}
         self.unavailable = True
         self.run_cli_args(
-            ["--write", "--archive-ready"],
+            ["--write", "--archive-ready", "--uid-validity", str(uid_validity)],
             stdin_data=json.dumps(batch),
             write=True,
             success=False,
@@ -798,7 +798,7 @@ class DeliveryTests(unittest.TestCase):
         )
         ready = json.loads(
             self.run_cli_args(
-                ["--write", "--archive-ready"],
+                ["--write", "--archive-ready", "--uid-validity", str(uid_validity)],
                 stdin_data=json.dumps(live_batch),
                 write=True,
             )
@@ -827,11 +827,66 @@ class DeliveryTests(unittest.TestCase):
 
         # Matching UIDVALIDITY returns max(afterUid, stored)
         self.assertEqual(self.read_watermark(120, uid_validity), 120)
-        # Different UIDVALIDITY falls back to afterUid
-        self.assertEqual(self.read_watermark(100, 3), 100)
         # Watermark never regresses for the same UIDVALIDITY
         self.commit_state(uid_validity, 102)
         self.assertEqual(self.read_watermark(100, uid_validity), 105)
+
+        # Different UIDVALIDITY falls back to afterUid and scopes archive deduplication:
+        # reusing UID 105 and document 11 in the rebuilt mailbox archives the new copy
+        # without issuing a second CalDAV write.
+        new_uid_validity = 3
+        start_uid_v3 = self.read_watermark(base_after_uid, new_uid_validity)
+        self.assertEqual(start_uid_v3, 100)
+        rebuilt_mailbox = Mailbox()
+        rebuilt_batch = intake.collect_batch(
+            rebuilt_mailbox,
+            start_uid_v3,
+            now,
+            lambda slug, checksums: (11, "readable"),
+        )
+        self.assertEqual(rebuilt_mailbox.fetches, 1)
+        self.assertEqual(rebuilt_batch["last_uid"], 105)
+        self.calls.clear()
+        ready_v3 = json.loads(
+            self.run_cli_args(
+                [
+                    "--write",
+                    "--archive-ready",
+                    "--uid-validity",
+                    str(new_uid_validity),
+                ],
+                stdin_data=json.dumps(rebuilt_batch),
+                write=True,
+            )
+        )
+        self.assertEqual(self.calls, [])
+        self.assertEqual(ready_v3, [{"mail_uid": 105, "document_id": 11}])
+        cleared_v3 = []
+        archive_result_v3 = intake.archive(
+            rebuilt_mailbox, ready_v3, start_uid_v3, cleared_v3.append
+        )
+        self.assertEqual(archive_result_v3, {"archived": ready_v3, "pending_uids": []})
+        self.assertEqual(rebuilt_mailbox.inbox, set())
+        self.assertEqual(cleared_v3, [11])
+        self.commit_state(
+            new_uid_validity, rebuilt_batch["last_uid"], archive_result_v3
+        )
+        self.assertEqual(self.read_watermark(base_after_uid, new_uid_validity), 105)
+        # Replaying the same batch within UIDVALIDITY 3 is now deduplicated
+        ready_v3_replay = json.loads(
+            self.run_cli_args(
+                [
+                    "--write",
+                    "--archive-ready",
+                    "--uid-validity",
+                    str(new_uid_validity),
+                ],
+                stdin_data=json.dumps(rebuilt_batch),
+                write=True,
+            )
+        )
+        self.assertEqual(ready_v3_replay, [])
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":
