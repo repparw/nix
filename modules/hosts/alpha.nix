@@ -7,7 +7,7 @@
   den.aspects.alpha = {
     includes = [
       den.aspects.locations._.home
-      den.aspects.backup
+      den.aspects.host-backup
       den.aspects.btrfs-maintenance
       den.aspects.logid
       den.aspects.media-stack
@@ -101,7 +101,7 @@
             #!${pkgs.bash}/bin/bash
             set -euo pipefail
             home=${lib.escapeShellArg (snapshotHome job)}
-            for directory in "$home/Pictures" "$home/Documents"; do
+            for directory in "$home/Pictures" "$home/Documents" "${snapshot job}/containers/config"; do
               if [[ ! -d "$directory" || "$(realpath -e -- "$directory")" != "$directory" ]]; then
                 echo "Expected a directory in the home snapshot: $directory" >&2
                 exit 1
@@ -135,7 +135,16 @@
         };
 
         modules.backup = {
-          paths = [ "/home/containers/backup" ];
+          paths = [
+            "/home/containers/backup"
+            "/var/lib/bluetooth"
+            "/var/lib/fail2ban"
+            "/var/lib/fleet-health"
+            "/var/lib/fleet-unit-state"
+            "/var/lib/home-state-backup"
+            "/var/lib/iwd"
+            "/var/lib/tailscale"
+          ];
           excludes = map (suffix: "${snapshotHome "*"}/${suffix}") (
             homeBackup.excludes
             ++ [

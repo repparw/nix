@@ -135,6 +135,7 @@
         };
 
         modules.backup.paths = [
+          "/home/repparw"
           "/home/containers/config"
           "/var/lib/auto-update"
           "/var/lib/fleet-health"
