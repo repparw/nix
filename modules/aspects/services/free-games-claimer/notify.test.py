@@ -149,9 +149,7 @@ class NotifyTest(unittest.TestCase):
         self.assertNotIn("captcha", msgs[0])
 
     def test_non_numeric_status_is_replaced_with_invalid(self):
-        (self.state / "logs" / "epic-games.status").write_text(
-            "CANARY_SECRET_MARKER\n"
-        )
+        (self.state / "logs" / "epic-games.status").write_text("CANARY_SECRET_MARKER\n")
         result = self.run_notify()
         self.assertEqual(result.returncode, 0, result.stderr)
         msgs = self.messages()
