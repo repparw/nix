@@ -57,6 +57,9 @@
       { pkgs, ... }:
       {
         home.backup.paths = [
+          # Put new manual exports here. Keep existing saves until they have
+          # another verified copy; automatic discovery misses several of them.
+          "Games/savegames"
           ".config/unity3d"
           ".config/Wasteland3"
           ".config/Loop_Hero"
@@ -67,7 +70,6 @@
           "Games/bbport/source/data/bbport.ini"
           "Games/bbport/source/data/user"
         ];
-        home.backup.excludes = [ ".config/heroic/**" ];
 
         home.file.".local/share/Steam/compatibilitytools.d/GE-Proton".source =
           pkgs.proton-ge-bin.steamcompattool;

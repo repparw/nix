@@ -213,10 +213,7 @@ in
       };
     in
     {
-      home.backup.paths = [
-        ".config/moonshine"
-        ".config/Moonlight Game Streaming Project"
-      ];
+      home.backup.paths = [ ".config/moonshine" ];
 
       systemd.user.services.steam-tray = {
         Unit = {
