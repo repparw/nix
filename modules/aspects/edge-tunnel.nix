@@ -1,7 +1,6 @@
 { lib, ... }:
 let
   tunnelPort = 8443;
-  cloudflaredUid = 349;
   identityTrustingBackends = [
     "miniflux"
     "paperless"
@@ -12,17 +11,17 @@ in
     { config, ... }:
     let
       traefikUser = config.systemd.services.traefik.serviceConfig.User;
-      backendListeners =
-        map
-          (name: {
-            addr = config.containers.${name}.localAddress;
-            port = config.modules.services.definitions.${name}.port;
-          })
-          (
-            builtins.filter (
-              name: config.containers ? ${name} && config.containers.${name}.localAddress != null
-            ) identityTrustingBackends
-          );
+      missingIdentityBackends = builtins.filter (
+        name:
+        !(config.containers ? ${name})
+        || config.containers.${name}.localAddress == null
+        || !(config.modules.services.definitions ? ${name})
+        || config.modules.services.definitions.${name}.port == null
+      ) identityTrustingBackends;
+      backendListeners = map (name: {
+        addr = config.containers.${name}.localAddress;
+        port = config.modules.services.definitions.${name}.port;
+      }) (builtins.filter (name: !(builtins.elem name missingIdentityBackends)) identityTrustingBackends);
       backendOutputRules = lib.concatMapStrings (
         { addr, port }:
         ''
@@ -33,6 +32,20 @@ in
       ) backendListeners;
     in
     {
+      assertions = [
+        {
+          assertion = missingIdentityBackends == [ ];
+          message = "edge-tunnel: identityTrustingBackends must resolve to container listeners with localAddress and service port: ${lib.concatStringsSep ", " missingIdentityBackends}";
+        }
+        {
+          assertion =
+            traefikUser != null
+            && config.users.users ? ${traefikUser}
+            && !(config.systemd.services.traefik.serviceConfig.DynamicUser or false);
+          message = "edge-tunnel: traefik must use a static user (${toString traefikUser}) in /etc/passwd so nftables meta skuid matching succeeds at activation";
+        }
+      ];
+
       sops.secrets.cloudflareRemoteTunnelToken = {
         sopsFile = ../../secrets/epsilon/cloudflare-tunnel.sops.yaml;
         restartUnits = [ "cloudflared-tunnel-epsilon-edge-remote.service" ];
@@ -40,10 +53,9 @@ in
 
       users.users.cloudflared = {
         isSystemUser = true;
-        uid = cloudflaredUid;
         group = "cloudflared";
       };
-      users.groups.cloudflared.gid = cloudflaredUid;
+      users.groups.cloudflared = { };
 
       systemd.services.cloudflared-tunnel-epsilon-edge-remote = {
         description = "Cloudflare Tunnel for remotely managed Epsilon ingress";
@@ -66,13 +78,18 @@ in
           PrivateTmp = true;
           PrivateDevices = true;
           LockPersonality = true;
+          RestrictSUIDSGID = true;
+          CapabilityBoundingSet = "";
         };
       };
 
       # Build-time `nft --check` runs in a sandbox without the host's /etc/passwd
-      # entry for traefik (which keeps its dynamically allocated UID on epsilon).
-      networking.nftables.preCheckRuleset = lib.mkIf (backendListeners != [ ]) ''
-        sed 's/meta skuid "${traefikUser}"/meta skuid 0/g' -i ruleset.conf
+      # entries for cloudflared and traefik (both use dynamically allocated UIDs).
+      networking.nftables.preCheckRuleset = ''
+        sed \
+          -e 's/meta skuid "cloudflared"/meta skuid 0/g' \
+          -e 's/meta skuid "${traefikUser}"/meta skuid 0/g' \
+          -i ruleset.conf
       '';
 
       # Only cloudflared may reach Traefik's tunnel entrypoint, and only Traefik
@@ -83,7 +100,7 @@ in
           chain output {
             type filter hook output priority filter; policy accept;
             ip daddr 127.0.0.1 tcp dport ${toString tunnelPort} ct state established,related accept
-            ip daddr 127.0.0.1 tcp dport ${toString tunnelPort} meta skuid ${toString config.users.users.cloudflared.uid} accept
+            ip daddr 127.0.0.1 tcp dport ${toString tunnelPort} meta skuid "cloudflared" accept
             ip daddr 127.0.0.1 tcp dport ${toString tunnelPort} counter reject with tcp reset
           ${backendOutputRules}}
         '';

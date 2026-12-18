@@ -221,7 +221,9 @@ let
   hardeningMatches =
     epsilon.services.traefik.staticConfigOptions.api.dashboard == false
     && epsilon.services.traefik.staticConfigOptions.api.debug == false
-    && epsilon.containers.paperless.forwardPorts == [ ];
+    && epsilon.containers.paperless.forwardPorts == [ ]
+    && remoteConnector.RestrictSUIDSGID == true
+    && remoteConnector.CapabilityBoundingSet == "";
 
   expected =
     fleetRegistryMatches

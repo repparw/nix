@@ -33,11 +33,9 @@ pkgs.testers.runNixOSTest {
   name = "edge-tunnel-listener-isolation";
   nodes.epsilon = {
     users.users.cloudflared = {
-      inherit (epsilon.users.users.cloudflared) isSystemUser uid group;
+      inherit (epsilon.users.users.cloudflared) isSystemUser group;
     };
-    users.groups.cloudflared = {
-      inherit (epsilon.users.groups.cloudflared) gid;
-    };
+    users.groups.cloudflared = { };
     users.users.traefik = {
       inherit (epsilon.users.users.traefik) isSystemUser group;
     };
