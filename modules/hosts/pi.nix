@@ -19,7 +19,6 @@
       den.aspects.nixos-services._.fleet-health
       den.aspects.nixos-services._.fleet-readiness
       den.aspects.nixos-services._.reddit-proxy
-      den.aspects.pi-generation-retention
       den.aspects.lan-edge
     ];
 
@@ -135,6 +134,7 @@
         };
 
         modules.backup.paths = [
+          "/home/repparw"
           "/home/containers/config"
           "/var/lib/auto-update"
           "/var/lib/fleet-health"

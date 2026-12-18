@@ -82,9 +82,14 @@
           }
         ];
 
-        modules.backup.paths = [ "/home/containers/config" ];
+        modules.backup.paths = [
+          "/home/repparw"
+          "/home/containers/config"
+        ];
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
+
+        services.journald.settings.Journal.SystemMaxUse = "512M";
 
         environment.persistence."/persist".directories = [
           {

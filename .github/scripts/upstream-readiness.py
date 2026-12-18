@@ -8,20 +8,14 @@ import re
 import subprocess
 from pathlib import Path
 
+from upstream_cleanup import module_path
+
 ROOT = Path(__file__).resolve().parents[2]
 REGISTRY_PATH = Path("modules/aspects/upstream/watchers.json")
 
 
 def load_registry():
     return json.loads((ROOT / REGISTRY_PATH).read_text())
-
-
-# Watcher IDs identify their temporary files without a separate path registry.
-WORKAROUNDS = {
-    name: (f"modules/aspects/upstream/{name}.nix", None)
-    for name, spec in load_registry().items()
-    if spec["mode"] == "post-lock"
-}
 
 
 def api(endpoint):
@@ -75,73 +69,6 @@ def package_contains(package, repository, merge, revision):
 
 
 def detect(name, lock):
-    if name == "free-games-claimer":
-        repo = "vogler/free-games-claimer"
-        fix = "ecac99e583d3a100db8668953081c8af1df7356d"
-        release = api(f"repos/{repo}/releases/latest")
-        tag = release["tag_name"]
-        if (
-            release["draft"]
-            or release["prerelease"]
-            or not re.fullmatch(r"v[0-9]+(?:\.[0-9]+)*", tag)
-        ):
-            raise ValueError("unexpected claimer release")
-        if not contains(repo, fix, tag):
-            return "waiting-upstream"
-        package = (ROOT / "modules/_packages/free-games-claimer.nix").read_text()
-        revision = re.search(r'^    rev = "([0-9a-f]{40})";$', package, re.M)
-        if not revision:
-            raise ValueError("unexpected claimer source pin")
-        if "-unstable-" not in package and contains(repo, tag, revision[1]):
-            return "completed"
-        return f"upstream-review-required:{tag}"
-    if name == "tridactyl-reader":
-        pr = api("repos/tridactyl/tridactyl/pulls/5515")
-        if not pr.get("merged"):
-            return "waiting-upstream"
-        # The browser uses firefox-addons, not Nixpkgs' native messaging host.
-        # Read its selected manifest through Nix; GitHub's contents API omits
-        # the body of this >1 MB generated file.
-        import os
-
-        expression = """let f = builtins.getFlake (builtins.getEnv "UPSTREAM_WATCH_ROOT");
-          input = f.inputs.firefox-addons;
-          addons = builtins.fromJSON (builtins.readFile (input.outPath + "/firefox-addons-generated.json"));
-          in { revision = input.rev;
-            addons = builtins.filter (a: a.pname == "tridactyl-vim") addons; }"""
-        result = subprocess.run(
-            [
-                "nix",
-                "eval",
-                "--impure",
-                "--json",
-                "--no-update-lock-file",
-                "--expr",
-                expression,
-            ],
-            env={**os.environ, "UPSTREAM_WATCH_ROOT": str(ROOT)},
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=True,
-        )
-        selected = json.loads(result.stdout)
-        if (
-            selected["revision"] != pin(lock, "firefox-addons")
-            or len(selected["addons"]) != 1
-        ):
-            raise ValueError("cannot identify the pinned Tridactyl add-on")
-        addon = selected["addons"][0]
-        version = addon["version"]
-        if addon["addonId"] != "tridactyl.vim@cmcaine.co.uk" or not re.fullmatch(
-            r"[0-9]+\.[0-9]+\.[0-9]+", version
-        ):
-            raise ValueError("unexpected Tridactyl release metadata")
-        return (
-            "PINNED-READY"
-            if contains("tridactyl/tridactyl", pr["merge_commit_sha"], version)
-            else "merged-not-pinned"
-        )
     if name == "glance-reddit-proxy":
         pr = api("repos/glanceapp/glance/pulls/1142")
         if not pr.get("merged"):
@@ -179,15 +106,8 @@ def detect(name, lock):
 
 def inspect(name, lock):
     try:
-        if name in WORKAROUNDS:
-            relative, marker = WORKAROUNDS[name]
-            path = ROOT / relative
-            if (
-                not path.exists()
-                or marker is not None
-                and marker not in path.read_text()
-            ):
-                return "completed"
+        if not (ROOT / module_path(name)).exists():
+            return "completed"
         return detect(name, lock)
     except (
         subprocess.SubprocessError,
@@ -205,7 +125,6 @@ def main():
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     lock = json.loads((ROOT / "flake.lock").read_text())
-    # The registry owns watcher IDs and lifecycle policy. Detection never writes.
     registry = load_registry()
     results = {name: inspect(name, lock) for name in registry}
     if args.json:
