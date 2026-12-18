@@ -102,17 +102,6 @@ def _store_event(inbox, receipts, event):
     return event["event_id"], not already_received
 
 
-def _iter_lines(lines, max_bytes):
-    if max_bytes is not None and hasattr(lines, "readline"):
-        while True:
-            line = lines.readline(max_bytes + 2)
-            if not line:
-                break
-            yield line
-    else:
-        yield from lines
-
-
 def ingest_event(home, raw, namespace, decode):
     event = decode(raw)
     inbox, receipts = _prepare_queue(home, namespace)
@@ -123,30 +112,22 @@ def ingest_event(home, raw, namespace, decode):
     return {"event_id": event_id}
 
 
-def ingest_batch(
-    home, lines, namespace, decode, *, max_batch=MAX_BATCH, max_bytes=None, on_ack=None
-):
+def ingest_batch(home, lines, namespace, decode, max_batch=MAX_BATCH):
     inbox, receipts = _prepare_queue(home, namespace)
     acks = []
     stored_new = False
     try:
-        for line in _iter_lines(lines, max_bytes):
-            raw = line.encode() if isinstance(line, str) else line
-            raw = raw.rstrip(b"\r\n")
+        for line in lines:
+            raw = line.rstrip(b"\r\n")
             if not raw:
                 continue
             if len(acks) >= max_batch:
                 raise ValueError("batch exceeds size limit")
-            event = decode(raw)
-            event_id, is_new = _store_event(inbox, receipts, event)
-            if is_new:
-                stored_new = True
+            event_id, is_new = _store_event(inbox, receipts, decode(raw))
+            stored_new = stored_new or is_new
             acks.append({"event_id": event_id})
     finally:
         if stored_new:
             _fsync_dir(receipts)
             _fsync_dir(inbox)
-        if on_ack is not None:
-            for ack in acks:
-                on_ack(ack)
     return acks

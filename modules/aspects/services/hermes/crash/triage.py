@@ -7,11 +7,7 @@ from pathlib import Path
 import re
 import sys
 
-from event_ingest import (
-    decode_event,
-    ingest_batch as ingest_event_batch,
-    ingest_event,
-)
+from event_ingest import decode_event, ingest_batch as _ingest_batch, ingest_event
 
 MAX_BYTES = 32768
 REQUIRED = {
@@ -91,10 +87,8 @@ def ingest(home, raw):
     return ingest_event(home, raw, "crash", decode)
 
 
-def ingest_batch(home, lines, on_ack=None):
-    return ingest_event_batch(
-        home, lines, "crash", decode, max_bytes=MAX_BYTES, on_ack=on_ack
-    )
+def ingest_batch(home, lines):
+    return _ingest_batch(home, lines, "crash", decode)
 
 
 def main():
@@ -108,11 +102,9 @@ def main():
     )
     os.umask(0o077)
     if args.batch:
-        ingest_batch(
-            home,
-            sys.stdin.buffer,
-            on_ack=lambda ack: print(json.dumps(ack, sort_keys=True), flush=True),
-        )
+        lines = iter(lambda: sys.stdin.buffer.readline(MAX_BYTES + 2), b"")
+        for ack in ingest_batch(home, lines):
+            print(json.dumps(ack, sort_keys=True))
     else:
         result = ingest(home, sys.stdin.buffer.read(MAX_BYTES + 1))
         print(json.dumps(result, sort_keys=True))

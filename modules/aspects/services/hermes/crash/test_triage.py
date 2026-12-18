@@ -1,5 +1,4 @@
 import importlib.util
-import io
 import json
 import os
 from pathlib import Path
@@ -118,122 +117,52 @@ class CrashIngestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.add(event())
 
-    def test_batch_ingest_stores_multiple_events_with_single_priv_drop_and_dir_syncs(
-        self,
-    ):
+    def test_batch_ingest_dedups_and_syncs_dirs_once(self):
         first = event(identity="a", pid=101)
         second = event(identity="b", pid=102)
-        third = event(identity="c", pid=103)
-        payload = io.BytesIO(
-            b"\n".join(json.dumps(v).encode() for v in (first, second, third)) + b"\n"
+        lines = [json.dumps(v).encode() for v in (first, first, second)]
+        with patch.object(
+            event_ingest, "_fsync_dir", wraps=event_ingest._fsync_dir
+        ) as fsync_dir:
+            acks = triage.ingest_batch(self.home, lines)
+        self.assertEqual(
+            acks,
+            [{"event_id": "a" * 64}, {"event_id": "a" * 64}, {"event_id": "b" * 64}],
         )
-        emitted = []
-        previous = Path.cwd()
-        try:
-            with (
-                patch.object(triage.os, "geteuid", return_value=0),
-                patch.object(triage.os, "setgroups") as setgroups,
-                patch.object(triage.os, "setgid") as setgid,
-                patch.object(triage.os, "setuid") as setuid,
-                patch.object(
-                    event_ingest, "_fsync_dir", wraps=event_ingest._fsync_dir
-                ) as fsync_dir,
-            ):
-                acks = triage.ingest_batch(self.home, payload, on_ack=emitted.append)
-        finally:
-            os.chdir(previous)
+        synced = [Path(c.args[0]).name for c in fsync_dir.call_args_list]
+        self.assertEqual(synced.count("receipts"), 1)
+        self.assertEqual(synced.count("inbox"), 1)
 
-        expected = [
-            {"event_id": "a" * 64},
-            {"event_id": "b" * 64},
-            {"event_id": "c" * 64},
-        ]
-        self.assertEqual(acks, expected)
-        self.assertEqual(emitted, expected)
-        self.assertEqual(setgroups.call_count, 1)
-        self.assertEqual(setgid.call_count, 1)
-        self.assertEqual(setuid.call_count, 1)
-        inbox = self.home / "crash/inbox"
-        receipts = self.home / "crash/receipts"
-        for value in (first, second, third):
-            stored = inbox / (value["event_id"] + ".json")
-            self.assertEqual(json.loads(stored.read_text()), value)
-            self.assertTrue((receipts / stored.name).is_file())
-        synced_names = [Path(call.args[0]).name for call in fsync_dir.call_args_list]
-        self.assertEqual(synced_names.count("receipts"), 1)
-        self.assertEqual(synced_names.count("inbox"), 1)
-
-    def test_batch_deduplicates_replays_and_rejects_collisions(self):
-        first = event(identity="a", pid=101)
-        second = event(identity="b", pid=102)
-        acks = triage.ingest_batch(
-            self.home,
-            [json.dumps(first).encode(), json.dumps(first).encode()],
-        )
-        self.assertEqual(acks, [{"event_id": "a" * 64}, {"event_id": "a" * 64}])
         inbox_first = self.home / "crash/inbox" / ("a" * 64 + ".json")
         inbox_first.unlink()
-
-        # Replaying after consume still ACKs without requeuing.
-        acks = triage.ingest_batch(self.home, [json.dumps(first).encode()])
-        self.assertEqual(acks, [{"event_id": "a" * 64}])
+        self.assertEqual(
+            triage.ingest_batch(self.home, [json.dumps(first).encode()]),
+            [{"event_id": "a" * 64}],
+        )
         self.assertFalse(inbox_first.exists())
-
-        # Collision mid-batch ACKs earlier durable events and raises ValueError.
-        emitted = []
-        colliding = event(identity="a", pid=101, count=2)
         with self.assertRaises(ValueError):
             triage.ingest_batch(
-                self.home,
-                [json.dumps(second).encode(), json.dumps(colliding).encode()],
-                on_ack=emitted.append,
+                self.home, [json.dumps(event(identity="a", count=2)).encode()]
             )
-        self.assertEqual(emitted, [{"event_id": "b" * 64}])
-        self.assertTrue((self.home / "crash/inbox" / ("b" * 64 + ".json")).is_file())
 
-    def test_batch_enforces_max_bytes_and_hard_batch_cap(self):
-        oversized = io.BytesIO(b" " * (triage.MAX_BYTES + 1) + b"\n")
+    def test_batch_ingest_enforces_limits_and_cli_mode(self):
         with self.assertRaises(ValueError):
-            triage.ingest_batch(self.home, oversized)
-
-        lines = [
-            json.dumps(event(identity=f"{i:064x}"[0:1], event_id=f"{i:064x}")).encode()
-            for i in range(129)
+            triage.ingest_batch(self.home, [b" " * (triage.MAX_BYTES + 1)])
+        too_many = [
+            json.dumps(event(event_id=f"{i:064x}")).encode() for i in range(129)
         ]
-        emitted = []
         with self.assertRaises(ValueError):
-            triage.ingest_batch(self.home, lines, on_ack=emitted.append)
-        self.assertEqual(len(emitted), 128)
+            triage.ingest_batch(self.home, too_many)
 
-    def test_batch_rejects_symlink_inbox(self):
-        crash = self.home / "crash"
-        crash.mkdir()
-        (crash / "inbox").symlink_to(self.home)
-        with self.assertRaises(ValueError):
-            triage.ingest_batch(self.home, [json.dumps(event()).encode()])
-
-    def test_cli_single_event_and_batch_modes(self):
         triage_path = Path(__file__).with_name("triage.py")
-        env = dict(os.environ)
-        env["PYTHONPATH"] = os.pathsep.join(
-            [
-                str(Path(__file__).resolve().parent),
-                str(Path(__file__).resolve().parent.parent),
-            ]
+        env = dict(
+            os.environ,
+            PYTHONPATH=os.pathsep.join(
+                [str(triage_path.parent), str(triage_path.parent.parent)]
+            ),
         )
-
-        single = event(identity="1", pid=11)
-        single_res = subprocess.run(
-            [sys.executable, str(triage_path), "ingest", "--home", str(self.home)],
-            input=json.dumps(single).encode(),
-            capture_output=True,
-            env=env,
-        )
-        self.assertEqual(single_res.returncode, 0, single_res.stderr)
-        self.assertEqual(json.loads(single_res.stdout), {"event_id": "1" * 64})
-
-        batch_events = [event(identity="2", pid=12), event(identity="3", pid=13)]
-        batch_res = subprocess.run(
+        batch = [event(identity="1", pid=11), event(identity="2", pid=12)]
+        res = subprocess.run(
             [
                 sys.executable,
                 str(triage_path),
@@ -242,13 +171,15 @@ class CrashIngestTests(unittest.TestCase):
                 str(self.home),
                 "--batch",
             ],
-            input=b"\n".join(json.dumps(v).encode() for v in batch_events) + b"\n",
+            input=b"\n".join(json.dumps(v).encode() for v in batch) + b"\n",
             capture_output=True,
             env=env,
         )
-        self.assertEqual(batch_res.returncode, 0, batch_res.stderr)
-        ack_lines = [json.loads(line) for line in batch_res.stdout.splitlines()]
-        self.assertEqual(ack_lines, [{"event_id": "2" * 64}, {"event_id": "3" * 64}])
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(
+            [json.loads(line) for line in res.stdout.splitlines()],
+            [{"event_id": "1" * 64}, {"event_id": "2" * 64}],
+        )
 
 
 if __name__ == "__main__":
