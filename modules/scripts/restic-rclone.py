@@ -24,7 +24,9 @@ def prepare(seed, directory, lock):
     path = directory / "rclone.conf"
     source = read_config(seed)
     config = configparser.ConfigParser(interpolation=None)
-    config["gdrive"] = {k: source["gdrive"][k] for k in ("type", "scope", "client_id", "token")}
+    config["gdrive"] = {
+        k: source["gdrive"][k] for k in ("type", "scope", "client_id", "token")
+    }
     config["gd-crypt"] = {k: source["gd-crypt"][k] for k in ("type", "remote")}
     # Only the rclone child needs these static settings. Keep them off disk.
     os.environ["RCLONE_CONFIG_GDRIVE_CLIENT_SECRET"] = source["gdrive"]["client_secret"]
@@ -81,4 +83,6 @@ if __name__ == "__main__":
             raise ValueError
         run(Path(sys.argv[1]), Path("/persist/restic-rclone"), sys.argv[2:])
     except Exception:
-        sys.exit("Cannot prepare private Drive state. Check /persist, permissions and OAuth client identity.")
+        sys.exit(
+            "Cannot prepare private Drive state. Check /persist, permissions and OAuth client identity."
+        )
