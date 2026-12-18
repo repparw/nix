@@ -1,6 +1,4 @@
-import contextlib
 import importlib.util
-import io
 import json
 import subprocess
 import sys
@@ -29,27 +27,6 @@ class ExportsTest(unittest.TestCase):
     def run_exports(self, declarations=None, **kwargs):
         exports.prepare(declarations or {"app": self.spec}, self.report, **kwargs)
         return json.loads(self.report.read_text())
-
-    def write_reference(self, payload, name="offsite.json"):
-        ref_path = self.root / name
-        ref_path.write_text(json.dumps(payload, indent=2) + "\n")
-        return ref_path
-
-    def write_complete_status(self, directory=None):
-        target = directory or self.source
-        status = target / ".export-status.json"
-        status.write_text(
-            json.dumps(
-                {
-                    "schemaVersion": 1,
-                    "status": "complete",
-                    "databases": {},
-                    "failures": [],
-                }
-            )
-        )
-        (target / ".export-complete").write_text("verified\n")
-        return status
 
     def test_runs_host_and_machine_units(self):
         machine_spec = {
@@ -210,214 +187,13 @@ class ExportsTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             exports.check(self.report)
 
-    def test_reuses_fresh_complete_reference_report_without_systemctl(self):
-        status = self.write_complete_status()
-        declarations = {
-            "home": self.spec | {"statusFile": str(status)},
-            "paperless": {
-                "unit": "paperless.service",
-                "machine": "paperless",
-                "statusFile": None,
-            },
-        }
-        now = int(time.time())
-        ref = self.write_reference(
-            {
-                "startedAt": now - 120,
-                "finishedAt": now - 60,
-                "status": "complete",
-                "exports": {
-                    "home": {"status": "complete"},
-                    "paperless": {"status": "complete"},
-                },
-            }
-        )
-        stdout = io.StringIO()
-        with (
-            patch.object(exports.subprocess, "run") as command,
-            contextlib.redirect_stdout(stdout),
-        ):
-            report = self.run_exports(declarations, reuse_from=ref, max_age=21600)
+    def test_rejects_non_positive_max_workers(self):
+        with self.assertRaises(ValueError):
+            self.run_exports(max_workers=0)
 
-        command.assert_not_called()
-        self.assertEqual(report["status"], "complete")
-        self.assertEqual(list(report["exports"].keys()), ["home", "paperless"])
-        self.assertEqual(report["exports"]["home"], {"status": "complete"})
-        self.assertEqual(report["exports"]["paperless"], {"status": "complete"})
-        self.assertGreaterEqual(report["startedAt"], now)
-        self.assertGreaterEqual(report["finishedAt"], report["startedAt"])
-        self.assertIn("Reused fresh complete backup exports", stdout.getvalue())
-        self.assertIn(str(ref), stdout.getvalue())
-        exports.check(self.report)
-
-    def test_reuse_falls_back_when_reference_missing(self):
-        missing = self.root / "missing.json"
-        with patch.object(exports.subprocess, "run") as command:
-            report = self.run_exports(reuse_from=missing, max_age=21600)
-        self.assertEqual(command.call_count, 1)
-        self.assertEqual(report["status"], "complete")
-
-    def test_reuse_falls_back_when_reference_invalid_json(self):
-        corrupt = self.root / "corrupt.json"
-        corrupt.write_text("{not valid json")
-        with patch.object(exports.subprocess, "run") as command:
-            report = self.run_exports(reuse_from=corrupt, max_age=21600)
-        self.assertEqual(command.call_count, 1)
-        self.assertEqual(report["status"], "complete")
-
-    def test_reuse_falls_back_when_reference_stale_or_future(self):
-        now = int(time.time())
-        stale = self.write_reference(
-            {
-                "startedAt": now - 25000,
-                "finishedAt": now - 22000,
-                "status": "complete",
-                "exports": {"app": {"status": "complete"}},
-            },
-            name="stale.json",
-        )
-        with patch.object(exports.subprocess, "run") as command:
-            report = self.run_exports(reuse_from=stale, max_age=21600)
-        self.assertEqual(command.call_count, 1)
-        self.assertEqual(report["status"], "complete")
-
-        future = self.write_reference(
-            {
-                "startedAt": now + 300,
-                "finishedAt": now + 600,
-                "status": "complete",
-                "exports": {"app": {"status": "complete"}},
-            },
-            name="future.json",
-        )
-        with patch.object(exports.subprocess, "run") as command:
-            report = self.run_exports(reuse_from=future, max_age=21600)
-        self.assertEqual(command.call_count, 1)
-        self.assertEqual(report["status"], "complete")
-
-    def test_reuse_falls_back_when_reference_incomplete(self):
-        now = int(time.time())
-        incomplete = self.write_reference(
-            {
-                "startedAt": now - 100,
-                "finishedAt": now - 50,
-                "status": "incomplete",
-                "exports": {"app": {"status": "failed", "error": "boom"}},
-            },
-            name="incomplete.json",
-        )
-        with patch.object(exports.subprocess, "run") as command:
-            report = self.run_exports(reuse_from=incomplete, max_age=21600)
-        self.assertEqual(command.call_count, 1)
-        self.assertEqual(report["status"], "complete")
-
-        inconsistent = self.write_reference(
-            {
-                "startedAt": now - 100,
-                "finishedAt": now - 50,
-                "status": "complete",
-                "exports": {"app": {"status": "degraded"}},
-            },
-            name="inconsistent.json",
-        )
-        with patch.object(exports.subprocess, "run") as command:
-            report = self.run_exports(reuse_from=inconsistent, max_age=21600)
-        self.assertEqual(command.call_count, 1)
-        self.assertEqual(report["status"], "complete")
-
-    def test_reuse_falls_back_when_export_set_mismatches(self):
-        now = int(time.time())
-        declarations = {
-            "app": self.spec,
-            "extra": {"unit": "extra.service", "machine": None, "statusFile": None},
-        }
-        missing_key = self.write_reference(
-            {
-                "startedAt": now - 100,
-                "finishedAt": now - 50,
-                "status": "complete",
-                "exports": {"app": {"status": "complete"}},
-            },
-            name="missing-key.json",
-        )
-        with patch.object(exports.subprocess, "run") as command:
-            report = self.run_exports(
-                declarations, reuse_from=missing_key, max_age=21600
-            )
-        self.assertEqual(command.call_count, 2)
-        self.assertEqual(report["status"], "complete")
-
-        extra_key = self.write_reference(
-            {
-                "startedAt": now - 100,
-                "finishedAt": now - 50,
-                "status": "complete",
-                "exports": {
-                    "app": {"status": "complete"},
-                    "stale-unit": {"status": "complete"},
-                },
-            },
-            name="extra-key.json",
-        )
-        with patch.object(exports.subprocess, "run") as command:
-            report = self.run_exports(reuse_from=extra_key, max_age=21600)
-        self.assertEqual(command.call_count, 1)
-        self.assertEqual(report["status"], "complete")
-
-    def test_reuse_falls_back_when_status_file_degraded_or_unverified(self):
-        now = int(time.time())
-        status = self.source / ".export-status.json"
-        status.write_text(
-            json.dumps(
-                {
-                    "schemaVersion": 1,
-                    "status": "degraded",
-                    "databases": {},
-                    "failures": [{"path": "app.db", "status": "stale"}],
-                }
-            )
-        )
-        home = self.spec | {"statusFile": str(status)}
-        ref = self.write_reference(
-            {
-                "startedAt": now - 100,
-                "finishedAt": now - 50,
-                "status": "complete",
-                "exports": {"home": {"status": "complete"}},
-            }
-        )
-
-        def repair_on_run(cmd, check=True):
-            self.write_complete_status()
-
-        with patch.object(
-            exports.subprocess, "run", side_effect=repair_on_run
-        ) as command:
-            report = self.run_exports({"home": home}, reuse_from=ref, max_age=21600)
-        self.assertEqual(command.call_count, 1)
-        self.assertEqual(report["status"], "complete")
-
-        # Also verify missing .export-complete marker triggers fallback.
-        (self.source / ".export-complete").unlink()
-        with patch.object(
-            exports.subprocess, "run", side_effect=repair_on_run
-        ) as command:
-            report = self.run_exports({"home": home}, reuse_from=ref, max_age=21600)
-        self.assertEqual(command.call_count, 1)
-        self.assertEqual(report["status"], "complete")
-
-    def test_cli_main_supports_flags_and_check(self):
+    def test_cli_main_supports_max_workers_and_check(self):
         exports_file = self.root / "exports.json"
         exports_file.write_text(json.dumps({"app": self.spec}))
-        now = int(time.time())
-        ref = self.write_reference(
-            {
-                "startedAt": now - 60,
-                "finishedAt": now - 30,
-                "status": "complete",
-                "exports": {"app": {"status": "complete"}},
-            }
-        )
         with patch.object(exports.subprocess, "run") as command:
             exports.main(
                 [
@@ -425,13 +201,11 @@ class ExportsTest(unittest.TestCase):
                     str(self.report),
                     "--max-workers",
                     "2",
-                    "--reuse-from",
-                    str(ref),
-                    "--max-age",
-                    "3600",
                 ]
             )
-        command.assert_not_called()
+        command.assert_called_once_with(
+            ["systemctl", "--wait", "start", "app-export.service"], check=True
+        )
         exports.main(["--check", str(self.report)])
 
 

@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import math
 import subprocess
 import sys
 import threading
@@ -39,65 +38,6 @@ def export_quality(spec):
     return report
 
 
-def _try_reuse(exports, reuse_from, max_age, now):
-    """Return (True, age) if reuse_from is a fresh, complete, verified report."""
-    reuse_path = Path(reuse_from)
-    try:
-        ref = json.loads(reuse_path.read_text())
-    except FileNotFoundError:
-        return False, f"reference report missing: {reuse_path}"
-    except (OSError, ValueError) as error:
-        return False, f"reference report unreadable or invalid JSON: {error}"
-
-    if not isinstance(ref, dict):
-        return False, "reference report is not a JSON object"
-    if ref.get("status") != "complete":
-        return (
-            False,
-            f"reference report status is {ref.get('status')!r}, not 'complete'",
-        )
-
-    finished_at = ref.get("finishedAt")
-    if (
-        isinstance(finished_at, bool)
-        or not isinstance(finished_at, (int, float))
-        or not math.isfinite(finished_at)
-    ):
-        return False, "reference report has invalid finishedAt timestamp"
-
-    age = now - finished_at
-    if age < 0:
-        return (
-            False,
-            f"reference report finishedAt is in the future ({finished_at} > {now})",
-        )
-    if age > max_age:
-        return False, f"reference report is stale ({int(age)}s > {max_age}s)"
-
-    ref_exports = ref.get("exports")
-    if not isinstance(ref_exports, dict):
-        return False, "reference report exports field is not a JSON object"
-    if set(ref_exports.keys()) != set(exports.keys()):
-        return False, "reference report export set does not match configured exports"
-
-    for name in exports:
-        entry = ref_exports.get(name)
-        if not isinstance(entry, dict) or entry.get("status") != "complete":
-            return False, f"reference export {name!r} is not complete"
-
-    for name, spec in exports.items():
-        if spec.get("statusFile") is None:
-            continue
-        try:
-            quality = export_quality(spec)
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError) as error:
-            return False, f"statusFile validation failed for {name!r}: {error}"
-        if quality.get("status") != "complete":
-            return False, f"statusFile for {name!r} is {quality.get('status')!r}"
-
-    return True, int(age)
-
-
 def _run_export(name, spec, log):
     try:
         command = ["systemctl", "--wait"]
@@ -128,45 +68,17 @@ def _run_export(name, spec, log):
         return {"status": "failed", "error": str(error)}
 
 
-def prepare(
-    exports,
-    report_path,
-    *,
-    max_workers=DEFAULT_MAX_WORKERS,
-    reuse_from=None,
-    max_age=None,
-):
+def prepare(exports, report_path, *, max_workers=DEFAULT_MAX_WORKERS):
     if max_workers < 1:
         raise ValueError("max_workers must be at least 1")
-    if (reuse_from is None) != (max_age is None):
-        raise ValueError("reuse_from and max_age must be provided together")
-    if max_age is not None and max_age < 0:
-        raise ValueError("max_age must be non-negative")
 
     report_path = Path(report_path)
-    started_at = int(time.time())
-    report = {"startedAt": started_at, "exports": {}, "status": "complete"}
+    report = {"startedAt": int(time.time()), "exports": {}, "status": "complete"}
     log_lock = threading.Lock()
 
     def log(message, *, file=sys.stdout):
         with log_lock:
             print(message, file=file, flush=True)
-
-    if reuse_from is not None:
-        reusable, detail = _try_reuse(exports, reuse_from, max_age, started_at)
-        if reusable:
-            log(
-                f"Reused fresh complete backup exports from {reuse_from} "
-                f"(age {detail}s <= {max_age}s)"
-            )
-            for name in exports:
-                report["exports"][name] = {"status": "complete"}
-            report["finishedAt"] = int(time.time())
-            report_path.write_text(json.dumps(report, indent=2) + "\n")
-            return
-        log(
-            f"Cannot reuse backup exports from {reuse_from}: {detail}; running fresh exports"
-        )
 
     if exports:
         worker_count = min(max_workers, len(exports))
@@ -224,28 +136,12 @@ def parse_args(argv=None):
         default=DEFAULT_MAX_WORKERS,
         help=f"Maximum concurrent export units (default: {DEFAULT_MAX_WORKERS}).",
     )
-    parser.add_argument(
-        "--reuse-from",
-        type=Path,
-        default=None,
-        help="Reference report path to reuse if fresh and complete.",
-    )
-    parser.add_argument(
-        "--max-age",
-        type=int,
-        default=None,
-        help="Maximum age in seconds for a reusable reference report.",
-    )
     args = parser.parse_args(argv)
     if args.check is None:
         if args.exports is None or args.report is None:
             parser.error("exports and report paths are required unless --check is used")
         if args.max_workers < 1:
             parser.error("--max-workers must be at least 1")
-        if (args.reuse_from is None) != (args.max_age is None):
-            parser.error("--reuse-from and --max-age must be provided together")
-        if args.max_age is not None and args.max_age < 0:
-            parser.error("--max-age must be non-negative")
     return args
 
 
@@ -258,8 +154,6 @@ def main(argv=None):
             json.loads(args.exports.read_text()),
             args.report,
             max_workers=args.max_workers,
-            reuse_from=args.reuse_from,
-            max_age=args.max_age,
         )
 
 
