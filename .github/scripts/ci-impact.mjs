@@ -28,7 +28,8 @@ const documentationOnly = path =>
 const affectsPersistence = path =>
   ['flake.nix', 'flake.lock', 'modules/checks.nix', 'modules/entities.nix',
     'modules/pi-image.nix', 'modules/aspects/nix.nix',
-    'modules/aspects/nixpkgs.nix'].includes(path) ||
+    'modules/aspects/nixpkgs.nix', 'modules/scripts/restic-rclone.py',
+    'modules/_tests/restic-rclone.py'].includes(path) ||
   path.startsWith('modules/hosts/') ||
   path.startsWith('modules/aspects/persistence') ||
   path.startsWith('modules/_tests/host-persistence') ||

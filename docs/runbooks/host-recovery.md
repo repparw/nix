@@ -101,25 +101,26 @@ export data under `/var/lib/home-state-backup/offsite/`. Keep the sibling
 
 ## Restore into an isolated directory
 
-Run as root on a host with the existing rendered backup credentials. Set
-`SNAPSHOT_ID` to a completed snapshot's hexadecimal ID from `restic snapshots`.
-For example, inspect pi's repository from epsilon:
+Run as root on a configured host. Use `restic-offsite` so restores share
+the Drive lock and current token with scheduled backups. To inspect pi from
+epsilon, override the repository and choose a completed snapshot ID.
 
 ```sh
-export RESTIC_REPOSITORY=rclone:gd-crypt:restic/pi
-export RESTIC_PASSWORD_FILE=/run/secrets/resticPassword
-export RCLONE_CONFIG=/run/secrets/rendered/rclone.conf
-restic snapshots
-restic ls "$SNAPSHOT_ID"
+repo=rclone:gd-crypt:restic/pi
+restic-offsite -r "$repo" snapshots
+restic-offsite -r "$repo" ls "$SNAPSHOT_ID"
 umask 077
 RESTORE_DIR=$(mktemp -d /var/tmp/host-restore.XXXXXX)
-restic restore --verify "$SNAPSHOT_ID" --target "$RESTORE_DIR"
+restic-offsite -r "$repo" restore --verify "$SNAPSHOT_ID" --target "$RESTORE_DIR"
 ```
 
-Confirm the rendered credential paths against the host's evaluated job before
-use. If Restic or rclone is absent from the rescue environment, provide both
-with `nix shell nixpkgs#restic nixpkgs#rclone`. Never print the password or
-rendered rclone configuration. Logs and restored trees contain private data.
+Keep `/persist/restic-rclone` across rollbacks. The SOPS token seeds a new
+directory only. An older generation without the wrapper cannot use a rotated
+token. Use a configured peer for recovery in that case. If the client ID
+changes or an interrupted save leaves only temporary files, stop and resolve
+the credential change before retrying. Never print the config or delete
+state to force a retry. Logs and restored trees contain private data.
+
 Require a successful restore exit and keep the isolated tree for inspection.
 
 Check restored account files, SSH identity, application exports, and numeric
