@@ -318,7 +318,7 @@ in
 
             # T3 refreshes the catalog independently of the provider health timestamp.
             # Read the user-owned cache with the user's permissions.
-            cache="''${T3_OPENCODE_CACHE:-/home/repparw/.t3/caches/opencode.json}"
+            cache="''${T3_OPENCODE_CACHE:-/home/repparw/.local/state/t3/caches/opencode.json}"
             opencode_gid=$(id -g repparw)
             if ! current=$(timeout 20 setpriv --reuid=repparw --regid="$opencode_gid" --init-groups -- \
               jq -ser '

@@ -47,6 +47,7 @@
             GOBIN = "${xdg.dataHome}/go/bin";
             WGETRC = "${xdg.configHome}/wget/wgetrc";
             HISTFILE = "${xdg.stateHome}/bash/history";
+            T3CODE_HOME = "${xdg.stateHome}/t3";
           };
 
           programs.nh.flake = "${config.home-manager.users.repparw.xdg.userDirs.projects}/nix";
