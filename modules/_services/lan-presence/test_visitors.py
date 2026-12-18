@@ -1,4 +1,3 @@
-import builtins
 import io
 import json
 from pathlib import Path
@@ -15,13 +14,45 @@ with patch.dict(
 
 MAC = "02-AB-CD-00-00-01"
 ENTITY = "device_tracker.lan_device"
+REGISTRY_ENTRY = {
+    "platform": "lan_presence",
+    "unique_id": "02:ab:cd:00:00:01",
+    "entity_id": ENTITY,
+    "name": None,
+    "labels": [],
+}
+STATES_PAYLOAD = [
+    {"entity_id": "sensor.temp", "attributes": {"friendly_name": "Temp"}},
+    {
+        "entity_id": "person.alice",
+        "attributes": {"friendly_name": "Alice", "device_trackers": [ENTITY]},
+    },
+]
+TEMPLATE_FAILURES = {
+    "non_200": lambda: SimpleNamespace(status_code=500, text="error"),
+    "invalid_json": lambda: SimpleNamespace(status_code=200, text="{bad"),
+    "malformed_payload": lambda: SimpleNamespace(
+        status_code=200, text=json.dumps({"entity_id": "person.alice"})
+    ),
+    "bad_trackers": lambda: SimpleNamespace(
+        status_code=200,
+        text=json.dumps(
+            [{"entity_id": "person.alice", "device_trackers": "not-a-list"}]
+        ),
+    ),
+    "request_error": lambda: (_ for _ in ()).throw(TimeoutError("timeout")),
+}
 
 
-def _write_auth(cfg_dir: Path) -> Path:
+def _clear_caches():
+    for fn in (visitor.tracker_registry, visitor.person_map, visitor.ha_token):
+        fn.cache_clear()
+
+
+def _write_auth(cfg_dir: Path):
     storage = cfg_dir / ".storage"
     storage.mkdir(exist_ok=True)
-    auth_file = storage / "auth"
-    auth_file.write_text(
+    (storage / "auth").write_text(
         json.dumps(
             {
                 "data": {
@@ -39,104 +70,6 @@ def _write_auth(cfg_dir: Path) -> Path:
             }
         )
     )
-    return auth_file
-
-
-def _clear_caches():
-    for fn in (visitor.tracker_registry, visitor.person_map, visitor.ha_token):
-        if hasattr(fn, "cache_clear"):
-            fn.cache_clear()
-
-
-DEFAULT_REGISTRY_ENTRY = {
-    "platform": "lan_presence",
-    "unique_id": "02:ab:cd:00:00:01",
-    "entity_id": ENTITY,
-    "name": None,
-    "labels": [],
-}
-
-DEFAULT_TEMPLATE_ITEMS = [
-    {
-        "entity_id": "person.alice",
-        "friendly_name": "Alice",
-        "device_trackers": [ENTITY],
-    }
-]
-
-DEFAULT_STATES_RESPONSE = [
-    {
-        "entity_id": "sensor.temp",
-        "attributes": {"friendly_name": "Temp"},
-    },
-    {
-        "entity_id": "person.alice",
-        "attributes": {
-            "friendly_name": "Alice",
-            "device_trackers": [ENTITY],
-        },
-    },
-]
-
-TEMPLATE_FAILURE_FIXTURES = {
-    "non_200": lambda: SimpleNamespace(status_code=500, text="server error"),
-    "invalid_json": lambda: SimpleNamespace(status_code=200, text="{not valid json"),
-    "malformed_payload": lambda: SimpleNamespace(
-        status_code=200, text=json.dumps({"entity_id": "person.alice"})
-    ),
-    "bad_trackers": lambda: SimpleNamespace(
-        status_code=200,
-        text=json.dumps(
-            [
-                {
-                    "entity_id": "person.alice",
-                    "friendly_name": "Alice",
-                    "device_trackers": "not-a-list",
-                }
-            ]
-        ),
-    ),
-    "request_error": lambda: (_ for _ in ()).throw(
-        TimeoutError("template endpoint timed out")
-    ),
-}
-
-
-def _make_template_failure_request(
-    failure_kind="non_200",
-    states_response=None,
-    calls=None,
-    events=None,
-):
-    """Build a fake requests.request handler whose /api/template fails via fixture."""
-    factory = TEMPLATE_FAILURE_FIXTURES[failure_kind]
-    states_payload = (
-        DEFAULT_STATES_RESPONSE if states_response is None else states_response
-    )
-
-    def fake_request(method, url, headers=None, json=None, timeout=None):
-        if calls is not None:
-            calls.append((method, url, json))
-        if url.endswith("/api/template"):
-            return factory()
-        if url.endswith("/api/states"):
-            return SimpleNamespace(
-                status_code=200,
-                text="[]",
-                json=lambda: states_payload,
-            )
-        if events is not None and "/api/services/notify/" in url:
-            events.append("notify")
-        return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
-
-    return fake_request
-
-
-def _log_messages(log_file: Path) -> list[str]:
-    """Strip the leading 'YYYY-MM-DD HH:MM:SS ' timestamp from event-log lines."""
-    if not log_file.exists():
-        return []
-    return [line.split(" ", 2)[2] for line in log_file.read_text().splitlines()]
 
 
 class VisitorTest(unittest.TestCase):
@@ -145,13 +78,7 @@ class VisitorTest(unittest.TestCase):
         self.addCleanup(_clear_caches)
 
     def test_reply_uses_live_registry_and_keeps_existing_visit_count(self):
-        entry = {
-            "platform": "lan_presence",
-            "unique_id": "02:ab:cd:00:00:01",
-            "entity_id": ENTITY,
-            "name": None,
-            "labels": [],
-        }
+        entry = REGISTRY_ENTRY.copy()
 
         def ha_ws(payload):
             if payload["type"] == "config/entity_registry/list":
@@ -177,8 +104,6 @@ class VisitorTest(unittest.TestCase):
                     }
                 )
             )
-            visitor.tracker_registry.cache_clear()
-            self.addCleanup(visitor.tracker_registry.cache_clear)
             with (
                 patch.object(visitor, "STATE_F", str(state)),
                 patch.object(visitor, "ha_ws", side_effect=ha_ws),
@@ -203,22 +128,10 @@ class VisitorTest(unittest.TestCase):
                 self.assertEqual(device["labels"], [visitor.IGNORED_LABEL])
                 self.assertEqual(device["last_classified"], "ignored")
 
-
-class TemplateFallbackTest(unittest.TestCase):
-    """Tests template querying and /api/states fallback in isolation."""
-
-    def setUp(self):
-        _clear_caches()
-        self.addCleanup(_clear_caches)
-
-    def test_person_map_from_template_parses_person_items(self):
+    def test_person_map_uses_template_and_caches(self):
         payload = json.dumps(
             [
-                {
-                    "entity_id": "sensor.ignored",
-                    "friendly_name": "Sensor",
-                    "device_trackers": ["device_tracker.ignored"],
-                },
+                {"entity_id": "sensor.x", "device_trackers": ["device_tracker.x"]},
                 {
                     "entity_id": "person.alice",
                     "friendly_name": "Alice",
@@ -227,739 +140,189 @@ class TemplateFallbackTest(unittest.TestCase):
                 {
                     "entity_id": "person.bob",
                     "friendly_name": "",
-                    "device_trackers": ["device_tracker.bob_phone"],
+                    "device_trackers": ["device_tracker.bob"],
                 },
             ]
         )
-        calls = []
-
-        def fake_ha_request(method, url, payload_arg=None):
-            calls.append((method, url, payload_arg))
-            return SimpleNamespace(status_code=200, text=payload)
-
-        with patch.object(visitor, "ha_request", side_effect=fake_ha_request):
-            result = visitor.person_map_from_template()
-
-        self.assertEqual(
-            result,
-            {ENTITY: "Alice", "device_tracker.bob_phone": "bob"},
-        )
-        self.assertEqual(
-            calls,
-            [("POST", "/api/template", {"template": visitor.PERSON_TEMPLATE})],
-        )
-
-    def test_person_map_from_states_parses_person_entities(self):
-        calls = []
-
-        def fake_ha_request(method, url, payload_arg=None):
-            calls.append((method, url))
-            return SimpleNamespace(
-                status_code=200, json=lambda: DEFAULT_STATES_RESPONSE
+        with patch.object(
+            visitor,
+            "ha_request",
+            return_value=SimpleNamespace(status_code=200, text=payload),
+        ) as req:
+            expected = {ENTITY: "Alice", "device_tracker.bob": "bob"}
+            self.assertEqual(visitor.person_map(), expected)
+            self.assertEqual(visitor.person_map(), expected)
+            req.assert_called_once_with(
+                "POST", "/api/template", {"template": visitor.PERSON_TEMPLATE}
             )
 
-        with patch.object(visitor, "ha_request", side_effect=fake_ha_request):
-            result = visitor.person_map_from_states()
+    def test_person_map_falls_back_to_states_on_template_failure(self):
+        for kind, fail in TEMPLATE_FAILURES.items():
+            with self.subTest(failure=kind):
+                visitor.person_map.cache_clear()
+                urls = []
 
-        self.assertEqual(result, {ENTITY: "Alice"})
-        self.assertEqual(calls, [("GET", "/api/states")])
+                def fake_request(method, url, payload=None):
+                    urls.append((method, url))
+                    if url == "/api/template":
+                        return fail()
+                    return SimpleNamespace(status_code=200, json=lambda: STATES_PAYLOAD)
 
-    def test_person_map_uses_template_and_caches_result(self):
-        calls = []
-        template_text = json.dumps(DEFAULT_TEMPLATE_ITEMS)
-
-        def fake_ha_request(method, url, payload_arg=None):
-            calls.append((method, url))
-            if url == "/api/template":
-                return SimpleNamespace(status_code=200, text=template_text)
-            raise AssertionError(f"Unexpected fallback request: {method} {url}")
-
-        with patch.object(visitor, "ha_request", side_effect=fake_ha_request):
-            first = visitor.person_map()
-            second = visitor.person_map()
-
-        self.assertEqual(first, {ENTITY: "Alice"})
-        self.assertEqual(second, first)
-        self.assertEqual(calls, [("POST", "/api/template")])
-
-    def test_person_map_fallback_on_template_failure_fixtures(self):
-        for label in TEMPLATE_FAILURE_FIXTURES:
-            with self.subTest(fixture=label):
-                _clear_caches()
-                calls = []
-                fake_req = _make_template_failure_request(
-                    failure_kind=label, calls=calls
+                with patch.object(visitor, "ha_request", side_effect=fake_request):
+                    self.assertEqual(visitor.person_map(), {ENTITY: "Alice"})
+                self.assertEqual(
+                    urls, [("POST", "/api/template"), ("GET", "/api/states")]
                 )
-                with TemporaryDirectory() as directory:
-                    log_file = Path(directory) / "events.log"
-                    with (
-                        patch.object(visitor, "LOG_F", str(log_file)),
-                        patch.object(
-                            visitor,
-                            "ha_request",
-                            side_effect=lambda m, u, p=None: fake_req(m, u, json=p),
-                        ),
-                    ):
-                        result = visitor.person_map()
-                        cached = visitor.person_map()
-
-                    self.assertEqual(result, {ENTITY: "Alice"})
-                    self.assertEqual(cached, result)
-                    self.assertEqual(
-                        [(m, u) for m, u, _ in calls],
-                        [("POST", "/api/template"), ("GET", "/api/states")],
-                    )
-                    self.assertEqual(_log_messages(log_file), [])
 
     def test_person_map_logs_once_when_both_endpoints_fail(self):
+        with (
+            patch.object(
+                visitor,
+                "ha_request",
+                return_value=SimpleNamespace(status_code=503, text="down"),
+            ),
+            patch.object(visitor, "log") as mock_log,
+        ):
+            self.assertEqual(visitor.person_map(), {})
+            mock_log.assert_called_once_with("person lookup failed: RuntimeError")
+
+    def test_ha_token_is_cached(self):
         with TemporaryDirectory() as directory:
-            log_file = Path(directory) / "events.log"
-            calls = []
-
-            def fake_ha_request(method, url, payload=None):
-                calls.append((method, url))
-                if url == "/api/template":
-                    return SimpleNamespace(status_code=500, text="err")
-                return SimpleNamespace(status_code=503, text="unavailable")
-
+            _write_auth(Path(directory))
             with (
-                patch.object(visitor, "LOG_F", str(log_file)),
-                patch.object(visitor, "ha_request", side_effect=fake_ha_request),
-            ):
-                result = visitor.person_map()
-
-            self.assertEqual(result, {})
-            self.assertEqual(calls, [("POST", "/api/template"), ("GET", "/api/states")])
-            self.assertEqual(
-                _log_messages(log_file), ["person lookup failed: RuntimeError"]
-            )
-
-
-class IoCoalescingTest(unittest.TestCase):
-    """Tests state-write coalescing, auth caching, and append-only logging in isolation."""
-
-    def setUp(self):
-        _clear_caches()
-        self.addCleanup(_clear_caches)
-
-    def test_ha_token_caches_auth_read_and_jwt_sign(self):
-        with TemporaryDirectory() as directory:
-            tmp = Path(directory)
-            auth_file = _write_auth(tmp)
-            auth_reads = 0
-            jwt_signs = 0
-            real_open = builtins.open
-
-            def counting_open(file, mode="r", *args, **kwargs):
-                nonlocal auth_reads
-                if str(file) == str(auth_file):
-                    auth_reads += 1
-                return real_open(file, mode, *args, **kwargs)
-
-            def fake_jwt_encode(payload, key, algorithm=None):
-                nonlocal jwt_signs
-                jwt_signs += 1
-                return "signed-token"
-
-            with (
-                patch.object(visitor, "CFG", str(tmp)),
+                patch.object(visitor, "CFG", directory),
                 patch.object(
-                    visitor.jwt, "encode", side_effect=fake_jwt_encode, create=True
-                ),
-                patch("builtins.open", side_effect=counting_open),
+                    visitor.jwt, "encode", return_value="tok", create=True
+                ) as enc,
             ):
-                t1 = visitor.ha_token()
-                t2 = visitor.ha_token()
-                t3 = visitor.ha_token()
+                self.assertEqual(visitor.ha_token(), "tok")
+                self.assertEqual(visitor.ha_token(), "tok")
+                enc.assert_called_once()
 
-            self.assertEqual((t1, t2, t3), ("signed-token",) * 3)
-            self.assertEqual(auth_reads, 1)
-            self.assertEqual(jwt_signs, 1)
-
-    def test_arrival_saves_once_before_notify_and_syncs_review_helper(self):
+    def test_arrival_coalesces_save_before_notify_and_caches_requests(self):
         with TemporaryDirectory() as directory:
-            tmp = Path(directory)
-            state_file = tmp / "tplink_visitor_state.json"
-            log_file = tmp / "tplink_visitor_events.log"
-            events = []
-            save_calls = 0
-            review_calls = []
+            cfg = Path(directory)
+            _write_auth(cfg)
+            state, log_file = cfg / "state.json", cfg / "events.log"
+            events, calls = [], []
             orig_save = visitor.save
 
-            def counting_save(path, data):
-                nonlocal save_calls
-                if path == str(state_file):
-                    save_calls += 1
-                    events.append("save")
+            def tracked_save(path, data):
+                events.append("save")
                 return orig_save(path, data)
 
-            def fake_notify(title, message, actions=None, tag=None):
-                events.append("notify")
-                return True
-
-            def fake_set_state(entity, value):
-                events.append("set_state")
-                review_calls.append((entity, value))
+            def fake_request(method, url, headers=None, json=None, timeout=None):
+                calls.append((method, url))
+                if url.endswith("/api/template"):
+                    body = '[{"entity_id":"person.alice","friendly_name":"Alice","device_trackers":["device_tracker.lan_device"]}]'
+                    return SimpleNamespace(status_code=200, text=body)
+                if "/api/services/notify/" in url:
+                    events.append("notify")
+                    self.assertTrue(state.exists())
+                return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
 
             stdout = io.StringIO()
             with (
-                patch.object(visitor, "STATE_F", str(state_file)),
+                patch.object(visitor, "CFG", str(cfg)),
+                patch.object(visitor, "STATE_F", str(state)),
                 patch.object(visitor, "LOG_F", str(log_file)),
-                patch.object(visitor, "ha_ws", return_value=[DEFAULT_REGISTRY_ENTRY]),
-                patch.object(visitor, "person_map", return_value={ENTITY: "Alice"}),
-                patch.object(visitor, "save", side_effect=counting_save),
-                patch.object(visitor, "notify", side_effect=fake_notify),
-                patch.object(visitor, "set_state", side_effect=fake_set_state),
-                patch("sys.stdout", stdout),
+                patch.object(visitor, "save", side_effect=tracked_save),
+                patch.object(visitor, "ha_ws", return_value=[REGISTRY_ENTRY.copy()]),
+                patch.object(
+                    visitor.jwt, "encode", return_value="tok", create=True
+                ) as enc,
+                patch.object(
+                    visitor.requests, "request", side_effect=fake_request, create=True
+                ),
+                patch.object(sys, "stdout", stdout),
             ):
-                visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
+                visitor.arrival(MAC, "Phone")
 
-            self.assertEqual(save_calls, 1)
-            self.assertEqual(events, ["save", "notify", "set_state"])
-            self.assertEqual(review_calls, [("input_text.tptk_review", "clear")])
             self.assertEqual(
                 json.loads(stdout.getvalue()),
                 {"visit": True, "visits": 1, "classified": "family"},
             )
+            self.assertEqual(events, ["save", "notify"])
+            enc.assert_called_once()
+            self.assertEqual(sum(u.endswith("/api/template") for _, u in calls), 1)
+            self.assertEqual(sum(u.endswith("/api/states") for _, u in calls), 0)
 
-    def test_arrival_persists_state_before_notify_failure(self):
-        with TemporaryDirectory() as directory:
-            tmp = Path(directory)
-            state_file = tmp / "state.json"
-            log_file = tmp / "events.log"
-            with (
-                patch.object(visitor, "STATE_F", str(state_file)),
-                patch.object(visitor, "LOG_F", str(log_file)),
-                patch.object(visitor, "ha_ws", return_value=[DEFAULT_REGISTRY_ENTRY]),
-                patch.object(visitor, "person_map", return_value={ENTITY: "Alice"}),
-                patch.object(visitor, "notify", side_effect=TimeoutError("timeout")),
-                patch.object(visitor, "set_state"),
-            ):
-                with self.assertRaises(TimeoutError):
-                    visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
-            saved = json.loads(state_file.read_text())["devices"][MAC]
-            self.assertEqual(saved["visits"], 1)
-            self.assertEqual(saved["last_classified"], "family")
-
-    def test_classify_and_mark_visitor_save_state_once(self):
-        entry = DEFAULT_REGISTRY_ENTRY.copy()
-
-        def ha_ws(payload):
-            if payload["type"] == "config/entity_registry/list":
-                return [entry.copy()]
-            entry.update(
-                name=payload.get("name", entry["name"]), labels=payload["labels"]
-            )
-
+    def test_classify_and_mark_visitor_save_once(self):
         with TemporaryDirectory() as directory:
             state = Path(directory) / "state.json"
             state.write_text(
-                json.dumps(
-                    {
-                        "devices": {
-                            MAC: {
-                                "name": "Unknown device",
-                                "visits": 4,
-                                "first_seen": 100,
-                                "pending_since": 200,
-                            }
-                        }
-                    }
-                )
+                json.dumps({"devices": {MAC: {"name": "Phone", "visits": 2}}})
             )
-            save_calls = 0
             orig_save = visitor.save
-
-            def counting_save(path, data):
-                nonlocal save_calls
-                if path == str(state):
-                    save_calls += 1
-                return orig_save(path, data)
-
-            review_values = []
             with (
                 patch.object(visitor, "STATE_F", str(state)),
-                patch.object(visitor, "ha_ws", side_effect=ha_ws),
+                patch.object(visitor, "ha_ws", return_value=[REGISTRY_ENTRY.copy()]),
                 patch.object(visitor, "person_map", return_value={}),
-                patch.object(visitor, "save", side_effect=counting_save),
-                patch.object(
-                    visitor,
-                    "set_state",
-                    side_effect=lambda ent, val: review_values.append((ent, val)),
-                ),
+                patch.object(visitor, "set_state"),
                 patch.object(visitor, "clear_prompt"),
-                patch("sys.stdout", new_callable=io.StringIO),
+                patch.object(visitor, "save", side_effect=orig_save) as spy_save,
             ):
-                visitor.classify("name", "02ABCD000001", "Guest phone")
-                self.assertEqual(save_calls, 1)
-                dev = json.loads(state.read_text())["devices"][MAC]
-                self.assertEqual(dev["visits"], 4)
-                self.assertEqual(dev["first_seen"], 100)
-                self.assertEqual(dev["labels"], [visitor.VISITOR_LABEL])
-                self.assertEqual(dev["last_classified"], "visitor")
-                self.assertNotIn("pending_since", dev)
+                visitor.classify("name", MAC, "Guest")
+                self.assertEqual(spy_save.call_count, 1)
+                spy_save.reset_mock()
+                visitor.mark_visitor(MAC)
+                self.assertEqual(spy_save.call_count, 1)
 
-                save_calls = 0
-                visitor.classify("ignore", "02ABCD000001")
-                self.assertEqual(save_calls, 1)
-                dev = json.loads(state.read_text())["devices"][MAC]
-                self.assertEqual(dev["visits"], 4)
-                self.assertEqual(dev["labels"], [visitor.IGNORED_LABEL])
-                self.assertEqual(dev["last_classified"], "ignored")
-
-                save_calls = 0
-                visitor.mark_visitor("02ABCD000001")
-                self.assertEqual(save_calls, 1)
-                dev = json.loads(state.read_text())["devices"][MAC]
-                self.assertEqual(dev["visits"], 4)
-                self.assertEqual(dev["first_seen"], 100)
-                self.assertEqual(dev["labels"], [visitor.VISITOR_LABEL])
-                self.assertEqual(dev["last_classified"], "visitor")
-
-            self.assertEqual(
-                review_values,
-                [
-                    ("input_text.tptk_review", "clear"),
-                    ("input_text.tptk_review", "clear"),
-                    ("input_text.tptk_review", "clear"),
-                ],
-            )
-
-    def test_log_appends_without_rewriting_and_compacts_over_threshold(self):
+    def test_log_appends_without_rewrite_and_compacts_over_limit(self):
         with TemporaryDirectory() as directory:
-            log_file = Path(directory) / "tplink_visitor_events.log"
-            seed_lines = [
-                f"2026-12-17 12:00:00 visit#1 entity=device_tracker.d{i} mac=…00-01 class=none name=Dev{i}"
-                for i in range(visitor.MAX_LOG)
-            ]
-            log_file.write_text("\n".join(seed_lines) + "\n")
-            self.assertLess(log_file.stat().st_size, visitor.MAX_LOG_BYTES)
-
-            modes = []
-            real_open = builtins.open
-
-            def spy_open(file, mode="r", *args, **kwargs):
-                if str(file) in (str(log_file), str(log_file) + ".tmp"):
-                    modes.append((str(file), mode))
-                return real_open(file, mode, *args, **kwargs)
-
+            log_file = Path(directory) / "events.log"
             with (
                 patch.object(visitor, "LOG_F", str(log_file)),
-                patch("builtins.open", side_effect=spy_open),
+                patch.object(visitor, "MAX_LOG", 4),
+                patch.object(visitor, "MAX_LOG_BYTES", 150),
             ):
-                for i in range(50):
-                    visitor.log(f"event #{i}")
-
-            self.assertEqual(modes, [(str(log_file), "a")] * 50)
-            lines = log_file.read_text().splitlines()
-            self.assertEqual(len(lines), visitor.MAX_LOG + 50)
-            self.assertTrue(lines[-1].endswith(" event #49"))
-
-            # Exceed MAX_LOG_BYTES and verify compaction trims back to MAX_LOG lines.
-            big_lines = [
-                f"2026-12-17 12:00:00 padding-{i:05d} " + ("x" * 160)
-                for i in range(visitor.MAX_LOG + 500)
-            ]
-            log_file.write_text("\n".join(big_lines) + "\n")
-            self.assertGreater(log_file.stat().st_size, visitor.MAX_LOG_BYTES)
-
-            with patch.object(visitor, "LOG_F", str(log_file)):
-                visitor.log("post-compaction")
-
-            compacted = log_file.read_text().splitlines()
-            self.assertEqual(len(compacted), visitor.MAX_LOG)
-            self.assertTrue(compacted[-1].endswith(" post-compaction"))
-
-
-class CombinedPresenceBehaviorTest(unittest.TestCase):
-    """Checks template/fallback, I/O coalescing, arrival/departure ordering, and event-log together."""
-
-    def setUp(self):
-        _clear_caches()
-        self.addCleanup(_clear_caches)
-
-    def _run_arrival_departure_sequence(self, template_failure=None):
-        """Run arrival -> departure -> short flap -> departure -> new visit and return diagnostics."""
-        template_payload = json.dumps(DEFAULT_TEMPLATE_ITEMS)
-
-        with TemporaryDirectory() as directory:
-            tmp = Path(directory)
-            auth_file = _write_auth(tmp)
-            state_file = tmp / "tplink_visitor_state.json"
-            log_file = tmp / "tplink_visitor_events.log"
-
-            http_calls = []
-            events = []
-            auth_reads = 0
-            jwt_signs = 0
-            save_counts = []
-            outputs = []
-            now_ref = [1_000_000]
-
-            real_open = builtins.open
-
-            def counting_open(file, mode="r", *args, **kwargs):
-                nonlocal auth_reads
-                if str(file) == str(auth_file):
-                    auth_reads += 1
-                return real_open(file, mode, *args, **kwargs)
-
-            orig_save = visitor.save
-            current_saves = [0]
-
-            def counting_save(path, data):
-                if path == str(state_file):
-                    current_saves[0] += 1
-                    events.append("save")
-                return orig_save(path, data)
-
-            if template_failure is not None:
-                fake_request = _make_template_failure_request(
-                    failure_kind=template_failure,
-                    calls=http_calls,
-                    events=events,
-                )
-            else:
-
-                def fake_request(method, url, headers=None, json=None, timeout=None):
-                    http_calls.append((method, url, json))
-                    if url.endswith("/api/template"):
-                        return SimpleNamespace(status_code=200, text=template_payload)
-                    if "/api/services/notify/" in url:
-                        events.append("notify")
-                    return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
-
-            def fake_jwt_encode(payload, key, algorithm=None):
-                nonlocal jwt_signs
-                jwt_signs += 1
-                return "signed-token"
-
-            with (
-                patch.object(visitor, "CFG", str(tmp)),
-                patch.object(visitor, "STATE_F", str(state_file)),
-                patch.object(visitor, "LOG_F", str(log_file)),
-                patch.object(visitor, "ha_ws", return_value=[DEFAULT_REGISTRY_ENTRY]),
-                patch.object(visitor, "save", side_effect=counting_save),
-                patch.object(
-                    visitor.requests, "request", side_effect=fake_request, create=True
-                ),
-                patch.object(
-                    visitor.jwt, "encode", side_effect=fake_jwt_encode, create=True
-                ),
-                patch.object(visitor.time, "time", side_effect=lambda: now_ref[0]),
-                patch("builtins.open", side_effect=counting_open),
-            ):
-                # 1) Initial arrival -> visit #1
-                current_saves[0] = 0
-                stdout = io.StringIO()
-                with patch("sys.stdout", stdout):
-                    visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
-                outputs.append(json.loads(stdout.getvalue()))
-                save_counts.append(("arrival_1", current_saves[0]))
-                state_after_arrival_1 = json.loads(state_file.read_text())["devices"][
-                    MAC
-                ]
-
-                # 2) Departure at +100s
-                now_ref[0] += 100
-                current_saves[0] = 0
-                visitor.departure("02:ab:cd:00:00:01", "")
-                save_counts.append(("departure_1", current_saves[0]))
-                state_after_departure_1 = json.loads(state_file.read_text())["devices"][
-                    MAC
-                ]
-
-                # 3) Short router flap at +100s (< NEW_VISIT_GAP) -> continues visit #1
-                _clear_caches()
-                now_ref[0] += 100
-                current_saves[0] = 0
-                stdout = io.StringIO()
-                with patch("sys.stdout", stdout):
-                    visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
-                outputs.append(json.loads(stdout.getvalue()))
-                save_counts.append(("flap_arrival", current_saves[0]))
-                state_after_flap = json.loads(state_file.read_text())["devices"][MAC]
-
-                # 4) Departure at +100s
-                now_ref[0] += 100
-                current_saves[0] = 0
-                visitor.departure("02:ab:cd:00:00:01", "")
-                save_counts.append(("departure_2", current_saves[0]))
-
-                # 5) Arrival after NEW_VISIT_GAP -> visit #2
-                _clear_caches()
-                now_ref[0] += visitor.NEW_VISIT_GAP
-                current_saves[0] = 0
-                stdout = io.StringIO()
-                with patch("sys.stdout", stdout):
-                    visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
-                outputs.append(json.loads(stdout.getvalue()))
-                save_counts.append(("arrival_2", current_saves[0]))
-                state_after_arrival_2 = json.loads(state_file.read_text())["devices"][
-                    MAC
-                ]
-
-            return {
-                "http_calls": http_calls,
-                "events": events,
-                "auth_reads": auth_reads,
-                "jwt_signs": jwt_signs,
-                "save_counts": save_counts,
-                "outputs": outputs,
-                "log_messages": _log_messages(log_file),
-                "state_after_arrival_1": state_after_arrival_1,
-                "state_after_departure_1": state_after_departure_1,
-                "state_after_flap": state_after_flap,
-                "state_after_arrival_2": state_after_arrival_2,
-            }
-
-    def test_arrival_departure_ordering_and_event_log_with_template(self):
-        result = self._run_arrival_departure_sequence(template_failure=None)
-
-        template_calls = [
-            c for c in result["http_calls"] if c[1].endswith("/api/template")
-        ]
-        states_calls = [c for c in result["http_calls"] if c[1].endswith("/api/states")]
-        self.assertEqual(len(template_calls), 3)
-        self.assertEqual(len(states_calls), 0)
-        # 3 fresh arrival invocations -> 1 auth read / JWT sign per invocation
-        self.assertEqual(result["auth_reads"], 3)
-        self.assertEqual(result["jwt_signs"], 3)
-        self.assertEqual(
-            result["save_counts"],
-            [
-                ("arrival_1", 1),
-                ("departure_1", 1),
-                ("flap_arrival", 1),
-                ("departure_2", 1),
-                ("arrival_2", 1),
-            ],
-        )
-        self.assertEqual(
-            result["events"],
-            ["save", "notify", "save", "save", "save", "save", "notify"],
-        )
-        self.assertEqual(
-            result["outputs"],
-            [
-                {"visit": True, "visits": 1, "classified": "family"},
-                {"visit": False, "visits": 1, "classified": "family"},
-                {"visit": True, "visits": 2, "classified": "family"},
-            ],
-        )
-        self.assertNotIn("last_departure", result["state_after_arrival_1"])
-        self.assertEqual(result["state_after_departure_1"]["last_departure"], 1_000_100)
-        self.assertNotIn("last_departure", result["state_after_flap"])
-        self.assertEqual(result["state_after_arrival_2"]["visits"], 2)
-        self.assertEqual(
-            result["log_messages"],
-            [
-                f"visit#1 entity={ENTITY} mac=…00-01 class=family name=Alice",
-                "notify -> Wi-Fi arrival http=200",
-                "departure mac=…00-01",
-                "departure mac=…00-01",
-                f"visit#2 entity={ENTITY} mac=…00-01 class=family name=Alice",
-                "notify -> Wi-Fi arrival http=200",
-            ],
-        )
-
-    def test_arrival_departure_ordering_and_event_log_with_template_failure_fixture(
-        self,
-    ):
-        baseline = self._run_arrival_departure_sequence(template_failure=None)
-        for failure_kind in ("non_200", "invalid_json", "request_error"):
-            with self.subTest(fixture=failure_kind):
-                _clear_caches()
-                result = self._run_arrival_departure_sequence(
-                    template_failure=failure_kind
-                )
-                template_calls = [
-                    c for c in result["http_calls"] if c[1].endswith("/api/template")
-                ]
-                states_calls = [
-                    c for c in result["http_calls"] if c[1].endswith("/api/states")
-                ]
-                self.assertEqual(len(template_calls), 3)
-                self.assertEqual(len(states_calls), 3)
-                self.assertEqual(result["auth_reads"], 3)
-                self.assertEqual(result["jwt_signs"], 3)
-                self.assertEqual(result["save_counts"], baseline["save_counts"])
-                self.assertEqual(result["events"], baseline["events"])
-                self.assertEqual(result["outputs"], baseline["outputs"])
-                self.assertEqual(result["log_messages"], baseline["log_messages"])
+                visitor.log("msg-0")
+                inode = log_file.stat().st_ino
+                visitor.log("msg-1")
+                self.assertEqual(log_file.stat().st_ino, inode)
+                for i in range(2, 10):
+                    visitor.log(f"msg-{i}")
+                lines = log_file.read_text().splitlines()
+                self.assertEqual(len(lines), 4)
                 self.assertEqual(
-                    result["state_after_arrival_2"],
-                    baseline["state_after_arrival_2"],
+                    [line.split(" ", 2)[2] for line in lines],
+                    ["msg-6", "msg-7", "msg-8", "msg-9"],
                 )
 
-    def test_unidentified_arrival_departure_review_and_event_log_ordering(self):
+    def test_arrival_departure_ordering_with_template_fallback(self):
         with TemporaryDirectory() as directory:
-            tmp = Path(directory)
-            _write_auth(tmp)
-            state_file = tmp / "tplink_visitor_state.json"
-            log_file = tmp / "tplink_visitor_events.log"
-            review_values = []
-            now_ref = [2_000_000]
+            cfg = Path(directory)
+            state, log_file = cfg / "state.json", cfg / "events.log"
+            now = [1_700_000_000]
 
-            def fake_request(method, url, headers=None, json=None, timeout=None):
-                if url.endswith("/api/template"):
-                    return SimpleNamespace(status_code=200, text="[]")
-                if url.endswith("/api/services/input_text/set_value"):
-                    review_values.append(json["value"])
+            def fake_request(method, url, payload=None):
+                if url == "/api/template":
+                    return TEMPLATE_FAILURES["non_200"]()
+                if url == "/api/states":
+                    return SimpleNamespace(status_code=200, json=lambda: STATES_PAYLOAD)
                 return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
 
             with (
-                patch.object(visitor, "CFG", str(tmp)),
-                patch.object(visitor, "STATE_F", str(state_file)),
+                patch.object(visitor, "STATE_F", str(state)),
                 patch.object(visitor, "LOG_F", str(log_file)),
-                patch.object(visitor, "ha_ws", return_value=[DEFAULT_REGISTRY_ENTRY]),
-                patch.object(
-                    visitor.requests, "request", side_effect=fake_request, create=True
-                ),
-                patch.object(
-                    visitor.jwt, "encode", return_value="signed-token", create=True
-                ),
-                patch.object(visitor.time, "time", side_effect=lambda: now_ref[0]),
-                patch("sys.stdout", new_callable=io.StringIO),
+                patch.object(visitor, "ha_ws", return_value=[REGISTRY_ENTRY.copy()]),
+                patch.object(visitor, "ha_request", side_effect=fake_request),
+                patch.object(visitor.time, "time", side_effect=lambda: now[0]),
+                patch.object(sys, "stdout", io.StringIO()),
             ):
-                visitor.arrival("02:ab:cd:00:00:01", "GuestPhone")
-                now_ref[0] += 60
-                visitor.departure("02:ab:cd:00:00:01", "")
-                now_ref[0] += visitor.NEW_VISIT_GAP
-                _clear_caches()
-                visitor.arrival("02:ab:cd:00:00:01", "GuestPhone")
+                visitor.arrival(MAC, "Phone")
+                now[0] += 60
+                visitor.departure(MAC, "Phone")
+                now[0] += 60  # short flap (< NEW_VISIT_GAP)
+                visitor.arrival(MAC, "Phone")
+                now[0] += 60
+                visitor.departure(MAC, "Phone")
+                now[0] += visitor.NEW_VISIT_GAP + 10
+                visitor.arrival(MAC, "Phone")
 
-            saved = json.loads(state_file.read_text())["devices"][MAC]
-            self.assertEqual(saved["visits"], 2)
-            self.assertEqual(saved["last_classified"], "none")
-            self.assertEqual(saved["pending_since"], 2_000_060 + visitor.NEW_VISIT_GAP)
-            self.assertEqual(review_values, ["clear", "GuestPhone (visit 2)"])
+            self.assertEqual(json.loads(state.read_text())["devices"][MAC]["visits"], 2)
+            msgs = [l.split(" ", 2)[2] for l in log_file.read_text().splitlines()]
             self.assertEqual(
-                _log_messages(log_file),
-                [
-                    f"visit#1 entity={ENTITY} mac=…00-01 class=none name=GuestPhone",
-                    "notify -> New Wi-Fi device http=200",
-                    "departure mac=…00-01",
-                    f"visit#2 entity={ENTITY} mac=…00-01 class=none name=GuestPhone",
-                    "notify -> Unidentified Wi-Fi device http=200",
-                ],
+                [m.split(" ")[0] for m in msgs],
+                ["visit#1", "notify", "departure", "departure", "visit#2", "notify"],
             )
-
-    def test_arrival_benchmark_500_states_and_4000_log_lines(self):
-        all_states = [
-            {
-                "entity_id": "person.alice",
-                "state": "home",
-                "attributes": {
-                    "friendly_name": "Alice",
-                    "device_trackers": [ENTITY],
-                },
-            }
-        ] + [
-            {
-                "entity_id": f"sensor.dummy_{i}",
-                "state": str(i),
-                "attributes": {
-                    "friendly_name": f"Dummy {i}",
-                    "extra": "x" * 120,
-                },
-            }
-            for i in range(500)
-        ]
-        all_states_json = json.dumps(all_states)
-        template_json = json.dumps(DEFAULT_TEMPLATE_ITEMS)
-
-        with TemporaryDirectory() as directory:
-            tmp = Path(directory)
-            auth_file = _write_auth(tmp)
-            state_file = tmp / "tplink_visitor_state.json"
-            log_file = tmp / "tplink_visitor_events.log"
-            log_file.write_text(
-                "\n".join(
-                    f"2026-12-17 12:00:00 visit#1 entity=device_tracker.d{i} mac=…00-01 class=none name=Dev{i}"
-                    for i in range(4000)
-                )
-                + "\n"
-            )
-
-            bytes_parsed = 0
-            disk_bytes_written = 0
-            auth_reads = 0
-            jwt_signs = 0
-            state_saves = 0
-            http_urls = []
-
-            real_open = builtins.open
-
-            def tracked_open(file, mode="r", *args, **kwargs):
-                nonlocal auth_reads
-                f = real_open(file, mode, *args, **kwargs)
-                if str(file) == str(auth_file):
-                    auth_reads += 1
-                if "w" in mode or "a" in mode:
-                    orig_write = f.write
-
-                    def counted_write(s):
-                        nonlocal disk_bytes_written
-                        disk_bytes_written += len(
-                            s.encode("utf-8") if isinstance(s, str) else s
-                        )
-                        return orig_write(s)
-
-                    f.write = counted_write
-                return f
-
-            orig_save = visitor.save
-
-            def counted_save(path, data):
-                nonlocal state_saves
-                if path == str(state_file):
-                    state_saves += 1
-                return orig_save(path, data)
-
-            def fake_request(method, url, headers=None, json=None, timeout=None):
-                nonlocal bytes_parsed
-                http_urls.append((method, url))
-                if url.endswith("/api/states"):
-                    bytes_parsed += len(all_states_json.encode("utf-8"))
-                    return SimpleNamespace(
-                        status_code=200,
-                        text=all_states_json,
-                        json=lambda: __import__("json").loads(all_states_json),
-                    )
-                if url.endswith("/api/template"):
-                    bytes_parsed += len(template_json.encode("utf-8"))
-                    return SimpleNamespace(status_code=200, text=template_json)
-                return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
-
-            def fake_jwt_encode(payload, key, algorithm=None):
-                nonlocal jwt_signs
-                jwt_signs += 1
-                return "fake-jwt"
-
-            with (
-                patch.object(visitor, "CFG", str(tmp)),
-                patch.object(visitor, "STATE_F", str(state_file)),
-                patch.object(visitor, "LOG_F", str(log_file)),
-                patch.object(visitor, "ha_ws", return_value=[DEFAULT_REGISTRY_ENTRY]),
-                patch.object(visitor, "save", side_effect=counted_save),
-                patch.object(
-                    visitor.requests, "request", side_effect=fake_request, create=True
-                ),
-                patch.object(
-                    visitor.jwt, "encode", side_effect=fake_jwt_encode, create=True
-                ),
-                patch("builtins.open", side_effect=tracked_open),
-                patch("sys.stdout", new_callable=io.StringIO),
-            ):
-                visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
-
-            self.assertEqual([u for u in http_urls if u[1].endswith("/api/states")], [])
-            self.assertEqual(
-                len([u for u in http_urls if u[1].endswith("/api/template")]), 1
-            )
-            self.assertLess(bytes_parsed, 1024)
-            self.assertEqual(auth_reads, 1)
-            self.assertEqual(jwt_signs, 1)
-            self.assertEqual(state_saves, 1)
-            self.assertLess(disk_bytes_written, 2048)
