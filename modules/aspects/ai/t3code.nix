@@ -78,6 +78,7 @@
       let
         t3Home = "${config.xdg.stateHome}/t3";
         t3HomeRel = lib.removePrefix "${config.home.homeDirectory}/" t3Home;
+        jsonFormat = pkgs.formats.json { };
         json5 = pkgs.python3Packages.toPythonApplication pkgs.python3Packages.json5;
 
         bashEnv = pkgs.writeText "t3code-bash-env" ''
@@ -137,6 +138,34 @@
         };
       in
       {
+        home.sessionVariables.T3CODE_HOME = t3Home;
+
+        # Temporary until home-manager's programs.t3code respects T3CODE_HOME / preferXdgDirectories.
+        home.activation.t3codeThemes = lib.mkIf (config.programs.t3code.themes != { }) (
+          lib.mkForce (
+            lib.hm.dag.entryAfter [ "writeBoundary" ] (
+              lib.concatStringsSep "\n" (
+                lib.mapAttrsToList (
+                  id: theme:
+                  let
+                    src =
+                      if builtins.isAttrs theme && !lib.isDerivation theme then
+                        "${jsonFormat.generate "t3code-theme-${id}" theme}"
+                      else
+                        "${theme}";
+                    dst = "${t3Home}/userdata/themes/${id}.json";
+                  in
+                  ''
+                    if [ -L ${lib.escapeShellArg dst} ] || ! ${lib.getExe' pkgs.diffutils "cmp"} -s ${lib.escapeShellArg src} ${lib.escapeShellArg dst}; then
+                      run ${lib.getExe' pkgs.coreutils "install"} -Dm644 ${lib.escapeShellArg src} ${lib.escapeShellArg dst}
+                    fi
+                  ''
+                ) config.programs.t3code.themes
+              )
+            )
+          )
+        );
+
         home.activation.t3codeModelHides = lib.hm.dag.entryAfter [ "t3codeSettingsActivation" ] (
           let
             jq = lib.getExe pkgs.jq;
@@ -194,21 +223,24 @@
 
         # Recover T3 threads and their attachments. A new provider session can
         # consume that history without restoring native session stores or login files.
-        home.backup.paths = [
-          "${t3HomeRel}/workflows"
-          "${t3HomeRel}/userdata/statev2.sqlite"
-          "${t3HomeRel}/userdata/statev2.sqlite-wal"
-          "${t3HomeRel}/userdata/statev2.sqlite-journal"
-          "${t3HomeRel}/userdata/attachments"
-          "${t3HomeRel}/userdata/environment-id"
-          "${t3HomeRel}/userdata/settings.json"
-          "${t3HomeRel}/userdata/client-settings.json"
-          "${t3HomeRel}/userdata/keybindings.json"
-          "${t3HomeRel}/userdata/themes"
-          ".config/opencode/opencode.jsonc"
-          ".config/opencode/plugins"
-          ".config/codex/config.toml"
-        ];
+        home.backup.paths =
+          map (path: "${t3HomeRel}/${path}") [
+            "workflows"
+            "userdata/statev2.sqlite"
+            "userdata/statev2.sqlite-wal"
+            "userdata/statev2.sqlite-journal"
+            "userdata/attachments"
+            "userdata/environment-id"
+            "userdata/settings.json"
+            "userdata/client-settings.json"
+            "userdata/keybindings.json"
+            "userdata/themes"
+          ]
+          ++ [
+            ".config/opencode/opencode.jsonc"
+            ".config/opencode/plugins"
+            ".config/codex/config.toml"
+          ];
         home.backup.excludes = [
           ".config/opencode/plugins/webfetch-defuddle.ts"
           ".config/opencode/plugins/*.hm-backup"
@@ -277,7 +309,7 @@
     let
       launcher = pkgs.writeShellScriptBin "t3code-desktop-connect" ''
         export CODEX_HOME=${lib.escapeShellArg config.home.sessionVariables.CODEX_HOME}
-        export T3CODE_HOME=${lib.escapeShellArg "${config.xdg.stateHome}/t3"}
+        export T3CODE_HOME=${lib.escapeShellArg config.home.sessionVariables.T3CODE_HOME}
         export T3CODE_DESKTOP_LAUNCHER_PATH="$0"
         exec ${lib.getExe' config.programs.t3code.package "t3code-desktop"} "$@"
       '';
