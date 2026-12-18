@@ -481,12 +481,12 @@
               pi = inputs.self.nixosConfigurations.pi.config;
               epsilon = inputs.self.nixosConfigurations.epsilon.config;
               piMatches =
-                pi.nix.gc.dates == "daily"
+                pi.nix.gc.dates == [ "daily" ]
                 && pi.nix.gc.options == ""
                 && lib.hasInfix "apply --keep 3 --root-age 14" pi.systemd.services.nix-gc.script
                 && pi.services.journald.settings.Journal.SystemMaxUse == "64M";
               epsilonMatches =
-                epsilon.nix.gc.dates == "daily"
+                epsilon.nix.gc.dates == [ "daily" ]
                 && epsilon.nix.gc.options == ""
                 && lib.hasInfix "apply --keep 5 --root-age 14" epsilon.systemd.services.nix-gc.script
                 && epsilon.services.journald.settings.Journal.SystemMaxUse == "512M";
