@@ -39,15 +39,6 @@
         mkExportReport = name: "/var/lib/backup-exports/${name}.json";
         mkPrepareExports =
           name:
-          let
-            args = [
-              "${../scripts/prepare-backup-exports.py}"
-              "${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)}"
-              (mkExportReport name)
-              "--max-workers"
-              (toString config.modules.backup.exportMaxWorkers)
-            ];
-          in
           pkgs.writeShellApplication {
             name = "prepare-${name}-exports";
             runtimeInputs = [
@@ -55,7 +46,7 @@
               pkgs.systemd
             ];
             text = ''
-              exec python3 ${lib.escapeShellArgs args}
+              exec python3 ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name}
             '';
           };
         mkBackupHooks =
@@ -107,11 +98,6 @@
               "--keep-monthly 12"
             ];
             description = "Restic forget arguments, applied only after a complete export and successful upload.";
-          };
-          exportMaxWorkers = lib.mkOption {
-            type = lib.types.ints.positive;
-            default = 4;
-            description = "Maximum number of native backup export units to run concurrently.";
           };
           exports = lib.mkOption {
             description = "Native export units run before the scheduled or manual offsite backup.";
