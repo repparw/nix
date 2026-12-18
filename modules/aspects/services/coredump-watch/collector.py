@@ -147,7 +147,7 @@ def collect(state, host, muted):
 
     outbox = state / "coredumps-outbox"
     seen = state / "coredumps-seen"
-    wrote_outbox = False
+    sync_outbox = False
     for entry, info in zip(unmuted, infos):
         try:
             event = event_from(entry, host, frame_signature(info.stdout))
@@ -156,10 +156,12 @@ def collect(state, host, muted):
         else:
             name = event["event_id"] + ".json"
             pending = outbox / name
-            if not pending.exists() and not (seen / name).exists():
+            if pending.exists():
+                sync_outbox = True
+            elif not (seen / name).exists():
                 atomic_json(pending, event, sync_dir=False)
-                wrote_outbox = True
-    if wrote_outbox:
+                sync_outbox = True
+    if sync_outbox:
         _fsync_dir(outbox)
     atomic_json(cursor_file, dict(cursor=entries[-1]["__CURSOR"]))
 

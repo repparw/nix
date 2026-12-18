@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -275,6 +276,236 @@ class CollectorTests(unittest.TestCase):
                 self.assertEqual(list((state / "coredumps-outbox").iterdir()), [])
                 self.assertTrue((state / "coredumps-cursor.json").exists())
                 info.assert_not_called()
+
+    def test_bounded_burst_partial_delivery_failure_and_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            outbox = state / "coredumps-outbox"
+            seen = state / "coredumps-seen"
+            outbox.mkdir()
+            seen.mkdir()
+            entries = []
+            for i in range(1, 21):
+                exe = (
+                    "/nix/store/wine/bin/wine64-preloader"
+                    if i % 5 == 0
+                    else ENTRY["COREDUMP_EXE"]
+                )
+                entries.append(
+                    dict(
+                        ENTRY,
+                        COREDUMP_PID=str(1000 + i),
+                        COREDUMP_EXE=exe,
+                        __CURSOR=f"cursor-{i}",
+                    )
+                )
+
+            with (
+                patch("collector.subprocess.Popen") as popen,
+                patch("collector.subprocess.run") as info,
+                patch("collector._fsync_dir", wraps=collector._fsync_dir) as fsync_dir,
+            ):
+                popen.return_value.stdout = [json.dumps(e) for e in entries]
+                popen.return_value.wait.return_value = 0
+                popen.return_value.poll.return_value = 0
+                info.return_value.stdout = "#0 0x123 func (lib.so + 0x345)"
+                collector.collect(state, "alpha", ["wine64-preloader"])
+
+            self.assertEqual(
+                json.loads((state / "coredumps-cursor.json").read_text()),
+                {"cursor": "cursor-20"},
+            )
+            self.assertEqual(len(list(outbox.glob("*.json"))), 16)
+            outbox_syncs = [
+                call.args[0]
+                for call in fsync_dir.call_args_list
+                if call.args[0] == outbox
+            ]
+            self.assertEqual(len(outbox_syncs), 1)
+
+            sent_batches = []
+
+            def partial_then_full_ssh(cmd, *, input, **_kwargs):
+                batch = [json.loads(line) for line in input.splitlines() if line]
+                sent_batches.append([ev["event_id"] for ev in batch])
+                if len(sent_batches) == 1:
+                    acked = batch[:10]
+                    stdout = (
+                        "\n".join(
+                            json.dumps({"event_id": ev["event_id"]}) for ev in acked
+                        )
+                        + "\n"
+                    )
+                    return type(
+                        "Result",
+                        (),
+                        {
+                            "returncode": 1,
+                            "stdout": stdout,
+                            "stderr": '{"error": "OSError"}\n',
+                        },
+                    )()
+                stdout = (
+                    "\n".join(json.dumps({"event_id": ev["event_id"]}) for ev in batch)
+                    + "\n"
+                )
+                return type(
+                    "Result", (), {"returncode": 0, "stdout": stdout, "stderr": ""}
+                )()
+
+            with (
+                patch(
+                    "collector.subprocess.run", side_effect=partial_then_full_ssh
+                ) as run,
+                patch("collector._fsync_dir", wraps=collector._fsync_dir) as fsync_dir,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "retained"):
+                    collector.deliver(outbox, "root@host", "/identity")
+
+                first_acked = set(sent_batches[0][:10])
+                first_unacked = set(sent_batches[0][10:])
+                self.assertEqual(len(first_acked), 10)
+                self.assertEqual(len(first_unacked), 6)
+                self.assertEqual({p.stem for p in outbox.glob("*.json")}, first_unacked)
+                self.assertEqual({p.stem for p in seen.glob("*.json")}, first_acked)
+
+                # Restart: collect from persisted cursor (no new entries) and retry deliver.
+                with patch("collector.subprocess.Popen") as restart_popen:
+                    restart_popen.return_value.stdout = []
+                    restart_popen.return_value.wait.return_value = 0
+                    restart_popen.return_value.poll.return_value = 0
+                    collector.collect(state, "alpha", ["wine64-preloader"])
+                    self.assertIn(
+                        "--after-cursor=cursor-20", restart_popen.call_args.args[0]
+                    )
+
+                collector.deliver(outbox, "root@host", "/identity")
+
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(len(sent_batches), 2)
+            # Acknowledged events are never sent again; unacknowledged events are retried.
+            self.assertEqual(set(sent_batches[1]), first_unacked)
+            self.assertTrue(first_acked.isdisjoint(set(sent_batches[1])))
+            self.assertEqual(list(outbox.glob("*.json")), [])
+            self.assertEqual(
+                {p.stem for p in seen.glob("*.json")}, first_acked | first_unacked
+            )
+            seen_syncs = [
+                call.args[0]
+                for call in fsync_dir.call_args_list
+                if call.args[0] == seen
+            ]
+            self.assertEqual(len(seen_syncs), 2)
+
+    def test_collect_cursor_never_advances_past_failed_event_across_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            outbox = state / "coredumps-outbox"
+            seen = state / "coredumps-seen"
+            outbox.mkdir()
+            seen.mkdir()
+            cursor_file = state / "coredumps-cursor.json"
+            collector.atomic_json(cursor_file, {"cursor": "cursor-0"})
+
+            entries = [
+                dict(ENTRY, COREDUMP_PID=str(i), __CURSOR=f"cursor-{i}")
+                for i in range(1, 7)
+            ]
+
+            def fail_info_on_4(cmd, **_kwargs):
+                if "COREDUMP_PID=4" in cmd:
+                    raise subprocess.TimeoutExpired(cmd, 30)
+                return type("Result", (), {"stdout": "#0 0x123 func (lib.so)"})()
+
+            # 1) coredumpctl failure on event 4 must not advance persisted cursor.
+            with (
+                patch("collector.subprocess.Popen") as popen,
+                patch("collector.subprocess.run", side_effect=fail_info_on_4),
+            ):
+                popen.return_value.stdout = [json.dumps(e) for e in entries]
+                popen.return_value.wait.return_value = 0
+                popen.return_value.poll.return_value = 0
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    collector.collect(state, "alpha", [])
+            self.assertEqual(
+                json.loads(cursor_file.read_text()), {"cursor": "cursor-0"}
+            )
+
+            # 2) Mid-batch outbox write failure on event 4 must not advance persisted cursor.
+            real_atomic_json = collector.atomic_json
+            writes = 0
+
+            def fail_write_on_4(path, value, *args, **kwargs):
+                nonlocal writes
+                if Path(path).parent == outbox:
+                    writes += 1
+                    if writes == 4:
+                        raise OSError("disk full")
+                return real_atomic_json(path, value, *args, **kwargs)
+
+            with (
+                patch("collector.subprocess.Popen") as popen,
+                patch("collector.subprocess.run") as info,
+                patch("collector.atomic_json", side_effect=fail_write_on_4),
+            ):
+                popen.return_value.stdout = [json.dumps(e) for e in entries]
+                popen.return_value.wait.return_value = 0
+                popen.return_value.poll.return_value = 0
+                info.return_value.stdout = "#0 0x123 func (lib.so)"
+                with self.assertRaises(OSError):
+                    collector.collect(state, "alpha", [])
+            self.assertEqual(len(list(outbox.glob("*.json"))), 3)
+            self.assertEqual(
+                json.loads(cursor_file.read_text()), {"cursor": "cursor-0"}
+            )
+
+            # 3) Outbox directory fsync failure after spooling all 6 must not advance cursor.
+            real_fsync_dir = collector._fsync_dir
+
+            def fail_outbox_fsync(path):
+                if Path(path) == outbox:
+                    raise OSError("io error")
+                return real_fsync_dir(path)
+
+            with (
+                patch("collector.subprocess.Popen") as popen,
+                patch("collector.subprocess.run") as info,
+                patch("collector._fsync_dir", side_effect=fail_outbox_fsync),
+            ):
+                popen.return_value.stdout = [json.dumps(e) for e in entries]
+                popen.return_value.wait.return_value = 0
+                popen.return_value.poll.return_value = 0
+                info.return_value.stdout = "#0 0x123 func (lib.so)"
+                with self.assertRaises(OSError):
+                    collector.collect(state, "alpha", [])
+            self.assertEqual(len(list(outbox.glob("*.json"))), 6)
+            self.assertEqual(
+                json.loads(cursor_file.read_text()), {"cursor": "cursor-0"}
+            )
+
+            # 4) Restart succeeds from cursor-0, still syncs outbox once, and commits cursor-6.
+            with (
+                patch("collector.subprocess.Popen") as popen,
+                patch("collector.subprocess.run") as info,
+                patch("collector._fsync_dir", wraps=collector._fsync_dir) as fsync_dir,
+            ):
+                popen.return_value.stdout = [json.dumps(e) for e in entries]
+                popen.return_value.wait.return_value = 0
+                popen.return_value.poll.return_value = 0
+                info.return_value.stdout = "#0 0x123 func (lib.so)"
+                collector.collect(state, "alpha", [])
+                self.assertIn("--after-cursor=cursor-0", popen.call_args.args[0])
+
+            self.assertEqual(len(list(outbox.glob("*.json"))), 6)
+            self.assertEqual(
+                json.loads(cursor_file.read_text()), {"cursor": "cursor-6"}
+            )
+            outbox_syncs = [
+                call.args[0]
+                for call in fsync_dir.call_args_list
+                if call.args[0] == outbox
+            ]
+            self.assertEqual(len(outbox_syncs), 1)
 
 
 if __name__ == "__main__":
