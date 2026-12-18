@@ -259,6 +259,39 @@ class Retention(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(five_days_old.exists())
 
+    def test_plan_reports_runtime_and_rollback_generations(self):
+        result = self.run_cli("plan")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            "Runtime generations: booted=1 current=2 selected=8", result.stdout
+        )
+        self.assertIn("Rollback generations: 1 2 4 5 6 7", result.stdout)
+        self.assertIn("Eligible system generations: 3", result.stdout)
+
+    def test_env_defaults_apply_and_cli_flags_override(self):
+        five_days_old = self.gcroots / "five-day-root"
+        five_days_old.symlink_to(self.targets[5])
+        ts = time.time() - 5 * 86400
+        os.utime(five_days_old, ns=(int(ts * 1e9),) * 2, follow_symlinks=False)
+        plan = self.run_cli(
+            "plan",
+            GENERATION_RETENTION_KEEP="3",
+            GENERATION_RETENTION_ROOT_AGE="3",
+        )
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        self.assertIn("Stale gcroots eligible for sweep: five-day-root", plan.stdout)
+        self.assertIn("Retain system generations: 1 2 6 7 8", plan.stdout)
+        self.assertIn("Rollback generations: 1 2 6 7", plan.stdout)
+        override = self.run_cli(
+            "plan",
+            extra_args=("--keep", "5", "--root-age", "14"),
+            GENERATION_RETENTION_KEEP="3",
+            GENERATION_RETENTION_ROOT_AGE="3",
+        )
+        self.assertEqual(override.returncode, 0, override.stderr)
+        self.assertNotIn("five-day-root", override.stdout)
+        self.assertIn("Retain system generations: 1 2 4 5 6 7 8", override.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

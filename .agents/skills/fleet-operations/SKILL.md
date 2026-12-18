@@ -100,14 +100,20 @@ needed.
 
 ## Maintain only the requested resource
 
-Preview generation retention first (on hosts using bounded retention, e.g. Pi or Epsilon):
+Measure retained generations and journal space, then preview generation
+retention first (on hosts using bounded retention, e.g. Pi or Epsilon):
 
 ```sh
+nix-env --list-generations --profile /nix/var/nix/profiles/system
+journalctl --disk-usage
 generation-retention plan
 ```
 
-Apply retention or run `nix-gc.service` only with authorization. Avoid
-`nix-collect-garbage -d`, which bypasses the host's retention policy.
+Confirm what can actually be reclaimed and verify the reported runtime and
+rollback generations survive before authorizing cleanup. Apply retention or
+run `nix-gc.service` only with authorization. Avoid
+`nix-collect-garbage -d`, which bypasses the host's retention policy, and do
+not conflate local Nix/journal cleanup with pruning offsite Restic backups.
 For firmware, inspect with `fwupdmgr get-updates`; refresh, installation,
 and any required restart must be separately scheduled and authorized.
 Use the [storage/firmware reference](../../../docs/runbooks/fleet-operations.md#storage-and-firmware-safeguards)

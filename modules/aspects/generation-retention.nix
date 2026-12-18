@@ -16,6 +16,8 @@
           pkgs.python3
         ];
         text = ''
+          export GENERATION_RETENTION_KEEP="''${GENERATION_RETENTION_KEEP:-${toString cfg.keep}}"
+          export GENERATION_RETENTION_ROOT_AGE="''${GENERATION_RETENTION_ROOT_AGE:-${toString cfg.rootAge}}"
           exec python3 ${../scripts/generation-retention.py} "$@"
         '';
       };

@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -11,6 +12,17 @@ import time
 
 def command(*args):
     return subprocess.check_output(args, text=True).splitlines()
+
+
+def env_int(name, default):
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    return int(raw)
+
+
+def format_generations(numbers):
+    return ",".join(map(str, sorted(numbers))) or "none"
 
 
 def sweep_stale_roots(gcroots, protected_targets, max_age_days, now, remove):
@@ -56,11 +68,13 @@ def sweep_stale_roots(gcroots, protected_targets, max_age_days, now, remove):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["plan", "apply"])
-    parser.add_argument("--keep", type=int, default=5)
+    parser.add_argument(
+        "--keep", type=int, default=env_int("GENERATION_RETENTION_KEEP", 5)
+    )
     parser.add_argument(
         "--root-age",
         type=int,
-        default=14,
+        default=env_int("GENERATION_RETENTION_ROOT_AGE", 14),
         help="sweep top-level gcroot links older than this many days",
     )
     parser.add_argument(
@@ -83,17 +97,14 @@ def main():
             )
             return
 
-        protected = {
-            args.current.resolve(strict=True),
-            args.booted.resolve(strict=True),
-        }
+        current_target = args.current.resolve(strict=True)
+        booted_target = args.booted.resolve(strict=True)
+        protected = {current_target, booted_target}
         for name, target in [
-            ("current-system", args.current),
-            ("booted-system", args.booted),
+            ("current-system", current_target),
+            ("booted-system", booted_target),
         ]:
-            if (args.gcroots / name).resolve(strict=True) != target.resolve(
-                strict=True
-            ):
+            if (args.gcroots / name).resolve(strict=True) != target:
                 raise ValueError(f"GC root {name} does not protect its runtime system")
         swept = sweep_stale_roots(
             args.gcroots,
@@ -120,15 +131,39 @@ def main():
             raise ValueError("current profile has no valid generation link")
         generations.sort(reverse=True)
         keep = {number for number, _ in generations[: args.keep]}
+        closures = {}
         for number, target in generations:
             closure = {
                 Path(path)
                 for path in command("nix-store", "--query", "--requisites", str(target))
             }
+            closures[number] = closure
             if target == selected or protected.intersection(closure):
                 keep.add(number)
+
+        def matching_generations(target):
+            direct = [number for number, path in generations if path == target]
+            if direct:
+                return direct
+            return [number for number, closure in closures.items() if target in closure]
+
+        booted_gens = matching_generations(booted_target)
+        current_gens = matching_generations(current_target)
+        selected_gens = matching_generations(selected)
+        rollback = sorted(
+            number
+            for number, target in generations
+            if number in keep and target != selected
+        )
         prune = [str(number) for number, _ in generations if number not in keep]
+        print(
+            "Runtime generations:",
+            f"booted={format_generations(booted_gens)}",
+            f"current={format_generations(current_gens)}",
+            f"selected={format_generations(selected_gens)}",
+        )
         print("Retain system generations:", " ".join(map(str, sorted(keep))))
+        print("Rollback generations:", " ".join(map(str, rollback)) or "none")
         print("Eligible system generations:", " ".join(prune) or "none", flush=True)
         if args.mode == "apply":
             if prune:
