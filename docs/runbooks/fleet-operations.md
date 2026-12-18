@@ -63,12 +63,9 @@ does not change live hosts.
 
 ## Storage and firmware safeguards
 
-Hosts use `programs.nh.clean` for bounded generation retention (daily `--keep 3`
-fleet-wide), which preserves active and booted generations. Before an authorized
-cleanup, measure retained generations and `journald` usage, then preview with
-`nh clean all --dry`; do not use `nix-collect-garbage -d`, which bypasses that
-policy. Local generation retention and `journald` caps only manage host disk
-space and are separate from offsite Restic backup pruning.
+Pi's generation cleanup protects active, selected and controller-rooted
+rollback systems. Use `pi-generation-retention plan` before an authorized
+cleanup, not `nix-collect-garbage -d`, which bypasses that policy.
 An interrupted Btrfs balance can continue in the kernel; inspect the device
 before retrying.
 

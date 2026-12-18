@@ -100,19 +100,14 @@ needed.
 
 ## Maintain only the requested resource
 
-Measure retained generations and journal space, then preview generation
-retention first:
+Preview Pi generation retention first (on Pi):
 
 ```sh
-nix-env --list-generations --profile /nix/var/nix/profiles/system
-journalctl --disk-usage
-nh clean all --dry
+pi-generation-retention plan
 ```
 
-Confirm what can actually be reclaimed before authorizing cleanup. Run
-`nh-clean.service` (or `nh clean all`) only with authorization. Avoid
-`nix-collect-garbage -d`, which bypasses the host's retention policy, and do
-not conflate local Nix/journal cleanup with pruning offsite Restic backups.
+Apply retention or run `nix-gc.service` only with authorization. Avoid
+`nix-collect-garbage -d`, which bypasses Pi's retention policy.
 For firmware, inspect with `fwupdmgr get-updates`; refresh, installation,
 and any required restart must be separately scheduled and authorized.
 Use the [storage/firmware reference](../../../docs/runbooks/fleet-operations.md#storage-and-firmware-safeguards)
