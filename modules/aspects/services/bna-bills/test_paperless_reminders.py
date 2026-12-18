@@ -1,8 +1,12 @@
 import importlib.util
 import json
+import os
+import re
+import shlex
 import sqlite3
 import subprocess
 import tempfile
+import textwrap
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import sys
@@ -364,6 +368,216 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(self.run_cli(event), ready)
         self.assertEqual(self.calls, [key])
         self.assertEqual(self.tasks, {key: completed})
+
+
+def load_deliver_wrapper():
+    nix_path = Path(__file__).with_name("bna-bills.nix")
+    if not nix_path.exists():
+        nix_path = Path(__file__).resolve().parent.parent / "bna-bills.nix"
+    source = nix_path.read_text()
+    match = re.search(
+        r"if mail\.deliver then\s+''\n(.*?)\n\s+''\s+else",
+        source,
+        re.DOTALL,
+    )
+    if match is None:
+        raise AssertionError("Could not locate mail.deliver wrapper in bna-bills.nix")
+    return textwrap.dedent(match.group(1)).replace("''$", "$")
+
+
+class WrapperTests(unittest.TestCase):
+    def setUp(self):
+        self.tasks = {}
+        fixture = self
+
+        class Calendar(BaseHTTPRequestHandler):
+            def do_PUT(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                if self.headers.get("If-None-Match") != "*":
+                    self.send_response(400)
+                elif self.path in fixture.tasks:
+                    self.send_response(412)
+                else:
+                    fixture.tasks[self.path] = body
+                    self.send_response(201)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.workdir = Path(directory.name)
+        self.ledger = self.workdir / "ledger.sqlite3"
+        server = HTTPServer(("127.0.0.1", 0), Calendar)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.url = f"http://127.0.0.1:{server.server_port}"
+
+    def run_wrapper(
+        self,
+        collect_body,
+        *,
+        archive_exit=0,
+        process_cmd=None,
+    ):
+        calls_file = self.workdir / "calls.log"
+        archived_file = self.workdir / "archived.json"
+        if calls_file.exists():
+            calls_file.unlink()
+        if archived_file.exists():
+            archived_file.unlink()
+
+        if process_cmd is None:
+            process_cmd = (
+                f"{shlex.quote(sys.executable)} "
+                f"{shlex.quote(reminders.__file__)} "
+                f"{shlex.quote(str(engine_path))}"
+            )
+        wrapper_body = (
+            load_deliver_wrapper()
+            .replace("${process}", process_cmd)
+            .replace(
+                "/var/lib/paperless-bill-reminders/delivered.sqlite3",
+                shlex.quote(str(self.ledger)),
+            )
+        )
+        script = "\n".join(
+            [
+                "set -o errexit",
+                "set -o nounset",
+                "set -o pipefail",
+                "intake() {",
+                f"  printf '%s\\n' \"$1\" >> {shlex.quote(str(calls_file))}",
+                '  if [[ "$1" == "collect" ]]; then',
+                collect_body,
+                '  elif [[ "$1" == "archive" ]]; then',
+                f"    cat > {shlex.quote(str(archived_file))}",
+                f"    return {archive_exit}",
+                "  else",
+                "    return 99",
+                "  fi",
+                "}",
+                wrapper_body,
+            ]
+        )
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "NEXTCLOUD_CALDAV_URL": self.url,
+            "NEXTCLOUD_USER": "fixture",
+            "NEXTCLOUD_APP_PASSWORD": "fixture",
+        }
+        result = subprocess.run(
+            ["bash", "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        calls = calls_file.read_text().splitlines() if calls_file.exists() else []
+        archived = archived_file.read_text() if archived_file.exists() else None
+        return result, calls, archived
+
+    def test_skips_archive_on_empty_ready_payload(self):
+        result, calls, archived = self.run_wrapper("printf '[]\\n'")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["collect"])
+        self.assertIsNone(archived)
+
+        result, calls, archived = self.run_wrapper(
+            "printf '[]\\n'",
+            process_cmd="bash -c 'cat >/dev/null; printf \" [ \\n ] \\n\"'",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["collect"])
+        self.assertIsNone(archived)
+
+    def test_archives_non_empty_ready_statements(self):
+        event = {
+            "id": "mail-ff",
+            "mail_uid": 41,
+            "document_id": 9,
+            "slug": "bapro-mastercard",
+            "received_date": "2026-12-03",
+            "text": "Vencimiento: 14/12/26\nSaldo en Pesos: $ 12,34",
+        }
+        payload = shlex.quote(json.dumps([event]))
+        result, calls, archived = self.run_wrapper(f"printf '%s\\n' {payload}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["collect", "archive"])
+        self.assertEqual(json.loads(archived), [{"mail_uid": 41, "document_id": 9}])
+        self.assertIn(
+            "mail-ff: bill-bapro-mastercard-2026-12@cf-bills created", result.stderr
+        )
+
+    def test_partial_delivery_failure_archives_ready_and_exits_nonzero(self):
+        events = [
+            {
+                "id": "mail-ff",
+                "mail_uid": 41,
+                "document_id": 9,
+                "slug": "bapro-mastercard",
+                "received_date": "2026-12-03",
+                "text": "Vencimiento: 14/12/26\nSaldo en Pesos: $ 12,34",
+            },
+            {
+                "id": "mail-bad",
+                "mail_uid": 42,
+                "document_id": 10,
+                "slug": "unsupported-bank",
+                "text": "unparseable",
+            },
+        ]
+        payload = shlex.quote(json.dumps(events))
+        result, calls, archived = self.run_wrapper(f"printf '%s\\n' {payload}")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(calls, ["collect", "archive"])
+        self.assertEqual(json.loads(archived), [{"mail_uid": 41, "document_id": 9}])
+        self.assertIn("Reminder delivery failed for mail-bad", result.stderr)
+
+    def test_total_collection_failure_skips_archive_and_exits_nonzero(self):
+        result, calls, archived = self.run_wrapper(
+            "printf 'imap error\\n' >&2; return 1"
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, ["collect"])
+        self.assertIsNone(archived)
+        self.assertIn("imap error", result.stderr)
+
+    def test_collect_failure_after_output_propagates_pipefail_status(self):
+        event = {
+            "id": "mail-ff",
+            "mail_uid": 41,
+            "document_id": 9,
+            "slug": "bapro-mastercard",
+            "received_date": "2026-12-03",
+            "text": "Vencimiento: 14/12/26\nSaldo en Pesos: $ 12,34",
+        }
+        payload = shlex.quote(json.dumps([event]))
+        result, calls, archived = self.run_wrapper(
+            f"printf '%s\\n' {payload}; return 2"
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(calls, ["collect", "archive"])
+        self.assertEqual(json.loads(archived), [{"mail_uid": 41, "document_id": 9}])
+
+    def test_archive_failure_propagates_nonzero_exit(self):
+        event = {
+            "id": "mail-ff",
+            "mail_uid": 41,
+            "document_id": 9,
+            "slug": "bapro-mastercard",
+            "received_date": "2026-12-03",
+            "text": "Vencimiento: 14/12/26\nSaldo en Pesos: $ 12,34",
+        }
+        payload = shlex.quote(json.dumps([event]))
+        result, calls, archived = self.run_wrapper(
+            f"printf '%s\\n' {payload}", archive_exit=3
+        )
+        self.assertEqual(result.returncode, 3)
+        self.assertEqual(calls, ["collect", "archive"])
+        self.assertEqual(json.loads(archived), [{"mail_uid": 41, "document_id": 9}])
 
 
 if __name__ == "__main__":
