@@ -32,7 +32,17 @@ def assert_state_lock_not_held(testcase):
             fcntl.flock(fd, fcntl.LOCK_UN)
 
 
+def _clear_caches():
+    for fn in (visitor.tracker_registry, visitor.person_map, visitor.ha_token):
+        if hasattr(fn, "cache_clear"):
+            fn.cache_clear()
+
+
 class VisitorTest(unittest.TestCase):
+    def setUp(self):
+        _clear_caches()
+        self.addCleanup(_clear_caches)
+
     def test_reply_uses_live_registry_and_keeps_existing_visit_count(self):
         entry = {
             "platform": "lan_presence",
@@ -115,9 +125,9 @@ class VisitorTest(unittest.TestCase):
         def ha_request(method, url, payload=None):
             assert_state_lock_not_held(self)
             network_calls.append(("http", method, url))
-            if url == "/api/states":
-                return SimpleNamespace(status_code=200, json=lambda: [])
-            return SimpleNamespace(status_code=200, json=lambda: {})
+            if url in ("/api/template", "/api/states"):
+                return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
+            return SimpleNamespace(status_code=200, text="{}", json=lambda: {})
 
         with TemporaryDirectory() as directory:
             state = Path(directory) / "state.json"
@@ -378,3 +388,365 @@ class VisitorTest(unittest.TestCase):
             }
             actual = {line.split(" ", 2)[2] for line in lines}
             self.assertEqual(actual, expected)
+
+    def test_overlap_arrival_departure_review_during_stalled_ha_lookup(self):
+        entry = {
+            "platform": "lan_presence",
+            "unique_id": "02:ab:cd:00:00:01",
+            "entity_id": ENTITY,
+            "name": None,
+            "labels": [],
+        }
+        lookup_entered = threading.Event()
+        release_lookup = threading.Event()
+        stalled_once = False
+        req_lock = threading.Lock()
+        notifications = []
+        review_values = []
+        errors = []
+
+        def fake_ha_request(method, url, payload=None):
+            nonlocal stalled_once
+            assert_state_lock_not_held(self)
+            if url in ("/api/template", "/api/states"):
+                should_stall = False
+                with req_lock:
+                    if not stalled_once:
+                        stalled_once = True
+                        should_stall = True
+                if should_stall:
+                    lookup_entered.set()
+                    self.assertTrue(
+                        release_lookup.wait(timeout=3.0),
+                        "Stalled HA lookup was not released",
+                    )
+                return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
+            if url == "/api/services/notify/mobile_app_s23u":
+                with req_lock:
+                    notifications.append(payload)
+                return SimpleNamespace(status_code=200, json=lambda: {})
+            if url == "/api/services/input_text/set_value":
+                with req_lock:
+                    review_values.append(payload["value"])
+                return SimpleNamespace(status_code=200, json=lambda: {})
+            raise AssertionError(f"Unexpected HA request: {method} {url}")
+
+        with TemporaryDirectory() as directory:
+            state = Path(directory) / "state.json"
+            log_file = Path(directory) / "events.log"
+            prior_dep = int(time.time()) - visitor.NEW_VISIT_GAP - 60
+            state.write_text(
+                json.dumps(
+                    {
+                        "devices": {
+                            MAC: {
+                                "name": "Phone",
+                                "entity": ENTITY,
+                                "labels": [],
+                                "visits": 1,
+                                "first_seen": prior_dep - 60,
+                                "last_seen": prior_dep - 10,
+                                "last_departure": prior_dep,
+                                "last_classified": "none",
+                            }
+                        },
+                        "outbox_seq": 0,
+                    }
+                )
+            )
+            visitor.tracker_registry.cache_clear()
+            self.addCleanup(visitor.tracker_registry.cache_clear)
+            with (
+                patch.object(visitor, "STATE_F", str(state)),
+                patch.object(visitor, "LOG_F", str(log_file)),
+                patch.object(visitor, "ha_ws", return_value=[entry]),
+                patch.object(visitor, "ha_request", side_effect=fake_ha_request),
+                patch("sys.stdout", new_callable=io.StringIO),
+            ):
+
+                def run_arrival():
+                    try:
+                        visitor.arrival("02:ab:cd:00:00:01", "Phone")
+                    except Exception as exc:
+                        errors.append(exc)
+
+                t = threading.Thread(target=run_arrival)
+                t.start()
+                self.assertTrue(
+                    lookup_entered.wait(timeout=2.0),
+                    "Arrival did not reach stalled HA lookup",
+                )
+
+                t0 = time.monotonic()
+                visitor.departure("02:ab:cd:00:00:01", "")
+                visitor.review()
+                elapsed = time.monotonic() - t0
+                self.assertLess(
+                    elapsed,
+                    0.5,
+                    f"departure/review blocked on stalled HA lookup: {elapsed:.3f}s",
+                )
+
+                release_lookup.set()
+                t.join(timeout=3.0)
+                self.assertFalse(t.is_alive())
+                self.assertEqual(errors, [])
+
+                device = json.loads(state.read_text())["devices"][MAC]
+                self.assertEqual(device["visits"], 2)
+                self.assertIn("last_departure", device)
+                self.assertGreater(device["last_departure"], prior_dep)
+                self.assertEqual(device["last_classified"], "none")
+                self.assertGreater(device.get("pending_since", 0), 0)
+                self.assertGreater(device.get("last_visit_notified", 0), 0)
+
+                titles = [n["title"] for n in notifications]
+                self.assertEqual(titles.count("Unidentified Wi-Fi device"), 1)
+                self.assertEqual(titles.count("Wi-Fi devices needing review"), 1)
+                self.assertEqual(review_values[-1], "Phone (visit 2)")
+
+                log_lines = log_file.read_text().splitlines()
+                self.assertEqual(sum("visit#2 " in line for line in log_lines), 1)
+                self.assertEqual(sum("departure mac=" in line for line in log_lines), 1)
+                self.assertEqual(
+                    sum("digest sent: 1 pending" in line for line in log_lines), 1
+                )
+
+    def test_overlap_arrival_departure_review_during_stalled_notify(self):
+        entry = {
+            "platform": "lan_presence",
+            "unique_id": "02:ab:cd:00:00:01",
+            "entity_id": ENTITY,
+            "name": None,
+            "labels": [],
+        }
+        notify_entered = threading.Event()
+        release_notify = threading.Event()
+        req_lock = threading.Lock()
+        notifications = []
+        review_values = []
+        errors = []
+
+        def fake_ha_request(method, url, payload=None):
+            assert_state_lock_not_held(self)
+            if url in ("/api/template", "/api/states"):
+                return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
+            if url == "/api/services/notify/mobile_app_s23u":
+                if payload.get("title") == "Unidentified Wi-Fi device":
+                    notify_entered.set()
+                    self.assertTrue(
+                        release_notify.wait(timeout=3.0),
+                        "Stalled arrival notify was not released",
+                    )
+                with req_lock:
+                    notifications.append(payload)
+                return SimpleNamespace(status_code=200, json=lambda: {})
+            if url == "/api/services/input_text/set_value":
+                with req_lock:
+                    review_values.append(payload["value"])
+                return SimpleNamespace(status_code=200, json=lambda: {})
+            raise AssertionError(f"Unexpected HA request: {method} {url}")
+
+        with TemporaryDirectory() as directory:
+            state = Path(directory) / "state.json"
+            log_file = Path(directory) / "events.log"
+            prior_dep = int(time.time()) - visitor.NEW_VISIT_GAP - 60
+            state.write_text(
+                json.dumps(
+                    {
+                        "devices": {
+                            MAC: {
+                                "name": "Phone",
+                                "entity": ENTITY,
+                                "labels": [],
+                                "visits": 1,
+                                "first_seen": prior_dep - 60,
+                                "last_seen": prior_dep - 10,
+                                "last_departure": prior_dep,
+                                "last_classified": "none",
+                            }
+                        },
+                        "outbox_seq": 0,
+                    }
+                )
+            )
+            visitor.tracker_registry.cache_clear()
+            self.addCleanup(visitor.tracker_registry.cache_clear)
+            with (
+                patch.object(visitor, "STATE_F", str(state)),
+                patch.object(visitor, "LOG_F", str(log_file)),
+                patch.object(visitor, "ha_ws", return_value=[entry]),
+                patch.object(visitor, "ha_request", side_effect=fake_ha_request),
+                patch("sys.stdout", new_callable=io.StringIO),
+            ):
+
+                def run_arrival():
+                    try:
+                        visitor.arrival("02:ab:cd:00:00:01", "Phone")
+                    except Exception as exc:
+                        errors.append(exc)
+
+                t = threading.Thread(target=run_arrival)
+                t.start()
+                self.assertTrue(
+                    notify_entered.wait(timeout=2.0),
+                    "Arrival did not reach stalled notify()",
+                )
+
+                t0 = time.monotonic()
+                visitor.departure("02:ab:cd:00:00:01", "")
+                visitor.review()
+                elapsed = time.monotonic() - t0
+                self.assertLess(
+                    elapsed,
+                    0.5,
+                    f"departure/review blocked on stalled notify(): {elapsed:.3f}s",
+                )
+
+                release_notify.set()
+                t.join(timeout=3.0)
+                self.assertFalse(t.is_alive())
+                self.assertEqual(errors, [])
+
+                device = json.loads(state.read_text())["devices"][MAC]
+                self.assertEqual(device["visits"], 2)
+                self.assertIn("last_departure", device)
+                self.assertGreater(device["last_departure"], prior_dep)
+                self.assertEqual(device["last_classified"], "none")
+                self.assertGreater(device.get("pending_since", 0), 0)
+                self.assertGreater(device.get("last_visit_notified", 0), 0)
+
+                titles = [n["title"] for n in notifications]
+                self.assertEqual(titles.count("Unidentified Wi-Fi device"), 1)
+                self.assertEqual(titles.count("Wi-Fi devices needing review"), 1)
+                self.assertEqual(review_values[-1], "Phone (visit 2)")
+
+                log_lines = log_file.read_text().splitlines()
+                self.assertEqual(sum("visit#2 " in line for line in log_lines), 1)
+                self.assertEqual(sum("departure mac=" in line for line in log_lines), 1)
+                self.assertEqual(
+                    sum("digest sent: 1 pending" in line for line in log_lines), 1
+                )
+
+    def test_overlap_stalled_review_with_arrival_and_departure(self):
+        entry = {
+            "platform": "lan_presence",
+            "unique_id": "02:ab:cd:00:00:01",
+            "entity_id": ENTITY,
+            "name": None,
+            "labels": [],
+        }
+        review_lookup_entered = threading.Event()
+        release_review_lookup = threading.Event()
+        stalled_once = False
+        req_lock = threading.Lock()
+        notifications = []
+        review_values = []
+        errors = []
+
+        def fake_ha_request(method, url, payload=None):
+            nonlocal stalled_once
+            assert_state_lock_not_held(self)
+            if url in ("/api/template", "/api/states"):
+                should_stall = False
+                with req_lock:
+                    if not stalled_once:
+                        stalled_once = True
+                        should_stall = True
+                if should_stall:
+                    review_lookup_entered.set()
+                    self.assertTrue(
+                        release_review_lookup.wait(timeout=3.0),
+                        "Stalled review lookup was not released",
+                    )
+                return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
+            if url == "/api/services/notify/mobile_app_s23u":
+                with req_lock:
+                    notifications.append(payload)
+                return SimpleNamespace(status_code=200, json=lambda: {})
+            if url == "/api/services/input_text/set_value":
+                with req_lock:
+                    review_values.append(payload["value"])
+                return SimpleNamespace(status_code=200, json=lambda: {})
+            raise AssertionError(f"Unexpected HA request: {method} {url}")
+
+        with TemporaryDirectory() as directory:
+            state = Path(directory) / "state.json"
+            log_file = Path(directory) / "events.log"
+            prior_dep = int(time.time()) - visitor.NEW_VISIT_GAP - 60
+            state.write_text(
+                json.dumps(
+                    {
+                        "devices": {
+                            MAC: {
+                                "name": "Phone",
+                                "entity": ENTITY,
+                                "labels": [],
+                                "visits": 1,
+                                "first_seen": prior_dep - 60,
+                                "last_seen": prior_dep - 10,
+                                "last_departure": prior_dep,
+                                "last_classified": "none",
+                            }
+                        },
+                        "outbox_seq": 0,
+                    }
+                )
+            )
+            visitor.tracker_registry.cache_clear()
+            self.addCleanup(visitor.tracker_registry.cache_clear)
+            with (
+                patch.object(visitor, "STATE_F", str(state)),
+                patch.object(visitor, "LOG_F", str(log_file)),
+                patch.object(visitor, "ha_ws", return_value=[entry]),
+                patch.object(visitor, "ha_request", side_effect=fake_ha_request),
+                patch("sys.stdout", new_callable=io.StringIO),
+            ):
+
+                def run_review():
+                    try:
+                        visitor.review()
+                    except Exception as exc:
+                        errors.append(exc)
+
+                t = threading.Thread(target=run_review)
+                t.start()
+                self.assertTrue(
+                    review_lookup_entered.wait(timeout=2.0),
+                    "Review did not reach stalled HA lookup",
+                )
+
+                t0 = time.monotonic()
+                visitor.arrival("02:ab:cd:00:00:01", "Phone")
+                visitor.departure("02:ab:cd:00:00:01", "")
+                elapsed = time.monotonic() - t0
+                self.assertLess(
+                    elapsed,
+                    0.5,
+                    f"arrival/departure blocked on stalled review: {elapsed:.3f}s",
+                )
+
+                release_review_lookup.set()
+                t.join(timeout=3.0)
+                self.assertFalse(t.is_alive())
+                self.assertEqual(errors, [])
+
+                device = json.loads(state.read_text())["devices"][MAC]
+                self.assertEqual(device["visits"], 2)
+                self.assertIn("last_departure", device)
+                self.assertGreater(device["last_departure"], prior_dep)
+                self.assertEqual(device["last_classified"], "none")
+                self.assertGreater(device.get("pending_since", 0), 0)
+                self.assertGreater(device.get("last_visit_notified", 0), 0)
+
+                titles = [n["title"] for n in notifications]
+                self.assertEqual(titles.count("Unidentified Wi-Fi device"), 1)
+                self.assertEqual(titles.count("Wi-Fi devices needing review"), 1)
+                self.assertEqual(review_values[-1], "Phone (visit 2)")
+
+                log_lines = log_file.read_text().splitlines()
+                self.assertEqual(sum("visit#2 " in line for line in log_lines), 1)
+                self.assertEqual(sum("departure mac=" in line for line in log_lines), 1)
+                self.assertEqual(
+                    sum("digest sent: 1 pending" in line for line in log_lines), 1
+                )
