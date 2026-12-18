@@ -17,13 +17,13 @@ import urllib.parse
 from datetime import UTC, datetime
 from pathlib import Path
 
-STALE_CONNECTION_ERRORS = (
+STALE_ERRORS = (
     http.client.RemoteDisconnected,
     http.client.BadStatusLine,
     BrokenPipeError,
     ConnectionResetError,
 )
-RETRYABLE_HTTP_CODES = frozenset({429, 503})
+RETRYABLE_STATUSES = {429, 503}
 
 STATIC_ENDPOINTS = {
     "alert-rules.json": "/api/v1/provisioning/alert-rules/export?format=json",
@@ -44,55 +44,38 @@ class GrafanaClient:
     def __init__(self, origin, token, *, timeout=30, connection_factory=None):
         parsed = urllib.parse.urlsplit(origin)
         self._origin = origin
-        self._host = parsed.hostname
-        self._port = parsed.port
-        self._timeout = timeout
         self._headers = {
             "Authorization": "Bearer " + token,
             "Accept": "application/json",
             "Connection": "keep-alive",
         }
-        self._ssl_context = (
-            None if connection_factory is not None else ssl.create_default_context()
-        )
-        self._connection_factory = connection_factory
+        if connection_factory is None:
+            context = ssl.create_default_context()
+
+            def connection_factory():
+                return http.client.HTTPSConnection(
+                    parsed.hostname, parsed.port, timeout=timeout, context=context
+                )
+
+        self._connect = connection_factory
         self._local = threading.local()
         self._lock = threading.Lock()
-        self._connections = set()
+        self._conns = set()
 
-    def _create_connection(self):
-        if self._connection_factory is not None:
-            return self._connection_factory(self._host, self._port, self._timeout)
-        return http.client.HTTPSConnection(
-            self._host,
-            self._port,
-            timeout=self._timeout,
-            context=self._ssl_context,
-        )
-
-    def _get_connection(self):
-        conn = getattr(self._local, "conn", None)
-        if conn is None:
-            conn = self._create_connection()
-            self._local.conn = conn
-            with self._lock:
-                self._connections.add(conn)
-        return conn
-
-    def _close_thread_connection(self):
+    def _reset(self):
         conn = getattr(self._local, "conn", None)
         if conn is not None:
             self._local.conn = None
             with self._lock:
-                self._connections.discard(conn)
-            conn.close()
+                self._conns.discard(conn)
+            with contextlib.suppress(OSError):
+                conn.close()
 
     def close(self):
         with self._lock:
-            connections = list(self._connections)
-            self._connections.clear()
+            conns, self._conns = list(self._conns), set()
         self._local.conn = None
-        for conn in connections:
+        for conn in conns:
             with contextlib.suppress(OSError):
                 conn.close()
 
@@ -104,107 +87,71 @@ class GrafanaClient:
 
     def fetch(self, endpoint):
         for attempt in range(2):
-            conn = self._get_connection()
+            conn = getattr(self._local, "conn", None)
+            if conn is None:
+                conn = self._connect()
+                self._local.conn = conn
+                with self._lock:
+                    self._conns.add(conn)
             try:
                 conn.request("GET", endpoint, headers=self._headers)
-                response = conn.getresponse()
-            except STALE_CONNECTION_ERRORS:
-                self._close_thread_connection()
+                resp = conn.getresponse()
+                body = resp.read()
+            except STALE_ERRORS:
+                self._reset()
                 if attempt == 0:
                     continue
                 raise
             except Exception:
-                self._close_thread_connection()
+                self._reset()
                 raise
 
-            try:
-                body = response.read()
-            except Exception:
-                self._close_thread_connection()
-                raise
-
-            status = response.status
-            connection_tokens = {
-                token.strip().lower()
-                for token in (response.getheader("Connection") or "").split(",")
-            }
-            should_close = response.will_close or "close" in connection_tokens
-
-            if 300 <= status < 400:
-                self._close_thread_connection()
+            if 300 <= resp.status < 400:
+                self._reset()
                 raise RuntimeError("Grafana backup refused an HTTP redirect")
-            if status < 200 or status >= 300:
-                self._close_thread_connection()
+            if not 200 <= resp.status < 300:
+                self._reset()
                 raise urllib.error.HTTPError(
                     self._origin + endpoint,
-                    status,
-                    response.reason,
-                    response.headers,
+                    resp.status,
+                    resp.reason,
+                    resp.headers,
                     None,
                 )
-            if should_close:
-                self._close_thread_connection()
+            if resp.will_close:
+                self._reset()
             return json.loads(body)
 
     __call__ = fetch
 
 
 def export(fetch_once, destination, max_workers=8):
-    if max_workers < 1:
-        raise ValueError("max_workers must be at least 1")
-
     retries_lock = threading.Lock()
     retries_left = 6  # Shared across all reads on Grafana Cloud 503/429 responses.
-    abort = threading.Event()
-    error_lock = threading.Lock()
-    first_error = None
-    pending_lock = threading.Lock()
-    pending = set()
-
-    def record_failure(exc):
-        nonlocal first_error
-        with error_lock:
-            if first_error is None:
-                first_error = exc
-        abort.set()
-        with pending_lock:
-            futures = list(pending)
-        for future in futures:
-            future.cancel()
 
     def fetch(endpoint):
         nonlocal retries_left
-        while not abort.is_set():
+        while True:
             try:
                 return fetch_once(endpoint)
             except urllib.error.HTTPError as error:
                 error.close()
-                headers = error.headers or {}
                 try:
-                    delay = int(headers.get("Retry-After", "10"))
+                    delay = int((error.headers or {}).get("Retry-After", "10"))
                 except ValueError:
                     delay = -1
-                if error.code not in RETRYABLE_HTTP_CODES or not 0 <= delay <= 30:
-                    path = urllib.parse.urlsplit(endpoint).path
-                    exc = RuntimeError(
-                        f"Grafana backup GET {path} returned HTTP {error.code}"
-                    )
-                    record_failure(exc)
-                    raise exc from None
-                with retries_lock:
-                    if not retries_left:
-                        path = urllib.parse.urlsplit(endpoint).path
-                        exc = RuntimeError(
-                            f"Grafana backup GET {path} returned HTTP {error.code}"
-                        )
-                        record_failure(exc)
-                        raise exc from None
-                    retries_left -= 1
-                time.sleep(max(1, delay))
-            except BaseException as exc:
-                record_failure(exc)
-                raise
-        return None
+                if error.code in RETRYABLE_STATUSES and 0 <= delay <= 30:
+                    with retries_lock:
+                        can_retry = retries_left > 0
+                        if can_retry:
+                            retries_left -= 1
+                    if can_retry:
+                        time.sleep(max(1, delay))
+                        continue
+                path = urllib.parse.urlsplit(endpoint).path
+                raise RuntimeError(
+                    f"Grafana backup GET {path} returned HTTP {error.code}"
+                ) from None
 
     os.umask(0o077)
     destination = Path(destination)
@@ -219,88 +166,46 @@ def export(fetch_once, destination, max_workers=8):
             files[name] = hashlib.sha256(content).hexdigest()
 
         executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
-
-        def submit(fn, *args):
-            with pending_lock:
-                future = executor.submit(fn, *args)
-                pending.add(future)
-            return future
-
-        def await_result(future):
-            try:
-                result = future.result()
-            except concurrent.futures.CancelledError:
-                with error_lock:
-                    if first_error is not None:
-                        raise first_error from None
-                raise
-            with error_lock:
-                if first_error is not None:
-                    raise first_error
-            return result
-
         try:
-            folders_future = submit(fetch, "/api/folders?limit=1000")
-            static_futures = [
-                (name, submit(fetch, endpoint))
-                for name, endpoint in STATIC_ENDPOINTS.items()
-            ]
-
-            folders = await_result(folders_future)
+            folders = executor.submit(fetch, "/api/folders?limit=1000").result()
             if len(folders) >= 1000:
                 raise RuntimeError("Folder listing exceeds backup page limit")
             save("folders.json", folders)
 
-            folder_permission_futures = []
-            for folder in folders:
-                uid = urllib.parse.quote(folder["uid"], safe="")
-                folder_permission_futures.append(
-                    (
-                        f"folder-{uid}-permissions.json",
-                        submit(fetch, f"/api/folders/{uid}/permissions"),
-                    )
-                )
-
-            dashboard_futures = []
+            dashboard_uids = []
             page = 1
-            dashboards = 0
             while True:
-                items = await_result(
-                    submit(fetch, f"/api/search?type=dash-db&limit=1000&page={page}")
-                )
+                items = executor.submit(
+                    fetch, f"/api/search?type=dash-db&limit=1000&page={page}"
+                ).result()
                 if not items:
                     break
-                for item in items:
-                    uid = urllib.parse.quote(item["uid"], safe="")
-                    dashboard_futures.append(
-                        (
-                            f"dashboard-{uid}.json",
-                            submit(fetch, f"/api/dashboards/uid/{uid}"),
-                        )
-                    )
-                    dashboard_futures.append(
-                        (
-                            f"dashboard-{uid}-permissions.json",
-                            submit(fetch, f"/api/dashboards/uid/{uid}/permissions"),
-                        )
-                    )
-                    dashboards += 1
+                dashboard_uids.extend(
+                    urllib.parse.quote(item["uid"], safe="") for item in items
+                )
                 page += 1
 
-            for name, future in (
-                static_futures + folder_permission_futures + dashboard_futures
-            ):
-                save(name, await_result(future))
-        except BaseException:
-            abort.set()
-            with pending_lock:
-                futures = list(pending)
-            for future in futures:
-                future.cancel()
+            endpoints = dict(STATIC_ENDPOINTS)
+            for folder in folders:
+                uid = urllib.parse.quote(folder["uid"], safe="")
+                endpoints[f"folder-{uid}-permissions.json"] = (
+                    f"/api/folders/{uid}/permissions"
+                )
+            for uid in dashboard_uids:
+                endpoints[f"dashboard-{uid}.json"] = f"/api/dashboards/uid/{uid}"
+                endpoints[f"dashboard-{uid}-permissions.json"] = (
+                    f"/api/dashboards/uid/{uid}/permissions"
+                )
+
+            futures = {
+                executor.submit(fetch, endpoint): name
+                for name, endpoint in endpoints.items()
+            }
+            for future in concurrent.futures.as_completed(futures):
+                save(futures[future], future.result())
+        finally:
             executor.shutdown(wait=True, cancel_futures=True)
-            raise
-        else:
-            executor.shutdown(wait=True)
+        dashboards = len(dashboard_uids)
 
         save(
             "manifest.json",
