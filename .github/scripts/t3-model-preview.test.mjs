@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 const script = new URL("./t3-model-preview.mjs", import.meta.url).pathname;
 const fixture = JSON.parse(readFileSync(new URL(
-  "../../docs/architecture/t3-model-preview.example.json", import.meta.url), "utf8"));
+  "./t3-model-preview.example.json", import.meta.url), "utf8"));
 function run(edit = () => {}) {
   const input = structuredClone(fixture);
   edit(input);
