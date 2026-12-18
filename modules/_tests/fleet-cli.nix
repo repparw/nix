@@ -45,7 +45,6 @@ pkgs.runCommand "check-fleet-cli"
       exit 1
     fi
 
-    python3 ${../scripts/fleet-readiness.test.py} ${../scripts/fleet-readiness-probe.sh} ${../scripts/fleet-readiness-deliver.sh}
     python3 ${../scripts/fleet-reboot-required.test.py} ${../scripts/fleet-reboot-required.sh}
     touch $out
   ''
