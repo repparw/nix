@@ -89,8 +89,6 @@
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
 
-        # /var/log is persisted on /persist; cap journald so logs cannot grow
-        # unbounded alongside Nix store and container state.
         services.journald.settings.Journal.SystemMaxUse = "512M";
 
         environment.persistence."/persist".directories = [
