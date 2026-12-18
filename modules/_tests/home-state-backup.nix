@@ -4,8 +4,43 @@
   pkgs,
 }:
 let
-  backups = inputs.self.nixosConfigurations.alpha.config.services.restic.backups;
+  alpha = inputs.self.nixosConfigurations.alpha.config;
+  pi = inputs.self.nixosConfigurations.pi.config;
+  epsilon = inputs.self.nixosConfigurations.epsilon.config;
+  backups = alpha.services.restic.backups;
   snapshotRoot = "/persist/.restic-home-snapshots";
+  hasHomePaths =
+    hostConfig: required:
+    lib.all (path: lib.elem path hostConfig.home-manager.users.repparw.home.backup.paths) required;
+  noBackupMounts =
+    hostConfig:
+    !(lib.any (path: lib.hasPrefix "/home/containers/backup" path) (
+      lib.attrNames hostConfig.fileSystems
+    ));
+  fleetSelectionValid =
+    hasHomePaths alpha [
+      "Documents"
+      "Pictures"
+      ".ssh"
+    ]
+    && hasHomePaths pi [
+      "Documents"
+      "Pictures"
+      ".ssh"
+      "services"
+    ]
+    && hasHomePaths epsilon [
+      "Documents"
+      "Pictures"
+      ".ssh"
+      "services"
+    ]
+    && lib.elem "/home/containers/config" pi.services.restic.backups.offsite.paths
+    && lib.elem "/home/containers/config" epsilon.services.restic.backups.offsite.paths
+    && lib.hasInfix "${snapshotRoot}/offsite/containers/config" backups.offsite.dynamicFilesFrom
+    && noBackupMounts alpha
+    && noBackupMounts pi
+    && noBackupMounts epsilon;
   checkJob =
     job:
     let
@@ -39,6 +74,7 @@ let
       test "$(sqlite3 -list -noheader "$db" 'SELECT value FROM sample')" = committed
     '';
 in
+assert fleetSelectionValid;
 pkgs.runCommand "check-home-state-backup"
   {
     nativeBuildInputs = [
