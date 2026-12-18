@@ -83,6 +83,10 @@
         homeManager = _: {
           xdg.enable = true;
           home.preferXdgDirectories = true;
+          home.backup.paths = [
+            "Documents"
+            "Pictures"
+          ];
         };
       };
     };
