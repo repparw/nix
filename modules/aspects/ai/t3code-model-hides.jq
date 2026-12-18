@@ -76,17 +76,23 @@ def driver_latest:
   { codex: true, antigravity: true };
 
 def driver_latest_keeps($driver; $slugs):
-  ($slugs | map(with_family)
-   | map(select(
-       if $driver == "codex" then
-         (.version | length) > 0 and (.template | test("^gpt-\\{v\\}-[a-z]+$"))
-       elif $driver == "antigravity" then
-         .template as $t
-         | (($t | test("^gemini-\\{v\\}-(neon|carbon|hydrogen)$"))
-            or ($t | test("^claude-(opus|sonnet)-\\{v\\}$"))
-            or ($t | test("^gemini-pro-orchestrator(-(v?\\{v\\}|[a-z]+))*$")))
-       else false end))
-   | latest_per_family);
+  ($slugs | map(with_family)) as $models
+  | (if $driver == "codex" then
+       $models
+       | map(select((.version | length) > 0 and (.template | test("^gpt-\\{v\\}-[a-z]+$"))))
+       | latest_per_family
+     elif $driver == "antigravity" then
+       ($models | map(select(.template == "gemini-{v}-helium")) | latest_per_family) as $versioned_helium
+       | (if $slugs | index("gemini-helium") != null then ["gemini-helium"]
+          else $versioned_helium end) as $helium
+       | ($models
+          | map(select(
+              .template == "gemini-{v}-neon"
+              or (.template | test("^claude-(opus|sonnet)-\\{v\\}$"))
+              or (($helium | length) == 0 and .template == "gemini-{v}-hydrogen")
+            ))
+          | latest_per_family) + $helium
+     else [] end);
 
 def eval_opencode_provider($catalog; $live_slugs; $id; $rule):
   ($catalog[$id].models // {}) as $models

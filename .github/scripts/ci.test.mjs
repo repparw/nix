@@ -145,3 +145,37 @@ test('manual dispatch extra builds are validated JSON with a runner allowlist', 
     '[{"name":"dup","runner":"ubuntu-24.04","command":"true"},{"name":"dup","runner":"ubuntu-24.04-arm","command":"true"}]',
   ]) assert.throws(() => parseExtraBuilds(raw), Error, raw);
 });
+
+test('Antigravity keeps Helium or the newest Hydrogen independently per instance', () => {
+  const hydrogen = 'gemini-4-hydrogen';
+  const helium = 'gemini-helium';
+  const neon = 'gemini-4-neon';
+  const sonnet = 'claude-sonnet-5-5';
+  const opus = 'claude-opus-5-5';
+  const hidden = ['gemini-4-carbon', 'gemini-pro-orchestrator-neon', 'gpt-oss-120b',
+    'claude-sonnet-5-4', 'gemini-3-neon'];
+  const caches = {
+    antigravity: [helium, hydrogen, neon, sonnet, opus, ...hidden],
+    antigravity_2: [hydrogen, 'gemini-3-hydrogen'],
+    versioned: [hydrogen, 'gemini-4-helium', 'gemini-5-helium'],
+    empty: [],
+    codex: ['gpt-6-2-sol', 'gpt-6-3-sol'],
+  };
+  const drivers = Object.fromEntries(Object.keys(caches).map(key =>
+    [key, key === 'codex' ? 'codex' : 'antigravity']));
+  const result = spawnSync('jq', [
+    '--argjson', 'caches', JSON.stringify(caches),
+    '--argjson', 'drivers', JSON.stringify(drivers),
+    '-f', join(root, 'modules/aspects/ai/t3code-model-hides.jq'),
+  ], { input: '{}', encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const rules = JSON.parse(result.stdout);
+  assert.deepEqual(rules.antigravity.keeps.sort(), [helium, neon, sonnet, opus].sort());
+  assert.deepEqual(rules.antigravity.hides, [hydrogen, ...hidden].sort());
+  assert.deepEqual(rules.antigravity_2, { keeps: [hydrogen], hides: ['gemini-3-hydrogen'] });
+  assert.deepEqual(rules.versioned, {
+    keeps: ['gemini-5-helium'], hides: ['gemini-4-helium', hydrogen],
+  });
+  assert.deepEqual(rules.empty, { keeps: [], hides: [] });
+  assert.deepEqual(rules.codex, { keeps: ['gpt-6-3-sol'], hides: ['gpt-6-2-sol'] });
+});
