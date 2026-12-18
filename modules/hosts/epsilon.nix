@@ -18,7 +18,6 @@
       den.aspects.monitoring._.dashboard
       den.aspects.notifications
       den.aspects.persistence
-      den.aspects.generation-retention
       den.aspects.repparw._.interactive
       den.aspects.host-backup
       den.aspects.monitoring._.backup
@@ -89,7 +88,10 @@
         ];
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
-        modules.generation-retention.keep = 5;
+        programs.nh.clean = {
+          dates = "daily";
+          extraArgs = "--keep 5";
+        };
 
         # /var/log is persisted on /persist; cap journald so logs cannot grow
         # unbounded alongside Nix store and container state.

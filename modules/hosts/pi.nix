@@ -19,7 +19,6 @@
       den.aspects.nixos-services._.fleet-health
       den.aspects.nixos-services._.fleet-readiness
       den.aspects.nixos-services._.reddit-proxy
-      den.aspects.generation-retention
       den.aspects.lan-edge
     ];
 
@@ -43,7 +42,10 @@
         # cannot hold five closures plus the working set for a deploy
         # (observed 2026-11-10 to 11-11: builds ENOSPC or the min-free
         # auto-GC deletes in-flight substitutes mid-build).
-        modules.generation-retention.keep = 3;
+        programs.nh.clean = {
+          dates = "daily";
+          extraArgs = "--keep 3";
+        };
         modules.monitoring.health.disks = [
           {
             mount = "/persist";

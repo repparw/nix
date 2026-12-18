@@ -472,7 +472,6 @@
 
                 python3 ${./scripts/fleet-readiness.test.py} ${./scripts/fleet-readiness-probe.sh} ${./scripts/fleet-readiness-deliver.sh}
                 python3 ${./scripts/fleet-reboot-required.test.py} ${./scripts/fleet-reboot-required.sh}
-                python3 ${./scripts/generation-retention.test.py} ${./scripts/generation-retention.py}
                 touch $out
               '';
 
@@ -481,14 +480,16 @@
               pi = inputs.self.nixosConfigurations.pi.config;
               epsilon = inputs.self.nixosConfigurations.epsilon.config;
               piMatches =
-                pi.nix.gc.dates == [ "daily" ]
-                && pi.nix.gc.options == ""
-                && lib.hasInfix "apply --keep 3 --root-age 14" pi.systemd.services.nix-gc.script
+                !pi.nix.gc.automatic
+                && pi.programs.nh.clean.enable
+                && pi.programs.nh.clean.dates == "daily"
+                && pi.programs.nh.clean.extraArgs == "--keep 3"
                 && pi.services.journald.settings.Journal.SystemMaxUse == "64M";
               epsilonMatches =
-                epsilon.nix.gc.dates == [ "daily" ]
-                && epsilon.nix.gc.options == ""
-                && lib.hasInfix "apply --keep 5 --root-age 14" epsilon.systemd.services.nix-gc.script
+                !epsilon.nix.gc.automatic
+                && epsilon.programs.nh.clean.enable
+                && epsilon.programs.nh.clean.dates == "daily"
+                && epsilon.programs.nh.clean.extraArgs == "--keep 5"
                 && epsilon.services.journald.settings.Journal.SystemMaxUse == "512M";
             in
             assert piMatches;

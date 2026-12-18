@@ -63,14 +63,13 @@ does not change live hosts.
 
 ## Storage and firmware safeguards
 
-Hosts with bounded generation retention (Pi and Epsilon) protect active,
-selected, and controller-rooted rollback systems. Before rollout or an
-authorized cleanup, measure retained generations, `journald` usage, and
-reclaimable space, then run `generation-retention plan` to confirm the
-intended rollback generations survive; do not use `nix-collect-garbage -d`,
-which bypasses that policy. Local generation retention and `journald` caps
-only manage host disk space and are separate from offsite Restic backup
-pruning.
+Hosts use `programs.nh.clean` for bounded generation retention (daily `--keep 3`
+on Pi, daily `--keep 5` on Epsilon, weekly `--keep-since 21d --keep 5` by
+default), which preserves active and booted generations. Before an authorized
+cleanup, measure retained generations and `journald` usage, then preview with
+`nh clean all --dry`; do not use `nix-collect-garbage -d`, which bypasses that
+policy. Local generation retention and `journald` caps only manage host disk
+space and are separate from offsite Restic backup pruning.
 An interrupted Btrfs balance can continue in the kernel; inspect the device
 before retrying.
 

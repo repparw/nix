@@ -38,10 +38,10 @@
         min-free = lib.mkDefault (3 * 1024 * 1024 * 1024);
         max-free = lib.mkDefault (6 * 1024 * 1024 * 1024);
       };
-      nixos.nix.gc = {
-        automatic = true;
-        dates = "weekly";
-        options = "--delete-older-than 21d";
+      nixos.programs.nh.clean = {
+        enable = true;
+        dates = lib.mkDefault "weekly";
+        extraArgs = lib.mkDefault "--keep-since 21d --keep 5";
       };
       nixos.boot.tmp.useTmpfs = lib.mkDefault true;
     };
