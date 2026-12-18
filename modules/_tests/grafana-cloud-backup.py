@@ -118,15 +118,101 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(sleep.call_count, 6)
         sleep.assert_called_with(5)
 
+    @patch("time.sleep")
+    def test_rate_limit_429_retries_recover_and_share_budget(self, sleep):
+        attempts = {}
+        attempts_lock = threading.Lock()
+
+        def flaky_fetch(endpoint):
+            with attempts_lock:
+                count = attempts.get(endpoint, 0)
+                attempts[endpoint] = count + 1
+            if (
+                endpoint
+                in (
+                    "/api/datasources",
+                    "/api/dashboards/uid/dash-1",
+                )
+                and count < 2
+            ):
+                raise HTTPError(
+                    "https://fixture",
+                    429,
+                    "Too Many Requests",
+                    {"Retry-After": "3"},
+                    None,
+                )
+            if endpoint == "/api/folders?limit=1000" and count == 0:
+                raise HTTPError(
+                    "https://fixture", 503, "Loading", {"Retry-After": "2"}, None
+                )
+            if endpoint == "/api/folders?limit=1000":
+                return [{"uid": "folder-0"}]
+            if endpoint == "/api/search?type=dash-db&limit=1000&page=1":
+                return [{"uid": "dash-0"}, {"uid": "dash-1"}]
+            if endpoint.startswith("/api/search?"):
+                return []
+            return {"endpoint": endpoint}
+
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(backup.export(flaky_fetch, root, max_workers=8), 2)
+        self.assertEqual(sleep.call_count, 5)
+        self.assertEqual(
+            sorted(call.args[0] for call in sleep.call_args_list), [2, 3, 3, 3, 3]
+        )
+
+    @patch("time.sleep")
+    def test_rate_limit_429_exhaustion_and_invalid_retry_after(self, sleep):
+        def always_rate_limited(_endpoint):
+            raise HTTPError(
+                "https://fixture", 429, "Too Many Requests", {"Retry-After": "4"}, None
+            )
+
+        with (
+            tempfile.TemporaryDirectory() as root,
+            self.assertRaisesRegex(RuntimeError, "HTTP 429"),
+        ):
+            backup.export(always_rate_limited, root, max_workers=8)
+        self.assertEqual(sleep.call_count, 6)
+        sleep.assert_called_with(4)
+
+        sleep.reset_mock()
+
+        def excessive_retry_after(_endpoint):
+            raise HTTPError(
+                "https://fixture", 429, "Too Many Requests", {"Retry-After": "60"}, None
+            )
+
+        with (
+            tempfile.TemporaryDirectory() as root,
+            self.assertRaisesRegex(RuntimeError, "HTTP 429"),
+        ):
+            backup.export(excessive_retry_after, root, max_workers=4)
+        self.assertEqual(sleep.call_count, 0)
+
+        def missing_headers_429(_endpoint):
+            raise HTTPError("https://fixture", 429, "Too Many Requests", None, None)
+
+        with (
+            tempfile.TemporaryDirectory() as root,
+            self.assertRaisesRegex(RuntimeError, "HTTP 429"),
+        ):
+            backup.export(missing_headers_429, root, max_workers=1)
+        self.assertEqual(sleep.call_count, 6)
+        sleep.assert_called_with(10)
+
     def test_concurrent_fetches_and_deterministic_archive_hashes(self):
         active = 0
         peak_active = 0
         lock = threading.Lock()
         barrier = threading.Barrier(4, timeout=2)
+        serial_requests = []
+        parallel_requests = []
 
-        def fetch(endpoint, *, use_barrier=False):
+        def fetch(endpoint, *, recorded, use_barrier=False):
             nonlocal active, peak_active
             with lock:
+                recorded.append(endpoint)
                 active += 1
                 peak_active = max(peak_active, active)
             try:
@@ -151,14 +237,25 @@ class BackupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             serial_dir = Path(root) / "serial"
             parallel_dir = Path(root) / "parallel"
-            self.assertEqual(backup.export(fetch, serial_dir, max_workers=1), 6)
             self.assertEqual(
                 backup.export(
-                    lambda ep: fetch(ep, use_barrier=True), parallel_dir, max_workers=8
+                    lambda ep: fetch(ep, recorded=serial_requests),
+                    serial_dir,
+                    max_workers=1,
+                ),
+                6,
+            )
+            self.assertEqual(
+                backup.export(
+                    lambda ep: fetch(ep, recorded=parallel_requests, use_barrier=True),
+                    parallel_dir,
+                    max_workers=8,
                 ),
                 6,
             )
             self.assertGreaterEqual(peak_active, 4)
+            self.assertEqual(len(serial_requests), len(parallel_requests))
+            self.assertEqual(sorted(serial_requests), sorted(parallel_requests))
 
             with (
                 tarfile.open(serial_dir / "grafana-cloud-state.tar.gz") as serial_tar,
@@ -167,6 +264,13 @@ class BackupTests(unittest.TestCase):
                 ) as parallel_tar,
             ):
                 self.assertEqual(serial_tar.getnames(), parallel_tar.getnames())
+                for name in serial_tar.getnames():
+                    if name == "manifest.json":
+                        continue
+                    self.assertEqual(
+                        serial_tar.extractfile(name).read(),
+                        parallel_tar.extractfile(name).read(),
+                    )
                 serial_manifest = json.load(serial_tar.extractfile("manifest.json"))
                 parallel_manifest = json.load(parallel_tar.extractfile("manifest.json"))
                 self.assertEqual(serial_manifest["files"], parallel_manifest["files"])

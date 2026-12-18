@@ -23,6 +23,7 @@ STALE_CONNECTION_ERRORS = (
     BrokenPipeError,
     ConnectionResetError,
 )
+RETRYABLE_HTTP_CODES = frozenset({429, 503})
 
 STATIC_ENDPOINTS = {
     "alert-rules.json": "/api/v1/provisioning/alert-rules/export?format=json",
@@ -153,7 +154,7 @@ def export(fetch_once, destination, max_workers=8):
         raise ValueError("max_workers must be at least 1")
 
     retries_lock = threading.Lock()
-    retries_left = 6  # Shared across all reads while Grafana Cloud loads.
+    retries_left = 6  # Shared across all reads on Grafana Cloud 503/429 responses.
     abort = threading.Event()
     error_lock = threading.Lock()
     first_error = None
@@ -178,11 +179,12 @@ def export(fetch_once, destination, max_workers=8):
                 return fetch_once(endpoint)
             except urllib.error.HTTPError as error:
                 error.close()
+                headers = error.headers or {}
                 try:
-                    delay = int(error.headers.get("Retry-After", "10"))
+                    delay = int(headers.get("Retry-After", "10"))
                 except ValueError:
                     delay = -1
-                if error.code != 503 or not 0 <= delay <= 30:
+                if error.code not in RETRYABLE_HTTP_CODES or not 0 <= delay <= 30:
                     path = urllib.parse.urlsplit(endpoint).path
                     exc = RuntimeError(
                         f"Grafana backup GET {path} returned HTTP {error.code}"
