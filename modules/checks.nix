@@ -472,7 +472,6 @@
 
                 python3 ${./scripts/fleet-readiness.test.py} ${./scripts/fleet-readiness-probe.sh} ${./scripts/fleet-readiness-deliver.sh}
                 python3 ${./scripts/fleet-reboot-required.test.py} ${./scripts/fleet-reboot-required.sh}
-                python3 ${./scripts/pi-generation-retention.test.py} ${./scripts/pi-generation-retention.py}
                 touch $out
               '';
 

@@ -23,10 +23,16 @@
         hermesNodejs = pkgs.nodejs_24;
         hermesWebappPort = 9120;
         hermesPublicUrl = "https://epsilon.tail7f236c.ts.net";
-        # Upstream reports version 0.0.0 when built through its flake; the
-        # Mobile connector's manifest requires >= 0.23.6. This matches the
-        # pinned hermes-agent flake revision (v1.0.6).
-        hermesPackageVersion = "1.0.6";
+        # Upstream's flake leaves its install stamp at 0.0.0. Read the
+        # package metadata from the pinned source, not the release tag.
+        hermesPackageVersion =
+          let
+            inherit ((lib.importTOML "${inputs.hermes-agent.outPath}/pyproject.toml").project) version;
+          in
+          if lib.versionAtLeast version "0.23.6" then
+            version
+          else
+            throw "The pinned Hermes source needs a package version >= 0.23.6 for Hermes Mobile";
         hermesOfficialPlugins = pkgs.fetchFromGitHub {
           owner = "NousResearch";
           repo = "hermes-official-plugins";
