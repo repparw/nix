@@ -17,29 +17,23 @@
         runtimeInputs = [
           pkgs.python3
           pkgs.util-linux
-        ]
-        ++ lib.optionals mail.deliver [
-          pkgs.coreutils
         ];
         text = ''
           intake() {
             /run/current-system/sw/bin/nixos-container run paperless -- paperless-manage shell -v 0 -c \
               "import sys; sys.path.insert(0, '${./bna-bills}'); sys.argv = ['bank-mail', '$1', '$2', '${toString mail.uidValidity}']; from paperless_mail_intake import main; main()"
           }
-
           ${
             if mail.deliver then
               ''
-                ledger="/var/lib/paperless-bill-reminders/delivered.sqlite3"
-                tmp="$(mktemp -d)"
-                trap 'rm -rf "$tmp"' EXIT
-
-                after_uid="$(${process} --ledger "$ledger" --read-watermark "${toString mail.afterUid}" "${toString mail.uidValidity}")"
-                intake collect "$after_uid" > "$tmp/collected.json"
-                next_uid="$(python3 -c 'import json, sys; print(json.load(sys.stdin)["last_uid"])' < "$tmp/collected.json")"
-                ${process} --write --archive-ready --ledger "$ledger" --uid-validity "${toString mail.uidValidity}" < "$tmp/collected.json" > "$tmp/ready.json"
-                intake archive "$after_uid" < "$tmp/ready.json" > "$tmp/archived.json"
-                ${process} --ledger "$ledger" --commit-watermark "${toString mail.uidValidity}" "$next_uid" --commit-archived < "$tmp/archived.json"
+                reminders() {
+                  ${process} --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3 --uid-validity ${toString mail.uidValidity} "$@"
+                }
+                after_uid="$(reminders --watermark ${toString mail.afterUid})"
+                intake collect "$after_uid" |
+                  reminders --write --archive-ready |
+                  intake archive "$after_uid" |
+                  reminders --commit
               ''
             else
               ''
