@@ -161,6 +161,14 @@
         }:
         let
           bcfg = config.modules.backup;
+          driveRclone = pkgs.writeShellScript "restic-rclone" ''
+            exec ${lib.getExe pkgs.python3} ${../scripts/restic-rclone.py} \
+              ${lib.escapeShellArg config.sops.templates."rclone.conf".path} ${lib.getExe pkgs.rclone} "$@"
+          '';
+          rcloneOptions = program: [
+            "rclone.program=${program}"
+            "rclone.connections=2"
+          ];
           repository =
             if bcfg.repository != null then
               bcfg.repository
@@ -214,7 +222,7 @@
           services.restic.backups.offsite = {
             inherit repository;
             passwordFile = config.sops.secrets.resticPassword.path;
-            rcloneConfigFile = config.sops.templates."rclone.conf".path;
+            rcloneConfigFile = "/persist/restic-rclone/rclone.conf";
             initialize = true;
             inhibitsSleep = true;
             paths = bcfg.paths;
@@ -231,10 +239,7 @@
               "**/Service Worker/**"
             ]
             ++ bcfg.excludes;
-            extraOptions = [
-              "rclone.program=${lib.getExe pkgs.rclone}"
-              "rclone.connections=2"
-            ];
+            extraOptions = rcloneOptions driveRclone;
             pruneOpts = lib.optionals (bcfg.exports == { }) bcfg.retentionArgs;
             checkOpts = [ "--read-data-subset=5%" ];
             timerConfig = {
@@ -248,13 +253,13 @@
             inherit (config.services.restic.backups.offsite)
               exclude
               passwordFile
-              rcloneConfigFile
               initialize
               inhibitsSleep
-              extraOptions
               extraBackupArgs
               checkOpts
               ;
+            rcloneConfigFile = config.sops.templates."rclone.conf".path;
+            extraOptions = rcloneOptions (lib.getExe pkgs.rclone);
             # Avoid inheriting offsite's report or creating a Claro submodule
             # on hosts where the Claro backup is not configured.
             paths =
@@ -276,14 +281,12 @@
             after = [ "network-online.target" ];
             wants = [ "network-online.target" ];
             path = [
-              pkgs.rclone
               pkgs.restic
               pkgs.jq
               pkgs.curl
               pkgs.gawk
             ];
             environment = {
-              RCLONE_CONFIG = config.sops.templates."rclone.conf".path;
               RESTIC_PASSWORD_FILE = config.sops.secrets.resticPassword.path;
             };
             serviceConfig = {
@@ -301,12 +304,12 @@
                 repo="rclone:gd-crypt:restic/$host"
                 rclone_remote="gd-crypt:restic/$host"
 
-                size_json=$(rclone size "$rclone_remote" --json)
+                size_json=$(${driveRclone} size "$rclone_remote" --json)
                 bytes=$(jq -r .bytes <<<"$size_json")
                 objects=$(jq -r .count <<<"$size_json")
                 gib=$(awk -v b="$bytes" 'BEGIN{printf "%.1f", b/1073741824}')
 
-                snaps=$(RESTIC_REPOSITORY="$repo" ${lib.getExe pkgs.restic} snapshots --json | jq length)
+                snaps=$(RESTIC_REPOSITORY="$repo" ${lib.getExe pkgs.restic} -o rclone.program=${driveRclone} snapshots --json | jq length)
 
                 ${lib.getExe discordNotify} post \
                   "*$host* offsite: ''${gib} GiB across $snaps snapshots ($objects objects)" >/dev/null || true
@@ -325,12 +328,13 @@
     };
   };
   perSystem =
-    { pkgs, ... }:
+    { pkgs, lib, ... }:
     {
       checks.backup-exports =
         pkgs.runCommand "backup-exports" { nativeBuildInputs = [ pkgs.python3 ]; }
           ''
             PYTHONDONTWRITEBYTECODE=1 python3 ${../_tests/backup-exports.py} ${../scripts/prepare-backup-exports.py}
+            python3 ${../_tests/restic-rclone.py} ${../scripts/restic-rclone.py} ${lib.getExe pkgs.rclone}
             touch "$out"
           '';
     };
