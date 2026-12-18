@@ -7,6 +7,8 @@ fleet topology in `modules/entities.nix`, shared behavior in aspects, and
 host-specific behavior in host modules.
 
 - Never commit plaintext secrets. Use `sops-nix`.
+- All fleet changes go through PR -> merge -> CI-promoted `deploy`; do not
+  mutate live host state unless explicitly requested.
 - Use `nh search` for nixpkgs and Home Assistant packages, options, issues, and PRs.
 - Check upstream issues before adding a local workaround. For merged fixes,
   verify the exact pinned `flake.lock` revision.
@@ -17,16 +19,15 @@ host-specific behavior in host modules.
 inventories, service settings, deployment stages, timers, or source-file maps
 in Markdown. Routine implementation changes do not require docs edits.
 
-Write Markdown for decisions and non-obvious reasons, constraints that an agent
-could otherwise violate, and recovery procedures that must work when the
-normal system is unavailable. Update those pages only when the _decision,
-safety boundary, or operator procedure_ changes. Keep commands next to
-the procedure they are needed for, and link to source instead of copying it.
-Keep historical research notes in the Obsidian vault. They are snapshots, not
-live configuration references.
-
-Keep task-specific pages narrow. Link to details in other files rather than
-combining unrelated procedures. Read those details only when the task needs them.
+- Put constraints in Nix types, assertions, CI checks, or a brief inline comment
+  next to the code they protect — not in separate Markdown prose.
+- Put decisions and reasoning in commit messages and PRs so `git blame` finds
+  them.
+- Reserve Markdown runbooks for disaster recovery when the normal system is
+  unavailable. Keep them narrow, link to source instead of copying it, and
+  update them only when the operator recovery procedure changes.
+- Keep historical research notes in the Obsidian vault. They are snapshots, not
+  live configuration references.
 
 Find relevant documentation by task and filename; there is no mandatory
 documentation index to synchronize. A missing doc page does not imply that
