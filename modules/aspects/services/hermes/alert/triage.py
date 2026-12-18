@@ -9,10 +9,10 @@ import os
 from pathlib import Path
 import re
 import sys
-import tempfile
 import time
 
-HOSTS = {"alpha", "epsilon", "pi"}
+from event_ingest import HOSTS, atomic_write, private_dir
+
 MAX_BODY = 65536
 MAX_EVENTS = 1024
 
@@ -96,37 +96,12 @@ def normalize(payload, now=None):
     return events
 
 
-def private_dir(path):
-    path.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if path.is_symlink() or not path.is_dir():
-        raise ValueError("unsafe state directory")
-    os.chmod(path, 0o700)
-
-
-def atomic_write(path, payload):
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".staged-")
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(json.dumps(payload, sort_keys=True).encode())
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(tmp, path)
-        directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-
-
 def ingest(state, payload, now=None):
     events = normalize(payload, now)
     if not events:
         return 0
     inbox = state / "events"
-    private_dir(inbox)
+    private_dir(inbox, parents=True)
     existing = {path.stem for path in inbox.glob("*.json")}
     incoming = {event["id"] for event in events}
     if len(existing | incoming) > MAX_EVENTS:
@@ -197,7 +172,7 @@ def main():
     parser.add_argument("--port", type=int, default=3988)
     args = parser.parse_args()
     os.umask(0o077)
-    private_dir(args.state)
+    private_dir(args.state, parents=True)
     Handler.state = args.state
     Handler.token_file = args.token_file
     HTTPServer(("127.0.0.1", args.port), Handler).serve_forever()

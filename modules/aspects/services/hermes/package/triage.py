@@ -7,14 +7,9 @@ entries before acknowledging. Receipts reject a reused event ID with different
 content, including after the inbox has been consumed.
 """
 
-import argparse
-import json
-import os
-from pathlib import Path
 import re
-import sys
 
-from event_ingest import decode_event, ingest_event
+from event_ingest import decode_event, ingest_event, run_cli, validate_envelope
 
 MAX_BYTES = 32768
 MAX_PACKAGES = 32
@@ -26,27 +21,10 @@ REQUIRED = {
     "revision",
     "packages",
 }
-HOSTS = {"alpha", "pi", "epsilon"}
 
 
 def validate(event):
-    if not isinstance(event, dict) or not REQUIRED <= event.keys():
-        raise ValueError("missing event fields")
-    if event.keys() - REQUIRED:
-        raise ValueError("unknown event fields")
-    if type(event["schema_version"]) is not int or event["schema_version"] != 1:
-        raise ValueError("unsupported event schema")
-    if not isinstance(event["host"], str) or event["host"] not in HOSTS:
-        raise ValueError("unknown host")
-    if not isinstance(event["event_id"], str) or not re.fullmatch(
-        r"[0-9a-f]{64}", event["event_id"]
-    ):
-        raise ValueError("invalid event identity")
-    if (
-        type(event["timestamp_us"]) is not int
-        or not 1 <= event["timestamp_us"] <= 2**63 - 1
-    ):
-        raise ValueError("invalid timestamp")
+    validate_envelope(event, REQUIRED)
     revision = event["revision"]
     if (
         not isinstance(revision, str)
@@ -84,24 +62,5 @@ def ingest(home, raw):
     return ingest_event(home, raw, "package-updates", decode)
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["ingest"])
-    parser.add_argument("--home", type=Path)
-    args = parser.parse_args()
-    home = args.home or Path(
-        os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))
-    )
-    os.umask(0o077)
-    result = ingest(home, sys.stdin.buffer.read(MAX_BYTES + 1))
-    print(json.dumps(result, sort_keys=True))
-
-
 if __name__ == "__main__":
-    try:
-        main()
-    except (ValueError, OSError, UnicodeError) as error:
-        # Metadata can be attacker-controlled; do not include raw values,
-        # tracebacks or arbitrary local filesystem contents in logs.
-        print(json.dumps({"error": type(error).__name__}), file=sys.stderr)
-        raise SystemExit(1)
+    run_cli(ingest, MAX_BYTES)
