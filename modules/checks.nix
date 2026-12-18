@@ -278,8 +278,8 @@
                 ''
                   snapshot="$TMPDIR${snapshotRoot}/${job}"
                   home="$snapshot/repparw"
-                  mkdir -p "$home/Pictures" "$home/Documents/Memorias" "$home/.t3/userdata" "$snapshot/containers/config"
-                  cp statev2.sqlite* "$home/.t3/userdata/"
+                  mkdir -p "$home/Pictures" "$home/Documents/Memorias" "$home/.local/state/t3/userdata" "$snapshot/containers/config"
+                  cp statev2.sqlite* "$home/.local/state/t3/userdata/"
                   touch "$home/Documents/keep" "$home/Documents/Memorias/private" "$home/Documents/db-shm"
                   echo photo > "$home/Pictures/a photo"
 
@@ -293,7 +293,7 @@
                   test -f "$restored/Documents/keep"
                   test ! -e "$restored/Documents/Memorias/private"
                   test ! -e "$restored/Documents/db-shm"
-                  db="$restored/.t3/userdata/statev2.sqlite"
+                  db="$restored/.local/state/t3/userdata/statev2.sqlite"
                   test "$(sqlite3 -list -noheader "$db" 'SELECT value FROM sample')" = committed
                 '';
             in

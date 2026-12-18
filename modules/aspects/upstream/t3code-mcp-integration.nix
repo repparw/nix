@@ -9,6 +9,8 @@
     }:
     let
       cfg = config.programs.t3code;
+      t3Home = config.home.sessionVariables.T3CODE_HOME or "${config.home.homeDirectory}/.t3";
+      userDataDir = "${t3Home}/userdata";
       jsonFormat = pkgs.formats.json { };
       json5 = pkgs.python3Packages.toPythonApplication pkgs.python3Packages.json5;
 
@@ -103,7 +105,7 @@
                     format = "json";
                     empty = "{}";
                     jqOperation = "$dynamic * $static";
-                    path = "${config.home.homeDirectory}/.t3/userdata/settings.json";
+                    path = "${userDataDir}/settings.json";
                     mode = "600";
                     staticSettings = jsonFormat.generate "t3code-user-settings" mergedUserSettings;
                     reader = "${lib.getExe json5} --as-json";
@@ -113,9 +115,8 @@
             );
 
         home.file = lib.mkIf (!cfg.mutableUserSettings && mergedUserSettings != { }) {
-          ".t3/userdata/settings.json".source = lib.mkForce (
-            jsonFormat.generate "t3code-user-settings" mergedUserSettings
-          );
+          "${lib.removePrefix "${config.home.homeDirectory}/" userDataDir}/settings.json".source =
+            lib.mkForce (jsonFormat.generate "t3code-user-settings" mergedUserSettings);
         };
       };
     };

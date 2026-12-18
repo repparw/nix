@@ -3,7 +3,7 @@
 #
 # Inputs:
 #   .          -> models.dev catalog (or {} if offline); metadata overlay only
-#   $caches    -> { "<instance>": [...slugs], ... } from ~/.t3/caches/*.json;
+#   $caches    -> { "<instance>": [...slugs], ... } from ~/.local/state/t3/caches/*.json;
 #                 sole slug source
 #   $drivers   -> { "<instance>": "<driver>", ... } from providerInstances
 
