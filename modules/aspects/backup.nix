@@ -38,7 +38,26 @@
         exports = config.modules.backup.exports;
         mkExportReport = name: "/var/lib/backup-exports/${name}.json";
         mkPrepareExports =
-          name:
+          {
+            name,
+            reuseFrom ? null,
+            maxAge ? null,
+          }:
+          let
+            args = [
+              "${../scripts/prepare-backup-exports.py}"
+              "${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)}"
+              (mkExportReport name)
+              "--max-workers"
+              (toString config.modules.backup.exportMaxWorkers)
+            ]
+            ++ lib.optionals (reuseFrom != null && maxAge != null) [
+              "--reuse-from"
+              reuseFrom
+              "--max-age"
+              (toString maxAge)
+            ];
+          in
           pkgs.writeShellApplication {
             name = "prepare-${name}-exports";
             runtimeInputs = [
@@ -46,14 +65,20 @@
               pkgs.systemd
             ];
             text = ''
-              exec python3 ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name}
+              exec python3 ${lib.escapeShellArgs args}
             '';
           };
         mkBackupHooks =
-          name:
+          {
+            name,
+            reuseFrom ? null,
+            maxAge ? null,
+          }:
           let
             exportReport = mkExportReport name;
-            prepareExports = mkPrepareExports name;
+            prepareExports = mkPrepareExports {
+              inherit name reuseFrom maxAge;
+            };
             backup = config.services.restic.backups.${name};
             resticCommand = lib.escapeShellArgs (
               lib.optionals backup.inhibitsSleep [
@@ -99,6 +124,25 @@
             ];
             description = "Restic forget arguments, applied only after a complete export and successful upload.";
           };
+          exportMaxWorkers = lib.mkOption {
+            type = lib.types.ints.positive;
+            default = 4;
+            description = "Maximum number of native backup export units to run concurrently.";
+          };
+          exportReuseMaxAge = lib.mkOption {
+            type = lib.types.ints.unsigned;
+            default = 21600;
+            description = ''
+              Maximum age in seconds of a complete offsite export report that
+              restic-backups-claro may reuse instead of re-running export units.
+              Defaults to 6 hours, covering the 4-hour schedule gap between the
+              01:00 offsite backup and the 05:00 claro backup plus timer jitter.
+              RPO tradeoff: reusing the 01:00 offsite export generation means
+              the 05:00 claro snapshot backs up exported application state from
+              01:00 rather than 05:00, while non-exported filesystem paths are
+              still read at 05:00.
+            '';
+          };
           exports = lib.mkOption {
             description = "Native export units run before the scheduled or manual offsite backup.";
             default = { };
@@ -142,9 +186,17 @@
             default = [ ];
           };
         };
-        config.systemd.services.restic-backups-offsite = mkBackupHooks "offsite";
+        config.systemd.services.restic-backups-offsite = mkBackupHooks { name = "offsite"; };
+        # Reuse a fresh complete offsite export generation so claro avoids
+        # re-running all export units nightly. RPO tradeoff: exported app state
+        # in the 05:00 claro snapshot comes from the 01:00 offsite run, while
+        # non-exported filesystem paths are still read at 05:00.
         config.systemd.services.restic-backups-claro = lib.mkIf (config.services.restic.backups ? claro) (
-          mkBackupHooks "claro"
+          mkBackupHooks {
+            name = "claro";
+            reuseFrom = mkExportReport "offsite";
+            maxAge = config.modules.backup.exportReuseMaxAge;
+          }
         );
         config.services.restic.backups.offsite.paths = lib.mkIf (exports != { }) (
           lib.mkAfter [ (mkExportReport "offsite") ]
