@@ -217,6 +217,8 @@
             '';
           };
 
+          # The wrapper also checks the mount at runtime, including for manual restores.
+          systemd.services.restic-backups-offsite.unitConfig.RequiresMountsFor = "/persist";
           systemd.services.restic-backups-claro.after = [ "restic-backups-offsite.service" ];
 
           services.restic.backups.offsite = {
@@ -278,6 +280,7 @@
 
           systemd.services.restic-size-report = {
             description = "Report offsite restic repository size to Discord";
+            unitConfig.RequiresMountsFor = "/persist";
             after = [ "network-online.target" ];
             wants = [ "network-online.target" ];
             path = [
