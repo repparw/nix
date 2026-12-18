@@ -12,7 +12,7 @@
       den.aspects.notifications
       den.aspects.persistence
       den.aspects.repparw._.interactive
-      den.aspects.server-backup
+      den.aspects.backup
       den.aspects.pi-services-backup
       den.aspects.nixos-services._.free-games-claimer
       den.aspects.nixos-services._.homeassistant

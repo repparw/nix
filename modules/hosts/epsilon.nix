@@ -19,7 +19,7 @@
       den.aspects.notifications
       den.aspects.persistence
       den.aspects.repparw._.interactive
-      den.aspects.server-backup
+      den.aspects.backup
       den.aspects.monitoring._.backup
       den.aspects.activity-tracking._.server
       den.aspects.nixos-services._.edge
