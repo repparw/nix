@@ -15,7 +15,6 @@
       den.aspects.notifications
       den.aspects.workstation
       den.aspects.nixos-services._.firmware
-      den.aspects.nixos-services._.coredump-watch
       den.aspects.nixos-services._.free-model-watch
       den.aspects.nixos-services._.vanta
     ];
@@ -155,11 +154,6 @@
               "**/*-shm"
             ]
           );
-        };
-
-        modules.coredump-watch = {
-          enable = true;
-          mute = [ "wine64-preloader" ];
         };
 
         modules.monitoring.health.disks = [

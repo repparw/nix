@@ -83,7 +83,6 @@
           );
         in
         {
-          hermes-crash-triage = hermesPackages.crash.check;
           hermes-package-triage = hermesPackages.package.check;
           grafana-alert-triage = hermesPackages.alert.check;
           bna-bills = (import ./aspects/services/bna-bills/_package.nix { inherit pkgs; }).check;
@@ -92,14 +91,6 @@
             touch "$out"
           '';
           lan-presence-vm = import ./_tests/lan-presence-vm.nix { inherit pkgs; };
-          coredump-collector =
-            pkgs.runCommand "check-coredump-collector" { nativeBuildInputs = [ pkgs.python3 ]; }
-              ''
-                cp -r ${./aspects/services/coredump-watch} source
-                chmod -R u+w source
-                python3 -m unittest discover -s source -v
-                touch $out
-              '';
 
           btrfs-health =
             let

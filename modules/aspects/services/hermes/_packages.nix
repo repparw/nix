@@ -40,11 +40,6 @@ let
   alertSource = pkgs.writeText "grafana-alert-triage.py" (builtins.readFile ./alert/triage.py);
 in
 {
-  crash = mkEventIngest {
-    name = "crash";
-    dir = ./crash;
-  };
-
   package = mkEventIngest {
     name = "package";
     dir = ./package;
