@@ -196,49 +196,61 @@ def ha_entity_update(entity_id, name=None, labels=None):
     tracker_registry.cache_clear()
 
 
+def person_map_from_template():
+    """Fetch {tracker entity: person name} via POST /api/template."""
+    resp = ha_request("POST", "/api/template", {"template": PERSON_TEMPLATE})
+    if resp.status_code != 200:
+        raise RuntimeError(f"HTTP {resp.status_code}")
+    items = json.loads(resp.text)
+    if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+        raise ValueError("malformed template payload")
+    people = {}
+    for item in items:
+        entity_id = item.get("entity_id", "")
+        if not isinstance(entity_id, str) or not entity_id.startswith("person."):
+            continue
+        trackers = item.get("device_trackers")
+        if trackers is not None and not isinstance(trackers, list):
+            raise ValueError("malformed device_trackers")
+        name = clean(item.get("friendly_name") or entity_id.split(".", 1)[1])
+        for tracker in trackers or []:
+            people[tracker] = name
+    return people
+
+
+def person_map_from_states():
+    """Fetch {tracker entity: person name} via GET /api/states."""
+    resp = ha_request("GET", "/api/states")
+    if resp.status_code != 200:
+        raise RuntimeError(f"HTTP {resp.status_code}")
+    states = resp.json()
+    if isinstance(states, dict):
+        states = [states]
+    people = {}
+    for state in states:
+        entity_id = state.get("entity_id", "")
+        if not entity_id.startswith("person."):
+            continue
+        attrs = state.get("attributes") or {}
+        name = clean(attrs.get("friendly_name") or entity_id.split(".", 1)[1])
+        for tracker in attrs.get("device_trackers") or []:
+            people[tracker] = name
+    return people
+
+
 @cache
 def person_map():
     """Return {tracker entity: person name} for every person entity."""
     try:
-        resp = ha_request("POST", "/api/template", {"template": PERSON_TEMPLATE})
-        if resp.status_code == 200:
-            items = json.loads(resp.text)
-            if isinstance(items, list) and all(isinstance(i, dict) for i in items):
-                people = {}
-                for item in items:
-                    entity_id = item.get("entity_id", "")
-                    if not isinstance(entity_id, str) or not entity_id.startswith(
-                        "person."
-                    ):
-                        continue
-                    name = clean(
-                        item.get("friendly_name") or entity_id.split(".", 1)[1]
-                    )
-                    for tracker in item.get("device_trackers") or []:
-                        people[tracker] = name
-                return people
+        return person_map_from_template()
     except Exception:
         pass
 
-    people = {}
     try:
-        resp = ha_request("GET", "/api/states")
-        if resp.status_code != 200:
-            raise RuntimeError(f"HTTP {resp.status_code}")
-        states = resp.json()
-        if isinstance(states, dict):
-            states = [states]
-        for state in states:
-            entity_id = state.get("entity_id", "")
-            if not entity_id.startswith("person."):
-                continue
-            attrs = state.get("attributes") or {}
-            name = clean(attrs.get("friendly_name") or entity_id.split(".", 1)[1])
-            for tracker in attrs.get("device_trackers") or []:
-                people[tracker] = name
+        return person_map_from_states()
     except Exception as e:
         log(f"person lookup failed: {type(e).__name__}")
-    return people
+        return {}
 
 
 def linked_person(entity, people=None):

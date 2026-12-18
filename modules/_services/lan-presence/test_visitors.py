@@ -48,6 +48,97 @@ def _clear_caches():
             fn.cache_clear()
 
 
+DEFAULT_REGISTRY_ENTRY = {
+    "platform": "lan_presence",
+    "unique_id": "02:ab:cd:00:00:01",
+    "entity_id": ENTITY,
+    "name": None,
+    "labels": [],
+}
+
+DEFAULT_TEMPLATE_ITEMS = [
+    {
+        "entity_id": "person.alice",
+        "friendly_name": "Alice",
+        "device_trackers": [ENTITY],
+    }
+]
+
+DEFAULT_STATES_RESPONSE = [
+    {
+        "entity_id": "sensor.temp",
+        "attributes": {"friendly_name": "Temp"},
+    },
+    {
+        "entity_id": "person.alice",
+        "attributes": {
+            "friendly_name": "Alice",
+            "device_trackers": [ENTITY],
+        },
+    },
+]
+
+TEMPLATE_FAILURE_FIXTURES = {
+    "non_200": lambda: SimpleNamespace(status_code=500, text="server error"),
+    "invalid_json": lambda: SimpleNamespace(status_code=200, text="{not valid json"),
+    "malformed_payload": lambda: SimpleNamespace(
+        status_code=200, text=json.dumps({"entity_id": "person.alice"})
+    ),
+    "bad_trackers": lambda: SimpleNamespace(
+        status_code=200,
+        text=json.dumps(
+            [
+                {
+                    "entity_id": "person.alice",
+                    "friendly_name": "Alice",
+                    "device_trackers": "not-a-list",
+                }
+            ]
+        ),
+    ),
+    "request_error": lambda: (_ for _ in ()).throw(
+        TimeoutError("template endpoint timed out")
+    ),
+}
+
+
+def _make_template_failure_request(
+    failure_kind="non_200",
+    states_response=None,
+    calls=None,
+    events=None,
+):
+    """Build a fake requests.request handler whose /api/template fails via fixture."""
+    factory = TEMPLATE_FAILURE_FIXTURES[failure_kind]
+    states_payload = (
+        DEFAULT_STATES_RESPONSE if states_response is None else states_response
+    )
+
+    def fake_request(method, url, headers=None, json=None, timeout=None):
+        if calls is not None:
+            calls.append((method, url, json))
+        if url.endswith("/api/template"):
+            return factory()
+        if url.endswith("/api/states"):
+            return SimpleNamespace(
+                status_code=200,
+                text="[]",
+                json=lambda: states_payload,
+            )
+        if events is not None and "/api/services/notify/" in url:
+            events.append("notify")
+        return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
+
+    return fake_request
+
+
+def _log_messages(log_file: Path) -> list[str]:
+    """Strip the leading 'YYYY-MM-DD HH:MM:SS ' timestamp from event-log lines."""
+    if not log_file.exists():
+        return []
+    return [line.split(" ", 2)[2] for line in log_file.read_text().splitlines()]
+
+
 class VisitorTest(unittest.TestCase):
     def setUp(self):
         _clear_caches()
@@ -112,183 +203,113 @@ class VisitorTest(unittest.TestCase):
                 self.assertEqual(device["labels"], [visitor.IGNORED_LABEL])
                 self.assertEqual(device["last_classified"], "ignored")
 
-    def test_arrival_uses_template_caches_auth_and_saves_once(self):
-        entry = {
-            "platform": "lan_presence",
-            "unique_id": "02:ab:cd:00:00:01",
-            "entity_id": ENTITY,
-            "name": None,
-            "labels": [],
-        }
-        template_payload = json.dumps(
+
+class TemplateFallbackTest(unittest.TestCase):
+    """Tests template querying and /api/states fallback in isolation."""
+
+    def setUp(self):
+        _clear_caches()
+        self.addCleanup(_clear_caches)
+
+    def test_person_map_from_template_parses_person_items(self):
+        payload = json.dumps(
             [
+                {
+                    "entity_id": "sensor.ignored",
+                    "friendly_name": "Sensor",
+                    "device_trackers": ["device_tracker.ignored"],
+                },
                 {
                     "entity_id": "person.alice",
                     "friendly_name": "Alice",
                     "device_trackers": [ENTITY],
-                }
+                },
+                {
+                    "entity_id": "person.bob",
+                    "friendly_name": "",
+                    "device_trackers": ["device_tracker.bob_phone"],
+                },
             ]
         )
+        calls = []
 
-        with TemporaryDirectory() as directory:
-            tmp = Path(directory)
-            auth_file = _write_auth(tmp)
-            state_file = tmp / "tplink_visitor_state.json"
-            log_file = tmp / "tplink_visitor_events.log"
+        def fake_ha_request(method, url, payload_arg=None):
+            calls.append((method, url, payload_arg))
+            return SimpleNamespace(status_code=200, text=payload)
 
-            events = []
-            http_calls = []
-            auth_reads = 0
-            jwt_signs = 0
-            save_calls = 0
+        with patch.object(visitor, "ha_request", side_effect=fake_ha_request):
+            result = visitor.person_map_from_template()
 
-            real_open = builtins.open
+        self.assertEqual(
+            result,
+            {ENTITY: "Alice", "device_tracker.bob_phone": "bob"},
+        )
+        self.assertEqual(
+            calls,
+            [("POST", "/api/template", {"template": visitor.PERSON_TEMPLATE})],
+        )
 
-            def counting_open(file, mode="r", *args, **kwargs):
-                nonlocal auth_reads
-                if str(file) == str(auth_file):
-                    auth_reads += 1
-                return real_open(file, mode, *args, **kwargs)
+    def test_person_map_from_states_parses_person_entities(self):
+        calls = []
 
-            orig_save = visitor.save
-
-            def counting_save(path, data):
-                nonlocal save_calls
-                if path == str(state_file):
-                    save_calls += 1
-                    events.append("save")
-                return orig_save(path, data)
-
-            def fake_request(method, url, headers=None, json=None, timeout=None):
-                http_calls.append((method, url, json))
-                if url.endswith("/api/template"):
-                    return SimpleNamespace(status_code=200, text=template_payload)
-                if "/api/services/notify/" in url:
-                    events.append("notify")
-                return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
-
-            def fake_jwt_encode(payload, key, algorithm=None):
-                nonlocal jwt_signs
-                jwt_signs += 1
-                return "signed-token"
-
-            stdout = io.StringIO()
-            with (
-                patch.object(visitor, "CFG", str(tmp)),
-                patch.object(visitor, "STATE_F", str(state_file)),
-                patch.object(visitor, "LOG_F", str(log_file)),
-                patch.object(visitor, "ha_ws", return_value=[entry]),
-                patch.object(visitor, "save", side_effect=counting_save),
-                patch.object(
-                    visitor.requests, "request", side_effect=fake_request, create=True
-                ),
-                patch.object(
-                    visitor.jwt, "encode", side_effect=fake_jwt_encode, create=True
-                ),
-                patch("builtins.open", side_effect=counting_open),
-                patch("sys.stdout", stdout),
-            ):
-                visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
-
-            template_calls = [c for c in http_calls if c[1].endswith("/api/template")]
-            states_calls = [c for c in http_calls if c[1].endswith("/api/states")]
-            review_calls = [
-                c
-                for c in http_calls
-                if c[1].endswith("/api/services/input_text/set_value")
-            ]
-            self.assertEqual(len(template_calls), 1)
-            self.assertEqual(template_calls[0][0], "POST")
-            self.assertEqual(
-                template_calls[0][2], {"template": visitor.PERSON_TEMPLATE}
+        def fake_ha_request(method, url, payload_arg=None):
+            calls.append((method, url))
+            return SimpleNamespace(
+                status_code=200, json=lambda: DEFAULT_STATES_RESPONSE
             )
-            self.assertEqual(len(states_calls), 0)
-            self.assertEqual(len(review_calls), 1)
-            self.assertEqual(
-                review_calls[0][2],
-                {"entity_id": "input_text.tptk_review", "value": "clear"},
-            )
-            self.assertEqual(auth_reads, 1)
-            self.assertEqual(jwt_signs, 1)
-            self.assertEqual(save_calls, 1)
-            self.assertEqual(events, ["save", "notify"])
-            self.assertEqual(
-                json.loads(stdout.getvalue()),
-                {"visit": True, "visits": 1, "classified": "family"},
-            )
-            saved = json.loads(state_file.read_text())["devices"][MAC]
-            self.assertEqual(saved["visits"], 1)
-            self.assertEqual(saved["last_classified"], "family")
 
-    def test_arrival_persists_state_before_notify_failure(self):
-        entry = {
-            "platform": "lan_presence",
-            "unique_id": "02:ab:cd:00:00:01",
-            "entity_id": ENTITY,
-            "name": None,
-            "labels": [],
-        }
-        with TemporaryDirectory() as directory:
-            tmp = Path(directory)
-            state_file = tmp / "state.json"
-            log_file = tmp / "events.log"
-            with (
-                patch.object(visitor, "STATE_F", str(state_file)),
-                patch.object(visitor, "LOG_F", str(log_file)),
-                patch.object(visitor, "ha_ws", return_value=[entry]),
-                patch.object(visitor, "person_map", return_value={ENTITY: "Alice"}),
-                patch.object(visitor, "notify", side_effect=TimeoutError("timeout")),
-                patch.object(visitor, "set_state"),
-            ):
-                with self.assertRaises(TimeoutError):
-                    visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
-            saved = json.loads(state_file.read_text())["devices"][MAC]
-            self.assertEqual(saved["visits"], 1)
-            self.assertEqual(saved["last_classified"], "family")
+        with patch.object(visitor, "ha_request", side_effect=fake_ha_request):
+            result = visitor.person_map_from_states()
 
-    def test_person_map_fallback_on_template_errors(self):
-        states_response = [
-            {
-                "entity_id": "sensor.temp",
-                "attributes": {"friendly_name": "Temp"},
-            },
-            {
-                "entity_id": "person.alice",
-                "attributes": {
-                    "friendly_name": "Alice",
-                    "device_trackers": [ENTITY],
-                },
-            },
-        ]
+        self.assertEqual(result, {ENTITY: "Alice"})
+        self.assertEqual(calls, [("GET", "/api/states")])
 
-        for label, template_resp in (
-            ("non_200", SimpleNamespace(status_code=500, text="server error")),
-            ("invalid_json", SimpleNamespace(status_code=200, text="{not valid json")),
-        ):
-            with self.subTest(case=label):
+    def test_person_map_uses_template_and_caches_result(self):
+        calls = []
+        template_text = json.dumps(DEFAULT_TEMPLATE_ITEMS)
+
+        def fake_ha_request(method, url, payload_arg=None):
+            calls.append((method, url))
+            if url == "/api/template":
+                return SimpleNamespace(status_code=200, text=template_text)
+            raise AssertionError(f"Unexpected fallback request: {method} {url}")
+
+        with patch.object(visitor, "ha_request", side_effect=fake_ha_request):
+            first = visitor.person_map()
+            second = visitor.person_map()
+
+        self.assertEqual(first, {ENTITY: "Alice"})
+        self.assertEqual(second, first)
+        self.assertEqual(calls, [("POST", "/api/template")])
+
+    def test_person_map_fallback_on_template_failure_fixtures(self):
+        for label in TEMPLATE_FAILURE_FIXTURES:
+            with self.subTest(fixture=label):
                 _clear_caches()
                 calls = []
-
-                def fake_ha_request(method, url, payload=None):
-                    calls.append((method, url))
-                    if url == "/api/template":
-                        return template_resp
-                    if url == "/api/states":
-                        return SimpleNamespace(
-                            status_code=200, json=lambda: states_response
-                        )
-                    raise AssertionError(f"Unexpected request: {method} {url}")
-
-                with patch.object(visitor, "ha_request", side_effect=fake_ha_request):
-                    result = visitor.person_map()
-                    # Second call hits cache without issuing another request.
-                    cached = visitor.person_map()
-
-                self.assertEqual(result, {ENTITY: "Alice"})
-                self.assertEqual(cached, result)
-                self.assertEqual(
-                    calls, [("POST", "/api/template"), ("GET", "/api/states")]
+                fake_req = _make_template_failure_request(
+                    failure_kind=label, calls=calls
                 )
+                with TemporaryDirectory() as directory:
+                    log_file = Path(directory) / "events.log"
+                    with (
+                        patch.object(visitor, "LOG_F", str(log_file)),
+                        patch.object(
+                            visitor,
+                            "ha_request",
+                            side_effect=lambda m, u, p=None: fake_req(m, u, json=p),
+                        ),
+                    ):
+                        result = visitor.person_map()
+                        cached = visitor.person_map()
+
+                    self.assertEqual(result, {ENTITY: "Alice"})
+                    self.assertEqual(cached, result)
+                    self.assertEqual(
+                        [(m, u) for m, u, _ in calls],
+                        [("POST", "/api/template"), ("GET", "/api/states")],
+                    )
+                    self.assertEqual(_log_messages(log_file), [])
 
     def test_person_map_logs_once_when_both_endpoints_fail(self):
         with TemporaryDirectory() as directory:
@@ -309,18 +330,119 @@ class VisitorTest(unittest.TestCase):
 
             self.assertEqual(result, {})
             self.assertEqual(calls, [("POST", "/api/template"), ("GET", "/api/states")])
-            lines = log_file.read_text().splitlines()
-            self.assertEqual(len(lines), 1)
-            self.assertIn("person lookup failed: RuntimeError", lines[0])
+            self.assertEqual(
+                _log_messages(log_file), ["person lookup failed: RuntimeError"]
+            )
+
+
+class IoCoalescingTest(unittest.TestCase):
+    """Tests state-write coalescing, auth caching, and append-only logging in isolation."""
+
+    def setUp(self):
+        _clear_caches()
+        self.addCleanup(_clear_caches)
+
+    def test_ha_token_caches_auth_read_and_jwt_sign(self):
+        with TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            auth_file = _write_auth(tmp)
+            auth_reads = 0
+            jwt_signs = 0
+            real_open = builtins.open
+
+            def counting_open(file, mode="r", *args, **kwargs):
+                nonlocal auth_reads
+                if str(file) == str(auth_file):
+                    auth_reads += 1
+                return real_open(file, mode, *args, **kwargs)
+
+            def fake_jwt_encode(payload, key, algorithm=None):
+                nonlocal jwt_signs
+                jwt_signs += 1
+                return "signed-token"
+
+            with (
+                patch.object(visitor, "CFG", str(tmp)),
+                patch.object(
+                    visitor.jwt, "encode", side_effect=fake_jwt_encode, create=True
+                ),
+                patch("builtins.open", side_effect=counting_open),
+            ):
+                t1 = visitor.ha_token()
+                t2 = visitor.ha_token()
+                t3 = visitor.ha_token()
+
+            self.assertEqual((t1, t2, t3), ("signed-token",) * 3)
+            self.assertEqual(auth_reads, 1)
+            self.assertEqual(jwt_signs, 1)
+
+    def test_arrival_saves_once_before_notify_and_syncs_review_helper(self):
+        with TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            state_file = tmp / "tplink_visitor_state.json"
+            log_file = tmp / "tplink_visitor_events.log"
+            events = []
+            save_calls = 0
+            review_calls = []
+            orig_save = visitor.save
+
+            def counting_save(path, data):
+                nonlocal save_calls
+                if path == str(state_file):
+                    save_calls += 1
+                    events.append("save")
+                return orig_save(path, data)
+
+            def fake_notify(title, message, actions=None, tag=None):
+                events.append("notify")
+                return True
+
+            def fake_set_state(entity, value):
+                events.append("set_state")
+                review_calls.append((entity, value))
+
+            stdout = io.StringIO()
+            with (
+                patch.object(visitor, "STATE_F", str(state_file)),
+                patch.object(visitor, "LOG_F", str(log_file)),
+                patch.object(visitor, "ha_ws", return_value=[DEFAULT_REGISTRY_ENTRY]),
+                patch.object(visitor, "person_map", return_value={ENTITY: "Alice"}),
+                patch.object(visitor, "save", side_effect=counting_save),
+                patch.object(visitor, "notify", side_effect=fake_notify),
+                patch.object(visitor, "set_state", side_effect=fake_set_state),
+                patch("sys.stdout", stdout),
+            ):
+                visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
+
+            self.assertEqual(save_calls, 1)
+            self.assertEqual(events, ["save", "notify", "set_state"])
+            self.assertEqual(review_calls, [("input_text.tptk_review", "clear")])
+            self.assertEqual(
+                json.loads(stdout.getvalue()),
+                {"visit": True, "visits": 1, "classified": "family"},
+            )
+
+    def test_arrival_persists_state_before_notify_failure(self):
+        with TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            state_file = tmp / "state.json"
+            log_file = tmp / "events.log"
+            with (
+                patch.object(visitor, "STATE_F", str(state_file)),
+                patch.object(visitor, "LOG_F", str(log_file)),
+                patch.object(visitor, "ha_ws", return_value=[DEFAULT_REGISTRY_ENTRY]),
+                patch.object(visitor, "person_map", return_value={ENTITY: "Alice"}),
+                patch.object(visitor, "notify", side_effect=TimeoutError("timeout")),
+                patch.object(visitor, "set_state"),
+            ):
+                with self.assertRaises(TimeoutError):
+                    visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
+            saved = json.loads(state_file.read_text())["devices"][MAC]
+            self.assertEqual(saved["visits"], 1)
+            self.assertEqual(saved["last_classified"], "family")
 
     def test_classify_and_mark_visitor_save_state_once(self):
-        entry = {
-            "platform": "lan_presence",
-            "unique_id": "02:ab:cd:00:00:01",
-            "entity_id": ENTITY,
-            "name": None,
-            "labels": [],
-        }
+        entry = DEFAULT_REGISTRY_ENTRY.copy()
 
         def ha_ws(payload):
             if payload["type"] == "config/entity_registry/list":
@@ -448,6 +570,281 @@ class VisitorTest(unittest.TestCase):
             self.assertEqual(len(compacted), visitor.MAX_LOG)
             self.assertTrue(compacted[-1].endswith(" post-compaction"))
 
+
+class CombinedPresenceBehaviorTest(unittest.TestCase):
+    """Checks template/fallback, I/O coalescing, arrival/departure ordering, and event-log together."""
+
+    def setUp(self):
+        _clear_caches()
+        self.addCleanup(_clear_caches)
+
+    def _run_arrival_departure_sequence(self, template_failure=None):
+        """Run arrival -> departure -> short flap -> departure -> new visit and return diagnostics."""
+        template_payload = json.dumps(DEFAULT_TEMPLATE_ITEMS)
+
+        with TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            auth_file = _write_auth(tmp)
+            state_file = tmp / "tplink_visitor_state.json"
+            log_file = tmp / "tplink_visitor_events.log"
+
+            http_calls = []
+            events = []
+            auth_reads = 0
+            jwt_signs = 0
+            save_counts = []
+            outputs = []
+            now_ref = [1_000_000]
+
+            real_open = builtins.open
+
+            def counting_open(file, mode="r", *args, **kwargs):
+                nonlocal auth_reads
+                if str(file) == str(auth_file):
+                    auth_reads += 1
+                return real_open(file, mode, *args, **kwargs)
+
+            orig_save = visitor.save
+            current_saves = [0]
+
+            def counting_save(path, data):
+                if path == str(state_file):
+                    current_saves[0] += 1
+                    events.append("save")
+                return orig_save(path, data)
+
+            if template_failure is not None:
+                fake_request = _make_template_failure_request(
+                    failure_kind=template_failure,
+                    calls=http_calls,
+                    events=events,
+                )
+            else:
+
+                def fake_request(method, url, headers=None, json=None, timeout=None):
+                    http_calls.append((method, url, json))
+                    if url.endswith("/api/template"):
+                        return SimpleNamespace(status_code=200, text=template_payload)
+                    if "/api/services/notify/" in url:
+                        events.append("notify")
+                    return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
+
+            def fake_jwt_encode(payload, key, algorithm=None):
+                nonlocal jwt_signs
+                jwt_signs += 1
+                return "signed-token"
+
+            with (
+                patch.object(visitor, "CFG", str(tmp)),
+                patch.object(visitor, "STATE_F", str(state_file)),
+                patch.object(visitor, "LOG_F", str(log_file)),
+                patch.object(visitor, "ha_ws", return_value=[DEFAULT_REGISTRY_ENTRY]),
+                patch.object(visitor, "save", side_effect=counting_save),
+                patch.object(
+                    visitor.requests, "request", side_effect=fake_request, create=True
+                ),
+                patch.object(
+                    visitor.jwt, "encode", side_effect=fake_jwt_encode, create=True
+                ),
+                patch.object(visitor.time, "time", side_effect=lambda: now_ref[0]),
+                patch("builtins.open", side_effect=counting_open),
+            ):
+                # 1) Initial arrival -> visit #1
+                current_saves[0] = 0
+                stdout = io.StringIO()
+                with patch("sys.stdout", stdout):
+                    visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
+                outputs.append(json.loads(stdout.getvalue()))
+                save_counts.append(("arrival_1", current_saves[0]))
+                state_after_arrival_1 = json.loads(state_file.read_text())["devices"][
+                    MAC
+                ]
+
+                # 2) Departure at +100s
+                now_ref[0] += 100
+                current_saves[0] = 0
+                visitor.departure("02:ab:cd:00:00:01", "")
+                save_counts.append(("departure_1", current_saves[0]))
+                state_after_departure_1 = json.loads(state_file.read_text())["devices"][
+                    MAC
+                ]
+
+                # 3) Short router flap at +100s (< NEW_VISIT_GAP) -> continues visit #1
+                _clear_caches()
+                now_ref[0] += 100
+                current_saves[0] = 0
+                stdout = io.StringIO()
+                with patch("sys.stdout", stdout):
+                    visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
+                outputs.append(json.loads(stdout.getvalue()))
+                save_counts.append(("flap_arrival", current_saves[0]))
+                state_after_flap = json.loads(state_file.read_text())["devices"][MAC]
+
+                # 4) Departure at +100s
+                now_ref[0] += 100
+                current_saves[0] = 0
+                visitor.departure("02:ab:cd:00:00:01", "")
+                save_counts.append(("departure_2", current_saves[0]))
+
+                # 5) Arrival after NEW_VISIT_GAP -> visit #2
+                _clear_caches()
+                now_ref[0] += visitor.NEW_VISIT_GAP
+                current_saves[0] = 0
+                stdout = io.StringIO()
+                with patch("sys.stdout", stdout):
+                    visitor.arrival("02:ab:cd:00:00:01", "AlicePhone")
+                outputs.append(json.loads(stdout.getvalue()))
+                save_counts.append(("arrival_2", current_saves[0]))
+                state_after_arrival_2 = json.loads(state_file.read_text())["devices"][
+                    MAC
+                ]
+
+            return {
+                "http_calls": http_calls,
+                "events": events,
+                "auth_reads": auth_reads,
+                "jwt_signs": jwt_signs,
+                "save_counts": save_counts,
+                "outputs": outputs,
+                "log_messages": _log_messages(log_file),
+                "state_after_arrival_1": state_after_arrival_1,
+                "state_after_departure_1": state_after_departure_1,
+                "state_after_flap": state_after_flap,
+                "state_after_arrival_2": state_after_arrival_2,
+            }
+
+    def test_arrival_departure_ordering_and_event_log_with_template(self):
+        result = self._run_arrival_departure_sequence(template_failure=None)
+
+        template_calls = [
+            c for c in result["http_calls"] if c[1].endswith("/api/template")
+        ]
+        states_calls = [c for c in result["http_calls"] if c[1].endswith("/api/states")]
+        self.assertEqual(len(template_calls), 3)
+        self.assertEqual(len(states_calls), 0)
+        # 3 fresh arrival invocations -> 1 auth read / JWT sign per invocation
+        self.assertEqual(result["auth_reads"], 3)
+        self.assertEqual(result["jwt_signs"], 3)
+        self.assertEqual(
+            result["save_counts"],
+            [
+                ("arrival_1", 1),
+                ("departure_1", 1),
+                ("flap_arrival", 1),
+                ("departure_2", 1),
+                ("arrival_2", 1),
+            ],
+        )
+        self.assertEqual(
+            result["events"],
+            ["save", "notify", "save", "save", "save", "save", "notify"],
+        )
+        self.assertEqual(
+            result["outputs"],
+            [
+                {"visit": True, "visits": 1, "classified": "family"},
+                {"visit": False, "visits": 1, "classified": "family"},
+                {"visit": True, "visits": 2, "classified": "family"},
+            ],
+        )
+        self.assertNotIn("last_departure", result["state_after_arrival_1"])
+        self.assertEqual(result["state_after_departure_1"]["last_departure"], 1_000_100)
+        self.assertNotIn("last_departure", result["state_after_flap"])
+        self.assertEqual(result["state_after_arrival_2"]["visits"], 2)
+        self.assertEqual(
+            result["log_messages"],
+            [
+                f"visit#1 entity={ENTITY} mac=…00-01 class=family name=Alice",
+                "notify -> Wi-Fi arrival http=200",
+                "departure mac=…00-01",
+                "departure mac=…00-01",
+                f"visit#2 entity={ENTITY} mac=…00-01 class=family name=Alice",
+                "notify -> Wi-Fi arrival http=200",
+            ],
+        )
+
+    def test_arrival_departure_ordering_and_event_log_with_template_failure_fixture(
+        self,
+    ):
+        baseline = self._run_arrival_departure_sequence(template_failure=None)
+        for failure_kind in ("non_200", "invalid_json", "request_error"):
+            with self.subTest(fixture=failure_kind):
+                _clear_caches()
+                result = self._run_arrival_departure_sequence(
+                    template_failure=failure_kind
+                )
+                template_calls = [
+                    c for c in result["http_calls"] if c[1].endswith("/api/template")
+                ]
+                states_calls = [
+                    c for c in result["http_calls"] if c[1].endswith("/api/states")
+                ]
+                self.assertEqual(len(template_calls), 3)
+                self.assertEqual(len(states_calls), 3)
+                self.assertEqual(result["auth_reads"], 3)
+                self.assertEqual(result["jwt_signs"], 3)
+                self.assertEqual(result["save_counts"], baseline["save_counts"])
+                self.assertEqual(result["events"], baseline["events"])
+                self.assertEqual(result["outputs"], baseline["outputs"])
+                self.assertEqual(result["log_messages"], baseline["log_messages"])
+                self.assertEqual(
+                    result["state_after_arrival_2"],
+                    baseline["state_after_arrival_2"],
+                )
+
+    def test_unidentified_arrival_departure_review_and_event_log_ordering(self):
+        with TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            _write_auth(tmp)
+            state_file = tmp / "tplink_visitor_state.json"
+            log_file = tmp / "tplink_visitor_events.log"
+            review_values = []
+            now_ref = [2_000_000]
+
+            def fake_request(method, url, headers=None, json=None, timeout=None):
+                if url.endswith("/api/template"):
+                    return SimpleNamespace(status_code=200, text="[]")
+                if url.endswith("/api/services/input_text/set_value"):
+                    review_values.append(json["value"])
+                return SimpleNamespace(status_code=200, text="[]", json=lambda: [])
+
+            with (
+                patch.object(visitor, "CFG", str(tmp)),
+                patch.object(visitor, "STATE_F", str(state_file)),
+                patch.object(visitor, "LOG_F", str(log_file)),
+                patch.object(visitor, "ha_ws", return_value=[DEFAULT_REGISTRY_ENTRY]),
+                patch.object(
+                    visitor.requests, "request", side_effect=fake_request, create=True
+                ),
+                patch.object(
+                    visitor.jwt, "encode", return_value="signed-token", create=True
+                ),
+                patch.object(visitor.time, "time", side_effect=lambda: now_ref[0]),
+                patch("sys.stdout", new_callable=io.StringIO),
+            ):
+                visitor.arrival("02:ab:cd:00:00:01", "GuestPhone")
+                now_ref[0] += 60
+                visitor.departure("02:ab:cd:00:00:01", "")
+                now_ref[0] += visitor.NEW_VISIT_GAP
+                _clear_caches()
+                visitor.arrival("02:ab:cd:00:00:01", "GuestPhone")
+
+            saved = json.loads(state_file.read_text())["devices"][MAC]
+            self.assertEqual(saved["visits"], 2)
+            self.assertEqual(saved["last_classified"], "none")
+            self.assertEqual(saved["pending_since"], 2_000_060 + visitor.NEW_VISIT_GAP)
+            self.assertEqual(review_values, ["clear", "GuestPhone (visit 2)"])
+            self.assertEqual(
+                _log_messages(log_file),
+                [
+                    f"visit#1 entity={ENTITY} mac=…00-01 class=none name=GuestPhone",
+                    "notify -> New Wi-Fi device http=200",
+                    "departure mac=…00-01",
+                    f"visit#2 entity={ENTITY} mac=…00-01 class=none name=GuestPhone",
+                    "notify -> Unidentified Wi-Fi device http=200",
+                ],
+            )
+
     def test_arrival_benchmark_500_states_and_4000_log_lines(self):
         all_states = [
             {
@@ -470,22 +867,7 @@ class VisitorTest(unittest.TestCase):
             for i in range(500)
         ]
         all_states_json = json.dumps(all_states)
-        template_json = json.dumps(
-            [
-                {
-                    "entity_id": "person.alice",
-                    "friendly_name": "Alice",
-                    "device_trackers": [ENTITY],
-                }
-            ]
-        )
-        entry = {
-            "platform": "lan_presence",
-            "unique_id": "02:ab:cd:00:00:01",
-            "entity_id": ENTITY,
-            "name": None,
-            "labels": [],
-        }
+        template_json = json.dumps(DEFAULT_TEMPLATE_ITEMS)
 
         with TemporaryDirectory() as directory:
             tmp = Path(directory)
@@ -559,7 +941,7 @@ class VisitorTest(unittest.TestCase):
                 patch.object(visitor, "CFG", str(tmp)),
                 patch.object(visitor, "STATE_F", str(state_file)),
                 patch.object(visitor, "LOG_F", str(log_file)),
-                patch.object(visitor, "ha_ws", return_value=[entry]),
+                patch.object(visitor, "ha_ws", return_value=[DEFAULT_REGISTRY_ENTRY]),
                 patch.object(visitor, "save", side_effect=counted_save),
                 patch.object(
                     visitor.requests, "request", side_effect=fake_request, create=True
