@@ -24,6 +24,7 @@
     provides.to-users.homeManager =
       { pkgs, ... }:
       {
+        home.backup.paths = [ "services" ];
         programs.t3code.package = if pkgs ? t3code-cli then pkgs.t3code-cli else pkgs.t3code-server;
       };
   };

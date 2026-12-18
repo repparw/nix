@@ -9,9 +9,11 @@ tags: [runbook, recovery, services, backups]
 
 # Restore service backups
 
-Service backup exports are gathered under `modules.services.backupDir`, which
-defaults to `/home/containers/backup`. Most service backup paths are read-only
-bind mounts from `/home/containers/config`.
+Service data and native exports live under `/home/containers/config/<service>`
+(or the service's declared `modules.backup.paths`, such as
+`/var/lib/wealthfolio-backup/current`). Pi and Epsilon back up
+`/home/containers/config` directly; Alpha backs up the sibling
+`containers/config` directory inside its read-only `/home` Btrfs snapshot.
 
 Stop, restore, and restart operations change live state. Get explicit
 authorization for the selected service before proceeding.
@@ -21,7 +23,7 @@ authorization for the selected service before proceeding.
    ```sh
    printf 'Affected native container: ' >&2
    IFS= read -r service
-   ls -lah /home/containers/backup
+   ls -lah /home/containers/config
    test -n "$service" && sudo systemctl stop "container@${service}.service"
    ```
 
