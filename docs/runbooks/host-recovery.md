@@ -25,7 +25,7 @@ nix eval --json --no-update-lock-file '.#nixosConfigurations.pi.config.services.
 findmnt
 ```
 
-All three hosts use [host-backup](../../modules/aspects/host-backup.nix).
+All three hosts use [backup](../../modules/aspects/backup.nix).
 Pi and Epsilon select files from the live home. Alpha selects files from a
 read-only snapshot of `/home`. Check `dynamicFilesFrom` as well as `paths`
 and inspect the archive with `restic ls` before relying on it.

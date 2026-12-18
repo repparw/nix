@@ -7,7 +7,7 @@
   den.aspects.alpha = {
     includes = [
       den.aspects.locations._.home
-      den.aspects.host-backup
+      den.aspects.backup
       den.aspects.btrfs-maintenance
       den.aspects.logid
       den.aspects.media-stack
@@ -100,12 +100,8 @@
           dynamicFilesFrom = import ../_home-backup.nix {
             inherit lib pkgs;
             home = snapshotHome job;
-            required = [
-              "${snapshotHome job}/Pictures"
-              "${snapshotHome job}/Documents"
-              "${snapshot job}/containers/config"
-            ];
-            optional = homeBackup.paths ++ projectState ++ criticalHomeState;
+            paths = homeBackup.paths ++ projectState ++ criticalHomeState;
+            extraPaths = [ "${snapshot job}/containers/config" ];
           };
         };
       in
@@ -120,6 +116,7 @@
         };
 
         modules.backup = {
+          liveHome = false;
           paths = [
             "/var/lib/bluetooth"
             "/var/lib/fail2ban"
