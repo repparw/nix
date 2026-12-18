@@ -1,0 +1,89 @@
+{
+  "benchmark": "synthetic-1",
+  "pools": [
+    {
+      "name": "openrouter-paid",
+      "costUnit": "usd/task",
+      "minQuality": 35,
+      "maxCost": 1,
+      "models": [
+        {
+          "id": "openrouter/lab/value",
+          "quality": 40,
+          "costPerTask": 0.1,
+          "seconds": 90,
+          "available": true,
+          "reviewed": true,
+          "benchmark": "synthetic-1",
+          "effort": "high",
+          "source": "synthetic fixture"
+        },
+        {
+          "id": "openrouter/lab/tie",
+          "quality": 40,
+          "costPerTask": 0.1,
+          "seconds": 100,
+          "available": true,
+          "reviewed": true,
+          "benchmark": "synthetic-1",
+          "effort": "high",
+          "source": "synthetic fixture"
+        },
+        {
+          "id": "openrouter/lab/strong",
+          "quality": 51,
+          "costPerTask": 0.55,
+          "seconds": 190,
+          "available": true,
+          "reviewed": true,
+          "benchmark": "synthetic-1",
+          "effort": "high",
+          "source": "synthetic fixture"
+        },
+        {
+          "id": "openrouter/lab/dominated",
+          "quality": 45,
+          "costPerTask": 0.65,
+          "seconds": 20,
+          "available": true,
+          "reviewed": true,
+          "benchmark": "synthetic-1",
+          "effort": "high",
+          "source": "synthetic fixture"
+        },
+        {
+          "id": "openrouter/lab/manual",
+          "quality": 42,
+          "costPerTask": 0.9,
+          "seconds": 50,
+          "manual": true,
+          "available": true,
+          "reviewed": true,
+          "benchmark": "synthetic-1",
+          "effort": "high",
+          "source": "synthetic fixture"
+        },
+        {
+          "id": "openrouter/openrouter/free",
+          "available": true
+        },
+        {
+          "id": "openrouter/lab/new",
+          "available": true
+        }
+      ]
+    },
+    {
+      "name": "nvidia-free",
+      "costUnit": "requests/task",
+      "minQuality": 30,
+      "maxCost": 30,
+      "models": [
+        {
+          "id": "nvidia/lab/unbenchmarked",
+          "available": true
+        }
+      ]
+    }
+  ]
+}
