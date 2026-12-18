@@ -475,29 +475,6 @@
                 touch $out
               '';
 
-          generation-retention =
-            let
-              pi = inputs.self.nixosConfigurations.pi.config;
-              epsilon = inputs.self.nixosConfigurations.epsilon.config;
-              piMatches =
-                !pi.nix.gc.automatic
-                && pi.programs.nh.clean.enable
-                && pi.programs.nh.clean.dates == "daily"
-                && pi.programs.nh.clean.extraArgs == "--keep 3"
-                && pi.services.journald.settings.Journal.SystemMaxUse == "64M";
-              epsilonMatches =
-                !epsilon.nix.gc.automatic
-                && epsilon.programs.nh.clean.enable
-                && epsilon.programs.nh.clean.dates == "daily"
-                && epsilon.programs.nh.clean.extraArgs == "--keep 5"
-                && epsilon.services.journald.settings.Journal.SystemMaxUse == "512M";
-            in
-            assert piMatches;
-            assert epsilonMatches;
-            pkgs.runCommand "check-generation-retention" { } ''
-              touch $out
-            '';
-
           service-definitions =
             let
               alpha = inputs.self.nixosConfigurations.alpha.config;

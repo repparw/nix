@@ -38,14 +38,6 @@
 
         modules.fleet-readiness.enable = true;
         modules.reddit-proxy.enable = true;
-        # Three generations: current, booted, and one rollback. The 40G nvme
-        # cannot hold five closures plus the working set for a deploy
-        # (observed 2026-11-10 to 11-11: builds ENOSPC or the min-free
-        # auto-GC deletes in-flight substitutes mid-build).
-        programs.nh.clean = {
-          dates = "daily";
-          extraArgs = "--keep 3";
-        };
         modules.monitoring.health.disks = [
           {
             mount = "/persist";

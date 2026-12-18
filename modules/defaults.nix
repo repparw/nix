@@ -40,8 +40,8 @@
       };
       nixos.programs.nh.clean = {
         enable = true;
-        dates = lib.mkDefault "weekly";
-        extraArgs = lib.mkDefault "--keep-since 21d --keep 5";
+        dates = lib.mkDefault "daily";
+        extraArgs = lib.mkDefault "--keep 3";
       };
       nixos.boot.tmp.useTmpfs = lib.mkDefault true;
     };

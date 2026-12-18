@@ -64,8 +64,7 @@ does not change live hosts.
 ## Storage and firmware safeguards
 
 Hosts use `programs.nh.clean` for bounded generation retention (daily `--keep 3`
-on Pi, daily `--keep 5` on Epsilon, weekly `--keep-since 21d --keep 5` by
-default), which preserves active and booted generations. Before an authorized
+fleet-wide), which preserves active and booted generations. Before an authorized
 cleanup, measure retained generations and `journald` usage, then preview with
 `nh clean all --dry`; do not use `nix-collect-garbage -d`, which bypasses that
 policy. Local generation retention and `journald` caps only manage host disk

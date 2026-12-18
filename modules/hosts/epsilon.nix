@@ -88,10 +88,6 @@
         ];
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
-        programs.nh.clean = {
-          dates = "daily";
-          extraArgs = "--keep 5";
-        };
 
         # /var/log is persisted on /persist; cap journald so logs cannot grow
         # unbounded alongside Nix store and container state.
