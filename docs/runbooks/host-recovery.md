@@ -16,9 +16,9 @@ Live backup scope, retention, and export wiring live in
 ## Restore into an isolated directory
 
 Run as root with rendered backup credentials (or bootstrap them from `.sops.yaml`
-using the `personal_ed25519` key stored in the password vault when the whole
-fleet is lost; `nix shell nixpkgs#restic nixpkgs#rclone nixpkgs#sops` provides
-the tools in a rescue shell):
+using the `repparw_alpha` key stored in Bitwarden when the whole fleet is lost;
+`nix shell nixpkgs#restic nixpkgs#rclone nixpkgs#sops` provides the tools in a
+rescue shell):
 
 ```sh
 export RESTIC_REPOSITORY=rclone:gd-crypt:restic/<host>
@@ -51,5 +51,5 @@ requires its passphrase.
 ## Related
 
 - [Change host persistence](host-persistence.md)
-- [Fleet operations](../../.agents/skills/fleet-operations/SKILL.md)
+- [Fleet operations](fleet-operations.md)
 - [Restore service backups](restore-service-backups.md)
