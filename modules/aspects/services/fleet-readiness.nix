@@ -30,7 +30,7 @@
             coreutils
             jq
             util-linux
-            (servicesLib.mkDiscordNotify pkgs config.modules.services.discordChannelId)
+            (servicesLib.mkDiscordNotify config.modules.services.discordChannelId)
           ];
           text = builtins.readFile ../../scripts/fleet-readiness-deliver.sh;
         };

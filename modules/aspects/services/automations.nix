@@ -15,7 +15,7 @@
         cfg = config.modules.services;
         stateDir = "${cfg.configDir}/automations";
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
-        discord = servicesLib.mkDiscordNotify pkgs cfg.discordChannelId;
+        discord = servicesLib.mkDiscordNotify cfg.discordChannelId;
         watcher = import ./automations/_package.nix { inherit pkgs; };
       in
       {
