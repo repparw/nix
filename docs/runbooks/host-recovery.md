@@ -51,5 +51,5 @@ requires its passphrase.
 ## Related
 
 - [Change host persistence](host-persistence.md)
-- [Fleet operations](fleet-operations.md)
+- [Fleet operations](../../.agents/skills/fleet-operations/SKILL.md)
 - [Restore service backups](restore-service-backups.md)

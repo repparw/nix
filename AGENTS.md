@@ -7,6 +7,8 @@ fleet topology in `modules/entities.nix`, shared behavior in aspects, and
 host-specific behavior in host modules.
 
 - Never commit plaintext secrets. Use `sops-nix`.
+- All fleet changes go through PR -> merge -> CI-promoted `deploy`; do not
+  mutate live host state unless explicitly requested.
 - Use `nh search` for nixpkgs and Home Assistant packages, options, issues, and PRs.
 - Check upstream issues before adding a local workaround. For merged fixes,
   verify the exact pinned `flake.lock` revision.
