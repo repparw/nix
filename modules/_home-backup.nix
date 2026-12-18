@@ -2,25 +2,36 @@
   lib,
   pkgs,
   home,
-  required,
-  optional,
+  paths,
+  extraPaths ? [ ],
 }:
 ''
   #!${pkgs.bash}/bin/bash
   set -euo pipefail
   home=${lib.escapeShellArg home}
-  for directory in ${lib.escapeShellArgs required}; do
-    if [[ ! -d "$directory" || "$(realpath -e -- "$directory")" != "$directory" ]]; then
-      echo "Expected a backup directory: $directory" >&2
+  if [[ ! -d "$home" || "$(realpath -e -- "$home")" != "$home" ]]; then
+    echo "Expected a backup home directory: $home" >&2
+    exit 1
+  fi
+  found=0
+  for path in ${lib.escapeShellArgs extraPaths}; do
+    if [[ ! -d "$path" || "$(realpath -e -- "$path")" != "$path" ]]; then
+      echo "Expected a backup directory: $path" >&2
       exit 1
     fi
-    printf '%s\n' "$directory"
+    printf '%s\n' "$path"
+    found=1
   done
-  for relative in ${lib.escapeShellArgs optional}; do
+  for relative in ${lib.escapeShellArgs paths}; do
     path="$home/$relative"
     if [[ -e "$path" || -L "$path" ]] &&
        [[ "$(realpath -e -- "''${path%/*}")" == "''${path%/*}" ]]; then
       printf '%s\n' "$path"
+      found=1
     fi
   done
+  if [[ "$found" -eq 0 ]]; then
+    echo "No backup paths found under $home" >&2
+    exit 1
+  fi
 ''

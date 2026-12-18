@@ -90,6 +90,11 @@
       in
       {
         options.modules.backup = {
+          liveHome = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = "Select home backup paths directly from the live home directory instead of a host-managed snapshot.";
+          };
           retentionArgs = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [
@@ -159,6 +164,7 @@
           config,
           pkgs,
           lib,
+          options,
           ...
         }:
         let
@@ -168,8 +174,59 @@
               bcfg.repository
             else
               "rclone:gd-crypt:restic/${config.networking.hostName}";
+          hasHomeBackup =
+            bcfg.liveHome && (options ? home-manager) && (config.home-manager.users ? repparw);
+          home = config.users.users.repparw.home;
+          homeBackup = config.home-manager.users.repparw.home.backup;
+          liveHomeFilesFrom = import ../_home-backup.nix {
+            inherit lib pkgs home;
+            paths = homeBackup.paths;
+          };
         in
         {
+          modules.backup = {
+            paths = [
+              "/etc"
+              "/boot"
+              "/root"
+              "/var/lib/nixos"
+              "/var/lib/nixos-containers"
+              "/var/lib/systemd/timers"
+              "/var/lib/host-recovery"
+            ]
+            ++ lib.filter (path: lib.hasPrefix "/boot/" path) (
+              lib.attrNames (
+                lib.filterAttrs (
+                  _: fs:
+                  lib.elem fs.fsType [
+                    "ext4"
+                    "vfat"
+                    "btrfs"
+                    "xfs"
+                  ]
+                ) config.fileSystems
+              )
+            )
+            ++ lib.optional config.services.traefik.enable "/var/lib/traefik";
+            excludes = [
+              "**/.cache/**"
+              "**/node_modules/**"
+              "**/.direnv/**"
+              "**/__pycache__/**"
+            ]
+            ++ map (path: "/var/lib/nixos-containers/*/${path}") [
+              "nix"
+              "proc"
+              "sys"
+              "dev"
+              "run"
+              "tmp"
+            ]
+            ++ lib.optionals hasHomeBackup (map (suffix: "${home}/${suffix}") homeBackup.excludes);
+          };
+
+          systemd.tmpfiles.rules = [ "d /var/lib/host-recovery 0700 root root -" ];
+
           sops.secrets = {
             resticPassword = {
               sopsFile = ../../secrets/backup.sops.yaml;
@@ -220,6 +277,7 @@
             initialize = true;
             inhibitsSleep = true;
             paths = bcfg.paths;
+            dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
             exclude = [
               "**/cache/**"
               "**/Cache/**"
@@ -233,6 +291,7 @@
               "**/Service Worker/**"
             ]
             ++ bcfg.excludes;
+            extraBackupArgs = [ "--one-file-system" ];
             extraOptions = [
               "rclone.program=${lib.getExe pkgs.rclone}"
               "rclone.connections=2"
@@ -264,6 +323,7 @@
                 path: path != "/var/lib/backup-exports/offsite.json"
               ) config.services.restic.backups.offsite.paths
               ++ lib.optionals (bcfg.exports != { }) [ "/var/lib/backup-exports/claro.json" ];
+            dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
             repository = "rclone:claro:restic/${config.networking.hostName}";
             pruneOpts = lib.optionals (bcfg.exports == { }) bcfg.retentionArgs;
             timerConfig = {

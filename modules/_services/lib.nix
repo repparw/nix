@@ -89,9 +89,6 @@ let
     in
     "http://${target}";
 
-  backupServices = cfg: lib.filterAttrs (_: service: service.backup != null) cfg.definitions;
-
-  backupMountUnit = name: "home-containers-backup-${name}.mount";
 in
 {
   inherit serviceUrl;
@@ -144,27 +141,6 @@ in
           _: service: service.monitor && service.hostname != null && service.port != null
         ) cfg.definitions
       );
-  backupMounts =
-    cfg:
-    lib.mapAttrs' (
-      name: service:
-      lib.nameValuePair "${cfg.backupDir}/${name}" {
-        depends = [ "/" ];
-        device = service.backup.path;
-        fsType = "none";
-        options = [
-          "bind"
-          "ro"
-          "nofail"
-        ];
-      }
-    ) (backupServices cfg);
-
-  containerBackupAfters =
-    cfg:
-    lib.mapAttrs' (
-      name: _: lib.nameValuePair "container@${name}" { after = [ (backupMountUnit name) ]; }
-    ) (backupServices cfg);
 
   mkContainer =
     {
