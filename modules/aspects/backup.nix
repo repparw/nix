@@ -191,13 +191,13 @@
         # re-running all export units nightly. RPO tradeoff: exported app state
         # in the 05:00 claro snapshot comes from the 01:00 offsite run, while
         # non-exported filesystem paths are still read at 05:00.
-        config.systemd.services.restic-backups-claro = lib.mkIf (config.services.restic.backups ? claro) (
-          mkBackupHooks {
-            name = "claro";
-            reuseFrom = mkExportReport "offsite";
-            maxAge = config.modules.backup.exportReuseMaxAge;
-          }
-        );
+        config.systemd.services.restic-backups-claro =
+          lib.mkIf (config.services.restic.backups ? claro)
+            (mkBackupHooks {
+              name = "claro";
+              reuseFrom = mkExportReport "offsite";
+              maxAge = config.modules.backup.exportReuseMaxAge;
+            });
         config.services.restic.backups.offsite.paths = lib.mkIf (exports != { }) (
           lib.mkAfter [ (mkExportReport "offsite") ]
         );
