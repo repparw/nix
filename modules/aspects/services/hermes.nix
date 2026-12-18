@@ -21,6 +21,22 @@
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         hermesPackages = import ./hermes/_packages.nix { inherit pkgs; };
         hermesNodejs = pkgs.nodejs_24;
+        hermesWebappPort = 9120;
+        hermesPublicUrl = "https://epsilon.tail7f236c.ts.net";
+        # Upstream reports version 0.0.0 when built through its flake; the
+        # Mobile connector's manifest requires >= 0.23.6. This matches the
+        # pinned hermes-agent flake revision (v1.0.6).
+        hermesPackageVersion = "1.0.6";
+        hermesOfficialPlugins = pkgs.fetchFromGitHub {
+          owner = "NousResearch";
+          repo = "hermes-official-plugins";
+          rev = "b9edfe2e231aa896917703dc7c968cf51a7ac322";
+          hash = "sha256-ZLeG7vCARJj4WED2fgToGDdSEQ38zdMjXG7BaJ1vnAg=";
+        };
+        hermesMobileConnector = pkgs.runCommand "hermes-mobile-app-connector" { } ''
+          mkdir -p "$out"
+          cp -r ${hermesOfficialPlugins}/hermes-mobile-app-connector/. "$out"/
+        '';
       in
       {
         environment.systemPackages = [
@@ -120,7 +136,19 @@
                   host = "127.0.0.1";
                   sessionTokenFile = "/var/lib/hermes/.hermes/desktop-session-token";
                 };
+                settings = {
+                  webapp = {
+                    enabled = true;
+                    host = config.containers.hermes.localAddress;
+                    port = hermesWebappPort;
+                    public_url = hermesPublicUrl;
+                  };
+                  dashboard.trusted_proxies = [ config.containers.hermes.hostAddress ];
+                  plugins.enabled = [ "hermes-mobile-app-connector" ];
+                };
+                extraPlugins = [ hermesMobileConnector ];
                 package = pkgs.callPackage ../../_packages/hermes-agent.nix {
+                  version = hermesPackageVersion;
                   upstream = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.messaging;
                   # Agent-authored scripts run under HERMES_PYTHON, upstream's
                   # sealed uv2nix venv. The `.messaging` variant excludes
@@ -146,6 +174,10 @@
                 ];
               };
 
+              networking.firewall.extraCommands = ''
+                iptables -w -A nixos-fw -s ${config.containers.hermes.hostAddress} -p tcp --dport ${toString hermesWebappPort} -j nixos-fw-accept
+              '';
+
               users.users.hermes.uid = 345;
               users.groups.hermes.gid = 345;
             };
@@ -155,6 +187,42 @@
         systemd.services."container@hermes".serviceConfig = {
           MemoryMax = "2G";
           TasksMax = 512;
+        };
+
+        # services.tailscale.serve uses set-config --all, whose Services-only
+        # format ignores the node-level HTTPS route needed here. Apply the
+        # node-level route with the CLI; it stays tailnet-only and persists
+        # in tailscaled state. tailscaled notifies systemd readiness before
+        # its backend has a Self node, so wait for the backend to be running
+        # before applying the route.
+        systemd.services.tailscale-serve-hermes-webapp = {
+          description = "Serve the Hermes Webapp on the tailnet with Tailscale Serve";
+          wantedBy = [ "multi-user.target" ];
+          wants = [ "tailscaled.service" ];
+          after = [ "tailscaled.service" ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            TimeoutStartSec = "180s";
+            ExecStart = pkgs.writeShellScript "tailscale-serve-hermes-webapp" ''
+              set -euo pipefail
+              attempts=0
+              while true; do
+                attempts=$((attempts + 1))
+                if ${pkgs.tailscale}/bin/tailscale status --json 2>/dev/null \
+                  | ${pkgs.jq}/bin/jq -e '.BackendState == "Running" and .Self != null' >/dev/null 2>&1; then
+                  if ${pkgs.tailscale}/bin/tailscale serve --bg --yes --https=443 http://${config.containers.hermes.localAddress}:${toString hermesWebappPort}; then
+                    exit 0
+                  fi
+                fi
+                if [ "$attempts" -ge 60 ]; then
+                  echo "tailscale-serve-hermes-webapp: tailscaled did not become ready" >&2
+                  exit 1
+                fi
+                ${pkgs.coreutils}/bin/sleep 2
+              done
+            '';
+          };
         };
 
         networking.nftables.tables.hermes-monitor = {
