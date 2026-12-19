@@ -25,7 +25,6 @@
       den.aspects.nixos-services._.market-desk
       den.aspects.nixos-services._.hermes
       den.aspects.nixos-services._.grafana-alert-triage
-      den.aspects.nixos-services._.bna-bills
       den.aspects.nixos-services._.automations
       den.aspects.nixos-services._.archisteamfarm
       den.aspects.nixos-services._.paperless
@@ -57,21 +56,6 @@
           tokenFile = config.sops.secrets.grafana-alert-triage-token.path;
         };
 
-        sops.secrets.bnaBillsEnv = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/bna-bills.sops.yaml";
-          restartUnits = [ "paperless-bill-reminders.service" ];
-        };
-        modules.bna-bills = {
-          enable = true;
-          environmentFile = config.sops.secrets.bnaBillsEnv.path;
-          webhookEnable = false;
-          paperlessMail = {
-            afterUid = 75995;
-            uidValidity = 2;
-            deliver = true;
-          };
-        };
-
         modules.services.bridgePrefix = "10.231.137";
         modules.monitoring.health.disks = [
           {
@@ -93,12 +77,6 @@
         environment.persistence."/persist".directories = [
           {
             directory = "/var/lib/credential-remediation";
-            mode = "0700";
-          }
-          {
-            directory = "/var/lib/paperless-bill-reminders";
-            user = "bnabills";
-            group = "bnabills";
             mode = "0700";
           }
           {
