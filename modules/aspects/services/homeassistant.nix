@@ -48,7 +48,6 @@
           ];
           containers.homeassistant = servicesLib.mkContainer {
             inherit cfg;
-            name = "homeassistant";
             forwardPorts = [
               {
                 containerPort = hassPort;
