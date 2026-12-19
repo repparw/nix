@@ -14,8 +14,11 @@ done
 # on Xvfb. GOG has no such gate and runs truly headless; SHOW=1
 # through a systemd override flips it to headed for login
 # recovery. Xvfb exists only while a claim runs; VNC is disabled
-# by default and starts only when FGC_ENABLE_VNC=1. The login
-# recovery procedure is docs/services/free-games-claimer.md.
+# by default and starts only when FGC_ENABLE_VNC=1.
+# Login/captcha recovery: set FGC_ENABLE_VNC=1 (and SHOW=1 for GOG)
+# via `systemctl edit --runtime free-games-claimer.service`, tunnel
+# `ssh -N -L 5900:127.0.0.1:5900 pi`, start the unit, connect with
+# `vncviewer localhost:5900`, then remove the runtime drop-in.
 xvfb_pid=
 vnc_pid=
 # shellcheck disable=SC2329
