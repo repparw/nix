@@ -45,7 +45,10 @@
       checks.activitywatch-browser-scope =
         pkgs.runCommand "check-activitywatch-browser-scope"
           {
-            nativeBuildInputs = with pkgs; [ gawk gnugrep ];
+            nativeBuildInputs = with pkgs; [
+              gawk
+              gnugrep
+            ];
           }
           ''
             browser=${./gui/browser.nix}
