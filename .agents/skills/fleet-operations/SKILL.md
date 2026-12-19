@@ -1,6 +1,6 @@
 ---
 name: fleet-operations
-description: Inspect and operate the running NixOS fleet. Use for host diagnostics, retained failures, backup checks and manual runs, production deployment, storage maintenance, or firmware updates; require authorization before changes to live state.
+description: Inspect and operate the running NixOS fleet. Use for host diagnostics, failed units, backup checks and manual runs, production deployment, storage maintenance, or firmware updates; require authorization before changes to live state.
 ---
 
 # Fleet operations
@@ -24,7 +24,7 @@ whether the operation is read-only. Inspect first; do not infer a healthy
 fleet from an unreachable host, a missing status file, or a successful build.
 
 - **Health or alerts:** use `fleet health probe`, `fleet debug <host>`,
-  and the [retained-failure reference](../../../docs/runbooks/fleet-operations.md#retained-failures-and-health).
+  and the [failed-unit reference](../../../docs/runbooks/fleet-operations.md#failed-units-and-health).
 - **Backup status or failed exports:** use `fleet backup status`; inspect
   the [offsite coverage rules](../../../docs/runbooks/fleet-operations.md#offsite-backup-coverage-and-consistency)
   before taking action.
@@ -53,10 +53,7 @@ failed jobs or Grafana Cloud availability deployment prerequisites. `fleet
 debug` produces a bounded host diagnostic bundle. Report unreachable or
 permission-limited observations as unknown, not as passing.
 
-For retained scheduled-job failures, inspect
-`/var/lib/fleet-unit-state/` on the owning host. A successful rerun clears
-retained failure evidence; `systemctl reset-failed` alone does not. Read
-[monitoring](../../../docs/runbooks/monitoring.md) for missing telemetry.
+Read [monitoring](../../../docs/runbooks/monitoring.md) for missing telemetry.
 
 ## Run a requested backup and establish completeness
 
