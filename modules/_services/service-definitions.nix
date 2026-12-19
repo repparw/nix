@@ -17,11 +17,6 @@ let
         default = false;
         description = "Whether this service runs in an nspawn container on its host.";
       };
-      publishedPort = mkOption {
-        type = types.nullOr types.port;
-        default = null;
-        description = "LAN port on the hosting machine when it differs from port.";
-      };
       port = mkOption {
         type = types.nullOr types.port;
         default = null;

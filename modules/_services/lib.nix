@@ -68,9 +68,7 @@ let
       service = cfg.definitions.${name};
       target =
         if service.host != cfg.hostName then
-          "${cfg.hostAddresses.${service.host}}:${
-            toString (if service.publishedPort != null then service.publishedPort else service.port)
-          }"
+          "${cfg.hostAddresses.${service.host}}:${toString service.port}"
         else if
           lib.hasAttr name hostConfig.containers && hostConfig.containers.${name}.localAddress != null
         then
@@ -83,37 +81,21 @@ let
   backupServices = cfg: lib.filterAttrs (_: service: service.backup != null) cfg.definitions;
 
   backupMountUnit = name: "home-containers-backup-${name}.mount";
-
-  publicHealthUrl =
-    cfg: hostConfig: name:
-    let
-      service = cfg.definitions.${name};
-    in
-    if service.healthcheck != null then
-      "https://${service.hostname}.${cfg.domain}${service.healthcheck}"
-    else
-      serviceUrl cfg hostConfig name;
 in
 {
-  inherit serviceUrl publicHealthUrl;
+  inherit serviceUrl;
 
   mkDiscordNotify =
-    pkgs_: channel:
-    pkgs_.writeShellApplication {
+    channel:
+    pkgs.writeShellApplication {
       name = "discord-notify";
-      runtimeInputs = with pkgs_; [
+      runtimeInputs = with pkgs; [
         curl
         jq
         gnused
       ];
       text = "export DISCORD_CHANNEL_ID=" + lib.escapeShellArg channel + "\n" + discordNotifyText;
     };
-
-  serviceHosts =
-    cfg:
-    lib.mapAttrsToList (_: service: "${service.hostname}.${cfg.domain}") (
-      lib.filterAttrs (_: service: service.hostname != null) cfg.definitions
-    );
 
   monitorSites =
     cfg: hostConfig:
@@ -173,12 +155,9 @@ in
       name: _: lib.nameValuePair "container@${name}" { after = [ (backupMountUnit name) ]; }
     ) (backupServices cfg);
 
-  backupAfter = names: map backupMountUnit names;
-
   mkContainer =
     {
       cfg,
-      name,
       hostAddress ? null,
       privateUsers ? null,
       bindMounts ? { },

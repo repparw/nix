@@ -17,11 +17,6 @@
         remote = "${config.home.username}@${osConfig.modules.services.hostAddresses.epsilon}";
         remoteStaging = "${remote}:.local/share/activitywatch/sync-${hostName}.staging/";
 
-        # nixpkgs builds only aw-server from 0.14.2 (aw-sync is broken there);
-        # use the matching-version local aw-sync package instead. Its CLI is
-        # `sync --mode ...`; the old 0.13 advanced subcommand is gone.
-        awSync = pkgs.callPackage ../_packages/aw-sync.nix { };
-
         # Only the personal-profile Firefox web bucket leaves this machine.
         # The web extension is enrolled only in the personal Firefox profile
         # (see gui/browser.nix), never by global browser policy. Note the
@@ -49,7 +44,7 @@
             mkdir -p ${lib.escapeShellArg syncDir}
             exec 9>${lib.escapeShellArg lockFile}
             flock 9
-            ${lib.getExe awSync} --sync-dir ${lib.escapeShellArg syncDir} sync --mode push --buckets ${lib.escapeShellArg (lib.concatStringsSep "," syncedBuckets)}
+            ${lib.getExe pkgs.aw-sync} --sync-dir ${lib.escapeShellArg syncDir} sync --mode push --buckets ${lib.escapeShellArg (lib.concatStringsSep "," syncedBuckets)}
             export RSYNC_RSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
             rsync -rt --delete --chmod=D700,F600 --mkpath ${
               lib.escapeShellArg (syncDir + "/")
@@ -59,6 +54,8 @@
         };
       in
       {
+        home.packages = [ pkgs.aw-sync ];
+
         services.activitywatch = {
           enable = true;
           package = pkgs.aw-server-rust;
@@ -124,7 +121,6 @@
       }:
       let
         homeDir = config.users.users.repparw.home;
-        awSync = pkgs.callPackage ../_packages/aw-sync.nix { };
       in
       {
         # Private UI/API: access with SSH port forwarding, never public ingress.
@@ -150,7 +146,7 @@
               exec 9>"$base_dir/.import-$host.lock"
               flock 9
               rsync -rt --delete "$staging_dir/" "$sync_dir/"
-              ${lib.getExe awSync} --sync-dir "$sync_dir" sync --mode pull
+              ${lib.getExe pkgs.aw-sync} --sync-dir "$sync_dir" sync --mode pull
             '';
           })
         ];
@@ -197,7 +193,6 @@
           ''
             aspect=${./activity-tracking.nix}
             browser=${./gui/browser.nix}
-            awSyncPkg=${../_packages/aw-sync.nix}
 
             grep -Fq 'sync --mode push --buckets' "$aspect"
             grep -Fq 'sync --mode pull' "$aspect"
@@ -227,10 +222,6 @@
               exit 1
             fi
             grep -Fq 'aw-watcher-web' "$browser"
-
-            grep -Fq 'auditable = false' "$awSyncPkg"
-            grep -Fq '"--package aw-sync"' "$awSyncPkg"
-            grep -Fq '::std::vec::Vec' "$awSyncPkg"
 
             touch $out
           '';

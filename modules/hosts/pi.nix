@@ -17,9 +17,7 @@
       den.aspects.nixos-services._.free-games-claimer
       den.aspects.nixos-services._.homeassistant
       den.aspects.nixos-services._.fleet-health
-      den.aspects.nixos-services._.fleet-readiness
       den.aspects.nixos-services._.reddit-proxy
-      den.aspects.pi-generation-retention
       den.aspects.lan-edge
     ];
 
@@ -37,7 +35,6 @@
           neededForUsers = true;
         };
 
-        modules.fleet-readiness.enable = true;
         modules.reddit-proxy.enable = true;
         modules.monitoring.health.disks = [
           {
@@ -135,6 +132,7 @@
         };
 
         modules.backup.paths = [
+          "/home/repparw"
           "/home/containers/config"
           "/var/lib/auto-update"
           "/var/lib/fleet-health"

@@ -207,7 +207,6 @@
           ".config/codex/config.toml"
         ];
         home.backup.excludes = [
-          ".config/opencode/plugins/webfetch-defuddle.ts"
           ".config/opencode/plugins/*.hm-backup"
           ".config/opencode/plugins/*.hold"
         ];
@@ -217,6 +216,7 @@
           package = null;
           mutableSettings = true;
           settings.apps."connector_76869538009648d5b282a4bb21c3d157".enabled = false;
+          settings.features.omit_skill_descriptions = false;
         };
 
         programs.opencode = {
@@ -234,10 +234,6 @@
             };
           };
         };
-
-        xdg.configFile."opencode/plugins/webfetch-defuddle.ts".text =
-          builtins.replaceStrings [ "@defuddle@" ] [ (lib.getExe pkgs.defuddle) ]
-            (builtins.readFile ./webfetch-defuddle.ts);
 
         programs.t3code = {
           enable = true;

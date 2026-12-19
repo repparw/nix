@@ -1,11 +1,4 @@
-{
-  lib,
-  pkgs,
-  ...
-}:
-let
-  mkDiscordNotify = (import ../../_services/lib.nix { inherit lib pkgs; }).mkDiscordNotify;
-in
+{ lib, ... }:
 {
   den.aspects.nixos-services.provides.fleet-health = {
     nixos =
@@ -38,9 +31,7 @@ in
                   # The registry requests backend and public-route checks.
                   remote ${lib.escapeShellArg cfg.publicEdgeHost} ${lib.escapeShellArg service.hostname} https://${fqdn}/ 200''
               else if service.healthcheck != null then
-                "            remote \"${service.host} ${cfg.publicEdgeHost}\" ${name} ${
-                              servicesLib.publicHealthUrl cfg config name
-                            } 200"
+                "            remote \"${service.host} ${cfg.publicEdgeHost}\" ${name} https://${fqdn}${service.healthcheck} 200"
               else if service.container && service.host != cfg.hostName then
                 "container_http ${
                   lib.escapeShellArg cfg.hostAddresses.${service.host}
@@ -288,6 +279,7 @@ in
         ...
       }:
       let
+        servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         cfg = config.modules.free-model-watch;
 
         freeModelWatch = pkgs.writeShellApplication {
@@ -298,7 +290,7 @@ in
             util-linux
             gnugrep
             gnused
-            (mkDiscordNotify pkgs config.modules.services.discordChannelId)
+            (servicesLib.mkDiscordNotify config.modules.services.discordChannelId)
           ];
           text = ''
             # The catalogues are plain text names that get sorted, diffed and
