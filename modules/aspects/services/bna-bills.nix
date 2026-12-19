@@ -9,9 +9,8 @@
     }:
     let
       cfg = config.modules.bna-bills;
-      bnaBills = import ./bna-bills/_package.nix { inherit pkgs; };
       mail = cfg.paperlessMail;
-      process = "runuser -u bnabills -- python3 ${./bna-bills/paperless_reminders.py} ${bnaBills.source}";
+      process = "runuser -u bnabills -- python3 ${./bna-bills}/paperless_reminders.py";
       reminders = pkgs.writeShellApplication {
         name = "paperless-bill-reminders";
         runtimeInputs = [
@@ -37,20 +36,10 @@
           }
         '';
       };
-      port = 3997;
     in
     {
       options.modules.bna-bills = {
-        enable = lib.mkEnableOption "Paperless bill reminders and the legacy Banco Nación statement webhook";
-        webhookEnable = lib.mkOption {
-          type = lib.types.bool;
-          default = true;
-          description = ''
-            Legacy cf-bills-worker webhook (systemd service and Traefik route).
-            Disable after the Paperless delivery cutover; retiring the Worker,
-            Email Routing, and Gmail forwarding remains a separate step.
-          '';
-        };
+        enable = lib.mkEnableOption "Paperless bill reminders";
         paperlessMail = lib.mkOption {
           type = lib.types.nullOr (
             lib.types.submodule {
@@ -79,9 +68,8 @@
           type = lib.types.nullOr lib.types.str;
           default = null;
           description = ''
-            Runtime path of the sops-provisioned environment file with
-            BNA_WEBHOOK_TOKEN, BNA_PDF_PASSWORD, and the NEXTCLOUD_* CalDAV
-            credentials.
+            Runtime path of the sops-provisioned environment file with the
+            NEXTCLOUD_* CalDAV credentials.
           '';
         };
       };
@@ -90,7 +78,7 @@
         assertions = [
           {
             assertion = cfg.environmentFile != null;
-            message = "bna-bills requires an environmentFile with the NEXTCLOUD_* CalDAV credentials and, while the legacy webhook is enabled, BNA_WEBHOOK_TOKEN and BNA_PDF_PASSWORD; never embed them in a URL or the Nix store.";
+            message = "bna-bills requires an environmentFile with the NEXTCLOUD_* CalDAV credentials; never embed them in a URL or the Nix store.";
           }
         ];
 
@@ -127,52 +115,6 @@
             OnCalendar = "*:03/10";
             Persistent = true;
           };
-        };
-
-        systemd.services.bna-bills = lib.mkIf cfg.webhookEnable {
-          description = "Banco Nación statement webhook for cf-bills";
-          wantedBy = [ "multi-user.target" ];
-          after = [ "network.target" ];
-          serviceConfig = {
-            Type = "simple";
-            User = "bnabills";
-            Group = "bnabills";
-            EnvironmentFile = cfg.environmentFile;
-            ExecStart = "${lib.getExe bnaBills.receiver} --port ${toString port}";
-            Restart = "on-failure";
-            RestartSec = "10s";
-            NoNewPrivileges = true;
-            ProtectSystem = "strict";
-            ProtectHome = true;
-            # Statement PDFs are decrypted in the private /tmp, which sits on
-            # epsilon's tmpfs root, and are never written to /persist.
-            PrivateTmp = true;
-            PrivateDevices = true;
-            UMask = "0077";
-            CapabilityBoundingSet = "";
-            LockPersonality = true;
-            RestrictAddressFamilies = [
-              "AF_INET"
-              "AF_INET6"
-              "AF_UNIX"
-            ];
-            RestrictSUIDSGID = true;
-          };
-        };
-
-        # Reuse the existing Cloudflare Tunnel's apex hostname: no new public
-        # DNS record or port. Traefik routes this exact path to loopback only.
-        services.traefik.dynamicConfigOptions.http.routers.bna-bills = lib.mkIf cfg.webhookEnable {
-          rule = "Host(`${config.modules.services.domain}`) && Path(`/hooks/bna-bills`)";
-          priority = 1000;
-          entryPoints = [ "tunnel" ];
-          service = "bna-bills";
-          tls = { };
-        };
-        services.traefik.dynamicConfigOptions.http.services.bna-bills = lib.mkIf cfg.webhookEnable {
-          loadBalancer.servers = [
-            { url = "http://127.0.0.1:${toString port}"; }
-          ];
         };
       };
     };
