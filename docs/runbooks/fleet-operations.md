@@ -21,8 +21,8 @@ historical failure tracking across reboots lives in Grafana. A missing backup
 success stamp (`/var/lib/fleet-unit-state/.success/restic-backups-offsite.service`)
 means the job has never been observed succeeding, not that it is healthy.
 
-`fleet health probe --strict` measures deployment readiness; it does not
-require Grafana Cloud availability or unrelated scheduled jobs to pass.
+The standalone `fleet-health-probe --strict` skips Grafana Cloud availability
+and general failed-unit snapshots. It is not an auto-upgrade gate.
 Missing telemetry and unreachable hosts are _unknown_, not green. Consult
 [monitoring](monitoring.md) before deciding an alert has been resolved.
 
@@ -55,7 +55,6 @@ Inspect a host's upgrade log after a failure:
 
 ```sh
 journalctl -u nixos-upgrade -b --no-pager
-fleet debug alpha
 ```
 
 The [verification skill](../../.agents/skills/verify-fleet-change/SKILL.md)
