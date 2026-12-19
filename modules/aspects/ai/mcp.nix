@@ -43,6 +43,27 @@
       };
   };
 
+  den.aspects.ai.provides.wealthfolio-mcp = {
+    nixos =
+      { config, ... }:
+      {
+        sops.secrets.wealthfolioMcpEnv = {
+          sopsFile = ../../../secrets/epsilon/wealthfolio.sops.yaml;
+          owner = config.users.users.repparw.name;
+        };
+      };
+
+    homeManager = {
+      programs.mcp.servers.wealthfolio = {
+        url = "http://127.0.0.1:18089/mcp";
+        headers = {
+          Authorization = "Bearer \${WEALTHFOLIO_PERSONAL_MCP_TOKEN}";
+          "X-WF-Profile-Id" = "2deccfde-e04f-42c5-bb06-019dc9f58946";
+        };
+      };
+    };
+  };
+
   den.aspects.ai.provides.browse-desktop.homeManager =
     { config, pkgs, ... }:
     let

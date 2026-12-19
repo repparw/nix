@@ -248,7 +248,10 @@
             ${lib.optionalString config.programs.direnv.enable "BASH_ENV=${bashEnv}"}
           '')
           osConfig.sops.secrets.instaboxEnv.path
-        ];
+        ]
+        ++ lib.optional (
+          osConfig.sops.secrets ? wealthfolioMcpEnv
+        ) osConfig.sops.secrets.wealthfolioMcpEnv.path;
       };
   };
 
