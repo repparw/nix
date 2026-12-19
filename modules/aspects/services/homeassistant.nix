@@ -51,6 +51,16 @@
                 networking = {
                   useNetworkd = true;
                   firewall.interfaces.eth0.allowedTCPPorts = [ hassPort ];
+
+                  # networkd owns eth0 and would drop the init-added route.
+                  interfaces.eth0.ipv4.routes = [
+                    {
+                      address = "0.0.0.0";
+                      prefixLength = 0;
+                      via = config.containers.homeassistant.hostAddress;
+                      options.onlink = true;
+                    }
+                  ];
                 };
 
                 # Secondary LAN macvlan for L2 ARP presence (nmap_tracker) and
