@@ -222,8 +222,8 @@
               echo "ActivityWatch extension enrolled by global browser policy" >&2
               exit 1
             fi
-            if awk '/default = commonProfile/{exit} {print}' "$browser" | grep -Fq 'aw-watcher-web'; then
-              echo "web extension must not be in the shared Firefox profile base" >&2
+            if awk '/default = \{/{exit} {print}' "$browser" | grep -Fq 'aw-watcher-web'; then
+              echo "web extension must only be inside the default Firefox profile" >&2
               exit 1
             fi
             grep -Fq 'aw-watcher-web' "$browser"
