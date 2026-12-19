@@ -26,9 +26,9 @@ fleet from an unreachable host, a missing status file, or a successful build.
 - **Health or alerts:** use `fleet health` (or `fleet health --json`),
   `fleet health probe --strict` for deployment readiness, `fleet debug <host>`,
   and the [retained-failure reference](../../../docs/runbooks/fleet-operations.md#retained-failures-and-health).
-- **Backup status or failed exports:** use `fleet health` (or `fleet backup status`
-  for systemd timer details); inspect
-  the [offsite coverage rules](../../../docs/runbooks/fleet-operations.md#offsite-backup-coverage-and-consistency)
+- **Backup status or failed exports:** use `fleet health` (or `fleet health --json`);
+  inspect the
+  [offsite coverage rules](../../../docs/runbooks/fleet-operations.md#offsite-backup-coverage-and-consistency)
   before taking action.
 - **Upgrades or rollback:** follow
   [host auto-upgrade](../../../docs/runbooks/fleet-operations.md#host-auto-upgrade).
