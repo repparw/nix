@@ -1,11 +1,16 @@
+import hashlib
 import importlib.util
 import json
-from pathlib import Path
+import os
+import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
+from pathlib import Path
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("exports", sys.argv.pop(1))
@@ -143,6 +148,305 @@ class ExportsTest(unittest.TestCase):
         )
         with self.assertRaises(SystemExit):
             exports.check(self.report)
+
+
+class SqliteExportRestoreAndPreservationTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.live = self.root / "live"
+        self.export = self.root / "export"
+        self.restore = self.root / "restore"
+        self.live.mkdir()
+        self.export.mkdir()
+        self.restore.mkdir()
+        self.report = self.root / "report.json"
+        self.status_file = self.export / ".export-status.json"
+        self.complete_marker = self.export / ".export-complete"
+        self.spec = {
+            "unit": "sqlite-export.service",
+            "machine": None,
+            "statusFile": str(self.status_file),
+        }
+
+        self.live_jobs = self.live / "jobs.db"
+        self.live_sample = self.live / "sample-app.db"
+        self.exported_jobs = self.export / "jobs.db"
+        self.exported_sample = self.export / "sample-app.db"
+
+        self.jobs_conn = self._create_jobs_db(self.live_jobs)
+        self.addCleanup(self.jobs_conn.close)
+        self.sample_conn = self._create_sample_db(self.live_sample)
+        self.addCleanup(self.sample_conn.close)
+
+    def _create_jobs_db(self, path):
+        conn = sqlite3.connect(path)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA wal_autocheckpoint=0")
+        conn.execute(
+            "CREATE TABLE companies (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
+        )
+        conn.execute(
+            "CREATE TABLE applications ("
+            "id INTEGER PRIMARY KEY, "
+            "company_id INTEGER NOT NULL REFERENCES companies(id), "
+            "role TEXT NOT NULL, "
+            "status TEXT NOT NULL)"
+        )
+        conn.executemany(
+            "INSERT INTO companies (id, name) VALUES (?, ?)",
+            [(1, "Acme Corp"), (2, "Globex")],
+        )
+        conn.executemany(
+            "INSERT INTO applications (id, company_id, role, status) VALUES (?, ?, ?, ?)",
+            [
+                (10, 1, "Platform Engineer", "interview"),
+                (11, 2, "Site Reliability Engineer", "applied"),
+            ],
+        )
+        conn.commit()
+        return conn
+
+    def _create_sample_db(self, path):
+        conn = sqlite3.connect(path)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA wal_autocheckpoint=0")
+        conn.execute(
+            "CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL)"
+        )
+        conn.executemany(
+            "INSERT INTO notes (id, title, body) VALUES (?, ?, ?)",
+            [
+                (1, "runbook", "verify vacuum snapshot"),
+                (2, "checklist", "preserve last good backup"),
+            ],
+        )
+        conn.commit()
+        return conn
+
+    def _sha256(self, path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def _integrity_check(self, path):
+        with closing(
+            sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+        ) as connection:
+            return connection.execute("PRAGMA integrity_check").fetchall()
+
+    def _stage_and_publish(self, source, destination, fail_before_replace=False):
+        staged = destination.with_name(f".{destination.name}.staging")
+        if staged.exists():
+            staged.unlink()
+        try:
+            with closing(sqlite3.connect(source)) as connection:
+                connection.execute("VACUUM INTO ?", (str(staged),))
+            self.assertEqual(self._integrity_check(staged), [("ok",)])
+            if fail_before_replace:
+                raise subprocess.CalledProcessError(
+                    1, ["systemctl", "--wait", "start", self.spec["unit"]]
+                )
+            os.replace(staged, destination)
+        finally:
+            if staged.exists():
+                staged.unlink()
+
+    def _write_complete_artifacts(self):
+        self.status_file.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "status": "complete",
+                    "databases": {
+                        "jobs.db": {"status": "ok"},
+                        "sample-app.db": {"status": "ok"},
+                    },
+                    "failures": [],
+                }
+            )
+        )
+        self.complete_marker.write_text("verified\n")
+
+    def _run_good_export(self):
+        def fake_run(cmd, check=True):
+            self._stage_and_publish(self.live_jobs, self.exported_jobs)
+            self._stage_and_publish(self.live_sample, self.exported_sample)
+            self._write_complete_artifacts()
+
+        with patch.object(exports.subprocess, "run", side_effect=fake_run):
+            exports.prepare({"sqlite": self.spec}, self.report)
+        return json.loads(self.report.read_text())
+
+    def test_atomic_wal_export_and_isolated_restore(self):
+        self.assertTrue((self.live / "jobs.db-wal").is_file())
+        self.assertTrue((self.live / "sample-app.db-wal").is_file())
+
+        report = self._run_good_export()
+        self.assertEqual(report["status"], "complete")
+        self.assertEqual(report["exports"]["sqlite"]["status"], "complete")
+        exports.check(self.report)
+
+        restored_jobs = self.restore / "jobs.db"
+        restored_sample = self.restore / "sample-app.db"
+        shutil.copy2(self.exported_jobs, restored_jobs)
+        shutil.copy2(self.exported_sample, restored_sample)
+
+        self.assertEqual(
+            sorted(p.name for p in self.restore.iterdir()),
+            ["jobs.db", "sample-app.db"],
+        )
+        self.assertEqual(self._integrity_check(restored_jobs), [("ok",)])
+        self.assertEqual(self._integrity_check(restored_sample), [("ok",)])
+
+        with closing(
+            sqlite3.connect(f"{restored_jobs.as_uri()}?mode=ro", uri=True)
+        ) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT id, name FROM companies ORDER BY id"
+                ).fetchall(),
+                [(1, "Acme Corp"), (2, "Globex")],
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT id, company_id, role, status FROM applications ORDER BY id"
+                ).fetchall(),
+                [
+                    (10, 1, "Platform Engineer", "interview"),
+                    (11, 2, "Site Reliability Engineer", "applied"),
+                ],
+            )
+
+        with closing(
+            sqlite3.connect(f"{restored_sample.as_uri()}?mode=ro", uri=True)
+        ) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT id, title, body FROM notes ORDER BY id"
+                ).fetchall(),
+                [
+                    (1, "runbook", "verify vacuum snapshot"),
+                    (2, "checklist", "preserve last good backup"),
+                ],
+            )
+
+    def test_failed_export_preserves_last_good_backups_byte_identically(self):
+        self._run_good_export()
+        good_jobs_sha = self._sha256(self.exported_jobs)
+        good_sample_sha = self._sha256(self.exported_sample)
+
+        self.jobs_conn.execute(
+            "INSERT INTO companies (id, name) VALUES (?, ?)", (3, "Initech")
+        )
+        self.jobs_conn.execute(
+            "INSERT INTO applications (id, company_id, role, status) VALUES (?, ?, ?, ?)",
+            (12, 3, "Staff Engineer", "offer"),
+        )
+        self.jobs_conn.commit()
+
+        def failing_run(cmd, check=True):
+            self._stage_and_publish(
+                self.live_jobs, self.exported_jobs, fail_before_replace=True
+            )
+
+        with patch.object(exports.subprocess, "run", side_effect=failing_run):
+            exports.prepare({"sqlite": self.spec}, self.report)
+        report = json.loads(self.report.read_text())
+
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["exports"]["sqlite"]["status"], "failed")
+
+        pruned = False
+        with self.assertRaises(SystemExit) as exit_context:
+            exports.check(self.report)
+            pruned = True
+        self.assertTrue(exit_context.exception.code)
+        self.assertFalse(pruned)
+
+        self.assertEqual(self._sha256(self.exported_jobs), good_jobs_sha)
+        self.assertEqual(self._sha256(self.exported_sample), good_sample_sha)
+        self.assertEqual(self._integrity_check(self.exported_jobs), [("ok",)])
+        self.assertEqual(self._integrity_check(self.exported_sample), [("ok",)])
+
+        with closing(
+            sqlite3.connect(f"{self.exported_jobs.as_uri()}?mode=ro", uri=True)
+        ) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT id, name FROM companies ORDER BY id"
+                ).fetchall(),
+                [(1, "Acme Corp"), (2, "Globex")],
+            )
+
+    def test_missing_export_artifacts_fail_check_and_preserve_backups(self):
+        self._run_good_export()
+        good_jobs_sha = self._sha256(self.exported_jobs)
+        good_sample_sha = self._sha256(self.exported_sample)
+
+        self.complete_marker.unlink()
+        with patch.object(exports.subprocess, "run"):
+            exports.prepare({"sqlite": self.spec}, self.report)
+        missing_marker_report = json.loads(self.report.read_text())
+        self.assertEqual(missing_marker_report["status"], "incomplete")
+        self.assertEqual(missing_marker_report["exports"]["sqlite"]["status"], "failed")
+        with self.assertRaises(SystemExit) as exit_context:
+            exports.check(self.report)
+        self.assertTrue(exit_context.exception.code)
+        self.assertEqual(self._sha256(self.exported_jobs), good_jobs_sha)
+        self.assertEqual(self._sha256(self.exported_sample), good_sample_sha)
+
+        self.complete_marker.write_text("verified\n")
+        self.status_file.unlink()
+        with patch.object(exports.subprocess, "run"):
+            exports.prepare({"sqlite": self.spec}, self.report)
+        missing_status_report = json.loads(self.report.read_text())
+        self.assertEqual(missing_status_report["status"], "incomplete")
+        self.assertEqual(missing_status_report["exports"]["sqlite"]["status"], "failed")
+        with self.assertRaises(SystemExit) as exit_context:
+            exports.check(self.report)
+        self.assertTrue(exit_context.exception.code)
+        self.assertEqual(self._sha256(self.exported_jobs), good_jobs_sha)
+        self.assertEqual(self._sha256(self.exported_sample), good_sample_sha)
+
+    def test_stale_degraded_status_fails_check_and_preserves_backups(self):
+        self._run_good_export()
+        good_jobs_sha = self._sha256(self.exported_jobs)
+        good_sample_sha = self._sha256(self.exported_sample)
+
+        self.status_file.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "status": "degraded",
+                    "databases": {
+                        "jobs.db": {"status": "stale"},
+                        "sample-app.db": {"status": "ok"},
+                    },
+                    "failures": [
+                        {
+                            "path": "jobs.db",
+                            "status": "stale",
+                            "verifiedAt": 1700000000,
+                        }
+                    ],
+                }
+            )
+        )
+        with patch.object(exports.subprocess, "run"):
+            exports.prepare({"sqlite": self.spec}, self.report)
+        report = json.loads(self.report.read_text())
+
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["exports"]["sqlite"]["status"], "degraded")
+        self.assertEqual(
+            report["exports"]["sqlite"]["databaseFailures"],
+            [{"path": "jobs.db", "status": "stale", "verifiedAt": 1700000000}],
+        )
+        with self.assertRaises(SystemExit) as exit_context:
+            exports.check(self.report)
+        self.assertTrue(exit_context.exception.code)
+        self.assertEqual(self._sha256(self.exported_jobs), good_jobs_sha)
+        self.assertEqual(self._sha256(self.exported_sample), good_sample_sha)
 
 
 unittest.main()
