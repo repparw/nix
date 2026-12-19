@@ -76,7 +76,6 @@
 
             containers.jellyfin = servicesLib.mkContainer {
               inherit cfg;
-              name = "jellyfin";
               privateUsers = "pick";
               forwardPorts = [
                 {

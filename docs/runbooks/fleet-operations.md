@@ -14,12 +14,12 @@ Implementation belongs in [auto-upgrade.nix](../../modules/aspects/auto-upgrade.
 and the owning Nix modules. This page records failure semantics that cannot
 safely be inferred from a successful exit code or a Nix generation.
 
-## Retained failures and health
+## Failed units and health
 
-A failed scheduled job leaves evidence in `/var/lib/fleet-unit-state/` until
-the job succeeds. `systemctl reset-failed` does not clear that evidence.
-A missing success stamp means the job has never been observed succeeding,
-not that it is healthy.
+Failed units are reported from live systemd state (`systemctl list-units --state=failed`);
+historical failure tracking across reboots lives in Grafana. A missing backup
+success stamp (`/var/lib/fleet-unit-state/.success/restic-backups-offsite.service`)
+means the job has never been observed succeeding, not that it is healthy.
 
 `fleet health probe --strict` measures deployment readiness; it does not
 require Grafana Cloud availability or unrelated scheduled jobs to pass.
