@@ -121,12 +121,6 @@
       {
         imports = [ (modulesPath + "/installer/scan/not-detected.nix") ];
 
-        modules.fleet-unit-state.retainedJobs = [
-          "btrfs-health-root"
-          "btrfs-scrub@"
-          "jellyfin-backup"
-        ];
-
         nix.settings = {
           max-jobs = 2;
           cores = 3;
