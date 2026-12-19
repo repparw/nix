@@ -28,6 +28,16 @@ LOG_F = CFG + "/tplink_visitor_events.log"
 NEW_VISIT_GAP = 900  # seconds since departure -> new visit
 PENDING_REPROMPT = 86400  # re-arm identification prompt once a day
 MAX_LOG = 4000
+MAX_LOG_BYTES = MAX_LOG * 200
+PERSON_TEMPLATE = (
+    "{% set ns = namespace(items=[]) %}"
+    "{% for s in states.person %}"
+    '{% set ns.items = ns.items + [{"entity_id": s.entity_id, '
+    '"friendly_name": s.attributes.get("friendly_name") or "", '
+    '"device_trackers": s.attributes.get("device_trackers") or []}] %}'
+    "{% endfor %}"
+    "{{ ns.items | to_json }}"
+)
 FAMILY_LABEL = "tptk_family"
 VISITOR_LABEL = "tptk_visitor"
 IGNORED_LABEL = "tptk_ignored"
@@ -54,10 +64,16 @@ def save(path, data):
 
 def log(msg):
     try:
-        lines = open(LOG_F).read().splitlines() if os.path.exists(LOG_F) else []
-        lines.append(time.strftime("%F %T ") + msg)
-        with open(LOG_F, "w") as f:
-            f.write("\n".join(lines[-MAX_LOG:]) + "\n")
+        line = time.strftime("%F %T ") + msg + "\n"
+        with open(LOG_F, "a") as f:
+            f.write(line)
+        if os.path.getsize(LOG_F) > MAX_LOG_BYTES:
+            with open(LOG_F) as f:
+                lines = f.read().splitlines()
+            tmp = LOG_F + ".tmp"
+            with open(tmp, "w") as f:
+                f.write("\n".join(lines[-MAX_LOG:]) + "\n")
+            os.replace(tmp, LOG_F)
     except Exception:
         pass
 
@@ -107,8 +123,10 @@ def clean(name):
 import jwt, requests
 
 
+@cache
 def ha_token():
-    auth = json.load(open(CFG + "/.storage/auth"))["data"]
+    with open(CFG + "/.storage/auth") as f:
+        auth = json.load(f)["data"]
     admins = {
         u["id"]
         for u in auth["users"]
@@ -178,26 +196,45 @@ def ha_entity_update(entity_id, name=None, labels=None):
     tracker_registry.cache_clear()
 
 
+def _parse_people(items):
+    if not isinstance(items, list):
+        raise ValueError("expected list")
+    people = {}
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("expected dict")
+        entity_id = item.get("entity_id", "")
+        if not isinstance(entity_id, str) or not entity_id.startswith("person."):
+            continue
+        attrs = item["attributes"] if isinstance(item.get("attributes"), dict) else item
+        trackers = attrs.get("device_trackers") or []
+        if not isinstance(trackers, list):
+            raise ValueError("invalid device_trackers")
+        name = clean(attrs.get("friendly_name") or entity_id.split(".", 1)[1])
+        for tracker in trackers:
+            people[tracker] = name
+    return people
+
+
+@cache
 def person_map():
     """Return {tracker entity: person name} for every person entity."""
-    people = {}
     try:
-        states = ha_request("GET", "/api/states").json()
-        if isinstance(states, dict):
-            states = [states]
-        for state in states:
-            entity_id = state.get("entity_id", "")
-            if not entity_id.startswith("person."):
-                continue
-            name = clean(
-                state.get("attributes", {}).get("friendly_name")
-                or entity_id.split(".", 1)[1]
-            )
-            for tracker in state.get("attributes", {}).get("device_trackers", []):
-                people[tracker] = name
+        resp = ha_request("POST", "/api/template", {"template": PERSON_TEMPLATE})
+        if resp.status_code != 200:
+            raise RuntimeError(f"HTTP {resp.status_code}")
+        return _parse_people(json.loads(resp.text))
+    except Exception:
+        pass
+    try:
+        resp = ha_request("GET", "/api/states")
+        if resp.status_code != 200:
+            raise RuntimeError(f"HTTP {resp.status_code}")
+        states = resp.json()
+        return _parse_people([states] if isinstance(states, dict) else states)
     except Exception as e:
         log(f"person lookup failed: {type(e).__name__}")
-    return people
+        return {}
 
 
 def linked_person(entity, people=None):
@@ -257,8 +294,9 @@ def set_state(entity, value):
         raise RuntimeError(f"Helper update failed: HTTP {code}")
 
 
-def refresh_review(st):
-    people = person_map()
+def reconcile_devices(st, people=None):
+    if people is None:
+        people = person_map()
     for mac, d in st["devices"].items():
         entity, _, labels = lookup_entity(mac)
         if entity:
@@ -266,13 +304,21 @@ def refresh_review(st):
         d["last_classified"] = classify_device(d, labels, entity, people)
         if d["last_classified"] != "none":
             d.pop("pending_since", None)
-    save(STATE_F, st)
+
+
+def sync_review_helper(st):
     pending = [
         f"{d['name']} (visit {d['visits']})"
         for d in st["devices"].values()
         if d.get("last_classified") == "none" and d.get("visits", 0) >= 2
     ]
     set_state("input_text.tptk_review", "; ".join(pending)[:250] or "clear")
+
+
+def refresh_review(st, people=None):
+    reconcile_devices(st, people)
+    save(STATE_F, st)
+    sync_review_helper(st)
 
 
 def arrival(mac, name, first=False):
@@ -328,6 +374,7 @@ def arrival(mac, name, first=False):
                 "Tap the reply field and type the name.",
             )
         d["last_visit_notified"] = now if title else d.get("last_visit_notified", 0)
+    reconcile_devices(st, people)
     save(STATE_F, st)
     if title:
         macid = norm_mac(mac)
@@ -344,7 +391,7 @@ def arrival(mac, name, first=False):
             else None
         )
         notify(title, message, acts, "tptk_" + macid if acts else None)
-    refresh_review(st)
+    sync_review_helper(st)
     print(json.dumps({"visit": visit, "visits": n, "classified": classified}))
 
 
@@ -484,7 +531,6 @@ def classify(action, target, name=""):
                 d["entity"] = entity
                 d["labels"] = keep
     d.pop("pending_since", None)
-    save(STATE_F, st)
     refresh_review(st)
     clear_prompt(target)
     print("Classification saved")
@@ -507,7 +553,6 @@ def mark_visitor(target):
             d["entity"] = entity
             d["labels"] = keep
     d.pop("pending_since", None)
-    save(STATE_F, st)
     refresh_review(st)
     print("Device marked as guest")
 
