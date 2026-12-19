@@ -21,8 +21,6 @@ historical failure tracking across reboots lives in Grafana. A missing backup
 success stamp (`/var/lib/fleet-unit-state/.success/restic-backups-offsite.service`)
 means the job has never been observed succeeding, not that it is healthy.
 
-The standalone `fleet-health-probe --strict` skips Grafana Cloud availability
-and general failed-unit snapshots. It is not an auto-upgrade gate.
 Missing telemetry and unreachable hosts are _unknown_, not green. Consult
 [monitoring](monitoring.md) before deciding an alert has been resolved.
 

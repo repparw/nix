@@ -20,6 +20,7 @@ test('host evaluations fold into configuration and sops-files leaves lightweight
   for (const host of ['alpha', 'pi', 'epsilon'])
     assert.doesNotMatch(configuration.checks, new RegExp(`(^|\\s)!${host}(\\s|$)`));
   assert.match(configuration.checks, /(^|\s)!host-persistence-vm(\s|$)/);
+  assert.doesNotMatch(configuration.checks, /(^|\s)!pre-commit(\s|$)/);
 });
 
 test('documentation-only PRs select only formatting and documentation checks', () => {
@@ -60,7 +61,6 @@ test('persistence, recovery, boot and CI infrastructure changes run the VM', () 
 test('watcher tests run only for relevant changes', () => {
   for (const path of [
     'flake.lock', 'modules/aspects/upstream/watchers.json',
-    '.github/upstream/cleanup/tasks-org.patch',
     '.github/scripts/upstream-publish.py', '.github/scripts/upstream-readiness.test.py', '.github/scripts/upstream_cleanup.py',
     'modules/aspects/upstream/tasks-org.nix', '.github/workflows/lock-update.yml',
     '.github/workflows/revision-validation.yml', '.github/scripts/ci-impact.mjs',

@@ -54,11 +54,6 @@ let
         default = false;
         description = "Have Glance probe the public route instead of the backend.";
       };
-      probePublicRoute = mkOption {
-        type = types.bool;
-        default = false;
-        description = "Probe the backend locally and separately verify the public route through publicEdgeHost (for tunneled services).";
-      };
       lanEdge = mkOption {
         type = types.bool;
         default = false;
@@ -81,9 +76,6 @@ let
         (service.hostname != null && service.port == null)
         || (service.monitor && (service.hostname == null || service.port == null))
         || (service.healthcheck != null && (service.hostname == null || service.port == null))
-        || (
-          service.probePublicRoute && (!service.monitor || service.hostname == null || service.port == null)
-        )
       ) definitions;
       invalidHostnames = lib.attrNames (
         lib.filterAttrs (_: service: !hasValidHostname service.hostname) definitions
