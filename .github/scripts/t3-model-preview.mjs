@@ -6,19 +6,18 @@ const ROUTERS = new Set(["openrouter/free", "openrouter/openrouter/free"]);
 const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const str = (x) => (typeof x === "string" ? x.trim() : "");
 const nonneg = (x) => Number.isFinite(x) && x >= 0;
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-const tie = (a, b) =>
+const byQuality = (a, b) =>
+  b.quality - a.quality ||
+  a.costPerTask - b.costPerTask ||
   (a.seconds != null && b.seconds != null
     ? a.seconds - b.seconds
     : (b.seconds != null) - (a.seconds != null)) ||
-  cmpStr(a.id, b.id) ||
-  cmpStr(a.effort, b.effort);
-const byQuality = (a, b) =>
-  b.quality - a.quality || a.costPerTask - b.costPerTask || tie(a, b);
+  cmp(a.id, b.id) ||
+  cmp(a.effort, b.effort);
 
 function pickHssp(frontier, minQ, maxCost) {
-  if (!frontier.length) return [];
   const pos = frontier.map((m) => m.costPerTask).filter((c) => c > 0);
   const floor = pos.length ? Math.min(...pos) / 2 : 1;
   const logC = (m) => Math.log(m.costPerTask > 0 ? m.costPerTask : floor);
@@ -39,6 +38,23 @@ function pickHssp(frontier, minQ, maxCost) {
   return best ?? [frontier.reduce((a, b) => (area1(b) > area1(a) + 1e-12 ? b : a))];
 }
 
+function selectPicks(eligible, minQ, maxCost) {
+  if (!eligible.length) return [];
+  const costs = eligible.map((m) => m.costPerTask);
+  if (Math.min(...costs) === Math.max(...costs)) {
+    const seen = new Set();
+    return [...eligible]
+      .sort(byQuality)
+      .filter((m) => !seen.has(m.id) && (seen.add(m.id), true))
+      .slice(0, 2);
+  }
+  let best = -Infinity;
+  const frontier = [...eligible]
+    .sort((a, b) => a.costPerTask - b.costPerTask || byQuality(a, b))
+    .filter((m) => m.quality > best && ((best = m.quality), true));
+  return pickHssp(frontier, minQ, maxCost);
+}
+
 export function previewModels(snapshot) {
   if (!isObj(snapshot)) throw new Error("Expected a snapshot object");
   const benchmark = str(snapshot.benchmark);
@@ -50,15 +66,12 @@ export function previewModels(snapshot) {
   let globalMaxQ = -Infinity;
 
   for (const pool of snapshot.pools) {
-    if (!isObj(pool)) throw new Error("Invalid or duplicate quota pool");
-    const name = str(pool.name);
-    const hasQ = pool.minQuality != null, hasR = pool.minQualityRatio != null;
-    if (!name || seenPools.has(name) || !UNITS.has(pool.costUnit) ||
-        (!hasQ && !hasR) ||
+    const name = isObj(pool) ? str(pool.name) : "";
+    const hasQ = pool?.minQuality != null, hasR = pool?.minQualityRatio != null;
+    if (!name || seenPools.has(name) || !UNITS.has(pool.costUnit) || (!hasQ && !hasR) ||
         (hasQ && (!nonneg(pool.minQuality) || pool.minQuality > 100)) ||
         (hasR && (!nonneg(pool.minQualityRatio) || pool.minQualityRatio > 1)) ||
-        !nonneg(pool.maxCost) ||
-        (pool.defaultEffort != null && !str(pool.defaultEffort)) ||
+        !nonneg(pool.maxCost) || (pool.defaultEffort != null && !str(pool.defaultEffort)) ||
         !Array.isArray(pool.models)) {
       throw new Error("Invalid or duplicate quota pool");
     }
@@ -113,27 +126,7 @@ export function previewModels(snapshot) {
       (m) => (!hasDef.has(m.id) || !m.nonDefaultEffort) &&
         m.quality >= minQ && m.costPerTask <= p.maxCost,
     );
-
-    let picks = [];
-    if (eligible.length) {
-      const costs = eligible.map((m) => m.costPerTask);
-      if (Math.min(...costs) === Math.max(...costs)) {
-        const seenIds = new Set();
-        for (const m of [...eligible].sort(byQuality)) {
-          if (seenIds.has(m.id)) continue;
-          seenIds.add(m.id);
-          picks.push(m);
-          if (picks.length === 2) break;
-        }
-      } else {
-        let best = -Infinity;
-        const frontier = [...eligible]
-          .sort((a, b) => a.costPerTask - b.costPerTask || byQuality(a, b))
-          .filter((m) => (m.quality > best ? ((best = m.quality), true) : false));
-        picks = pickHssp(frontier, minQ, p.maxCost);
-      }
-    }
-
+    const picks = selectPicks(eligible, minQ, p.maxCost);
     const kept = new Set([...p.manual, ...p.unreviewed, ...picks.map((m) => m.id)]);
     const hides = new Set([
       ...p.manualHides,
