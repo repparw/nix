@@ -12,9 +12,17 @@ tags: [architecture, services, proxy, authentication]
 [The ingress policy](../../modules/_services/ingress-policy.nix) generates
 Traefik routes and the service inputs for [Cloudflare Access](../../infra/cloudflare/).
 Keep these in sync so that a protected route cannot reach the backend through
-an unprotected entry point. Cloudflare Access checks the user's identity.
-The tunnel connector validates the token for the specific application before
-forwarding it to Traefik's loopback listener. A header alone cannot prove identity.
+an unprotected entry point. Cloudflare Access checks the user's identity, and `cloudflared` cryptographically
+verifies `Cf-Access-Jwt-Assertion` against each protected application's audience
+before forwarding to Traefik's loopback `tunnel` entrypoint (`127.0.0.1:8443`).
+An `nftables` `output` rule restricts `127.0.0.1:8443` to the dedicated
+`cloudflared` system user (`meta skuid`) and restricts host-originated
+connections to identity-trusting container listeners (`miniflux`, `paperless`)
+to the `traefik` service user, so unrelated local processes cannot reach
+protected routers or those backends directly with forged headers. Traefik
+enforces the expected Access headers, maps the owner email to `Remote-User` for
+Miniflux, strips `Remote-User` on other protected routes, and strips all
+identity headers on bypass and healthcheck routes.
 
 Authentication exceptions and health-check bypasses are security decisions.
 Before you broaden one, review its intended consumers and its explicit route and
