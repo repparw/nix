@@ -45,8 +45,8 @@ Use [host recovery](host-recovery.md) and
 
 Hosts trust the `deploy` branch. Only CI should advance it to a validated
 commit on `main`. Promotion does not wait for Cachix because `main-packages`
-filters pushes by path and starts after lock updates finish. A cache miss
-can make a host build locally.
+runs asynchronously on path-filtered pushes to `main`. A cache miss can make
+a host build locally.
 
 A failed activation or `sshd`/`tailscaled` health check triggers live-switch
 rollback. Investigate application failures separately.
