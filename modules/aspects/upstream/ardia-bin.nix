@@ -179,8 +179,11 @@ in
   # separate from the side-by-side trial in repparw/nix#805
   # (modules/_packages/ardia.nix), which this overlay does not replace.
   den.aspects.gui.provides.browser.nixos.nixpkgs.overlays = [
-    (final: _prev: {
-      ardia-bin = final.callPackage ardiaBin { };
-    })
+    (
+      final: prev:
+      prev.lib.optionalAttrs (!(prev ? ardia-bin)) {
+        ardia-bin = final.callPackage ardiaBin { };
+      }
+    )
   ];
 }
