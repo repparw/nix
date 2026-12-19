@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -107,6 +108,85 @@ class ExportsTest(unittest.TestCase):
             (self.source / ".export-complete").write_text("verified\n")
             self.assertEqual(self.run_exports({"home": home})["status"], "complete")
         exports.check(self.report)
+
+    def write_complete_status(self, databases=None):
+        status = self.source / ".export-status.json"
+        status.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "status": "complete",
+                    "databases": databases if databases is not None else {},
+                    "failures": [],
+                }
+            )
+        )
+        marker = self.source / ".export-complete"
+        marker.write_text("verified\n")
+        return status, marker, self.spec | {"statusFile": str(status)}
+
+    def test_stale_status_file_fails_export(self):
+        status, _, home = self.write_complete_status()
+        stale = time.time() - exports.MAX_STATUS_AGE_SECONDS - 60
+        os.utime(status, (stale, stale))
+        with patch.object(exports.subprocess, "run"):
+            report = self.run_exports({"home": home})
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["exports"]["home"]["status"], "failed")
+        with self.assertRaises(SystemExit):
+            exports.check(self.report)
+
+    def test_stale_completion_marker_fails_export(self):
+        _, marker, home = self.write_complete_status()
+        stale = time.time() - exports.MAX_STATUS_AGE_SECONDS - 60
+        os.utime(marker, (stale, stale))
+        with patch.object(exports.subprocess, "run"):
+            report = self.run_exports({"home": home})
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["exports"]["home"]["status"], "failed")
+        with self.assertRaises(SystemExit):
+            exports.check(self.report)
+
+    def test_missing_declared_database_fails_export(self):
+        _, _, home = self.write_complete_status({"jobs.db": {"status": "ok"}})
+        with patch.object(exports.subprocess, "run"):
+            report = self.run_exports({"home": home})
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["exports"]["home"]["status"], "failed")
+        with self.assertRaises(SystemExit):
+            exports.check(self.report)
+
+        db = self.source / "jobs.db"
+        db.write_bytes(b"sqlite-data")
+        old_mtime = time.time() - exports.MAX_STATUS_AGE_SECONDS * 10
+        os.utime(db, (old_mtime, old_mtime))
+        with patch.object(exports.subprocess, "run"):
+            report = self.run_exports({"home": home})
+        self.assertEqual(report["status"], "complete")
+        exports.check(self.report)
+
+    def test_empty_declared_database_fails_export(self):
+        (self.source / "jobs.db").write_bytes(b"")
+        _, _, home = self.write_complete_status({"jobs.db": {"status": "ok"}})
+        with patch.object(exports.subprocess, "run"):
+            report = self.run_exports({"home": home})
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["exports"]["home"]["status"], "failed")
+        with self.assertRaises(SystemExit):
+            exports.check(self.report)
+
+    def test_database_path_traversal_fails_export(self):
+        outside = self.root / "outside.db"
+        outside.write_bytes(b"secret")
+        for bad_path in ("../outside.db", str(outside), ""):
+            with self.subTest(bad_path=bad_path):
+                _, _, home = self.write_complete_status({bad_path: {"status": "ok"}})
+                with patch.object(exports.subprocess, "run"):
+                    report = self.run_exports({"home": home})
+                self.assertEqual(report["status"], "incomplete")
+                self.assertEqual(report["exports"]["home"]["status"], "failed")
+                with self.assertRaises(SystemExit):
+                    exports.check(self.report)
 
     def test_runs_exports_in_parallel_with_deterministic_order(self):
         declarations = {
