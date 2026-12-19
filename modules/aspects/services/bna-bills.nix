@@ -26,9 +26,16 @@
           ${
             if mail.deliver then
               ''
-                intake collect |
-                  ${process} --write --archive-ready --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3 |
-                  intake archive
+                status=0
+                ready=$(
+                  intake collect |
+                    ${process} --write --archive-ready --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3
+                ) || status=$?
+                trimmed=''${ready//[[:space:]]/}
+                if [[ -n "$trimmed" && "$trimmed" != "[]" ]]; then
+                  printf '%s\n' "$ready" | intake archive
+                fi
+                exit "$status"
               ''
             else
               ''
