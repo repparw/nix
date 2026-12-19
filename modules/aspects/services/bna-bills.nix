@@ -17,7 +17,8 @@
         runtimeInputs = [
           pkgs.python3
           pkgs.util-linux
-        ];
+        ]
+        ++ lib.optional mail.deliver pkgs.jq;
         text = ''
           intake() {
             /run/current-system/sw/bin/nixos-container run paperless -- paperless-manage shell -v 0 -c \
@@ -30,10 +31,16 @@
                   ${process} --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3 --uid-validity ${toString mail.uidValidity} "$@"
                 }
                 after_uid="$(reminders --watermark ${toString mail.afterUid})"
-                intake collect "$after_uid" |
-                  reminders --write --archive-ready |
-                  intake archive "$after_uid" |
-                  reminders --commit
+                collected="$(intake collect "$after_uid")"
+                status=0
+                batch="$(printf '%s\n' "$collected" | reminders --write --archive-ready)" || status=$?
+                if [[ -n "$batch" ]]; then
+                  if printf '%s\n' "$batch" | jq -e '.ready | length > 0' >/dev/null; then
+                    batch="$(printf '%s\n' "$batch" | intake archive "$after_uid")"
+                  fi
+                  printf '%s\n' "$batch" | reminders --commit
+                fi
+                exit "$status"
               ''
             else
               ''
