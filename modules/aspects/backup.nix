@@ -293,7 +293,7 @@
             script =
               let
                 discordNotify =
-                  (import ../_services/lib.nix { inherit lib pkgs; }).mkDiscordNotify pkgs
+                  (import ../_services/lib.nix { inherit lib pkgs; }).mkDiscordNotify
                     config.modules.services.discordChannelId;
               in
               ''

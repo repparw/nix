@@ -41,12 +41,24 @@
           ];
           text = ''
             set -euo pipefail
-            key=$(cat ${jellyfinBackupKeyFile})
+            key=$(cat ${lib.escapeShellArg jellyfinBackupKeyFile})
+            key="''${key%$'\r'}"
+            if [ -z "$key" ]; then
+              echo "jellyfin-create-backup: backup key is empty" >&2
+              exit 1
+            fi
+            case "$key" in
+              *$'\n'* | *$'\r'*)
+                echo "jellyfin-create-backup: backup key contains invalid control characters" >&2
+                exit 1
+                ;;
+            esac
             response=$(curl -fsS -X POST \
-              -H "Authorization: MediaBrowser Client=Backup, Device=JellyfinBackup, DeviceId=jellyfin-backup, Version=1, Token=$key" \
+              --header @- \
               -H "Content-Type: application/json" \
               -d '{}' \
-              ${servicesLib.serviceUrl cfg config "jellyfin"}/Backup/Create)
+              ${servicesLib.serviceUrl cfg config "jellyfin"}/Backup/Create \
+              <<< "Authorization: MediaBrowser Client=Backup, Device=JellyfinBackup, DeviceId=jellyfin-backup, Version=1, Token=$key")
             path=$(jq -er '.Path | strings | select(length > 0)' <<< "$response")
             filename=$(basename "$path")
             case "$filename" in
@@ -76,7 +88,6 @@
 
             containers.jellyfin = servicesLib.mkContainer {
               inherit cfg;
-              name = "jellyfin";
               privateUsers = "pick";
               forwardPorts = [
                 {
