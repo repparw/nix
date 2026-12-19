@@ -98,17 +98,6 @@
                 clock_format = "%a %d %b %R";
                 weather_indicator = "None";
               };
-              settings = {
-                CustomButton = [
-                  {
-                    name = "Night Light";
-                    icon = "";
-                    command = "systemctl --user toggle wlsunset";
-                    status_command = "systemctl --user is-active wlsunset";
-                    tooltip = "Toggle wlsunset night light";
-                  }
-                ];
-              };
               appearance = {
                 style = "Islands";
                 opacity = 1.0;
