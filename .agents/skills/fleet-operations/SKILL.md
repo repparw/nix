@@ -43,10 +43,6 @@ If Grafana is unavailable or lagging, get the expected hosts from
 Report the timestamp per host; mark stale, missing, unreadable, or unreachable
 data as unknown. For live details, inspect the relevant units directly.
 
-For an active endpoint check, run `fleet-health-probe` directly on Pi.
-`--strict` skips general failed-unit snapshots and Grafana Cloud availability;
-it is not part of host auto-upgrade or rollback.
-
 Read [monitoring](../../../docs/runbooks/monitoring.md) for missing telemetry.
 
 ## Run a requested backup and establish completeness
