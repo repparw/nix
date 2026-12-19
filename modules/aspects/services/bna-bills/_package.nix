@@ -32,7 +32,6 @@ in
         cp ${./paperless_reminders.py} paperless_reminders.py
         cp ${./paperless_mail_intake.py} paperless_mail_intake.py
         cp ${./test_paperless_reminders.py} test_paperless_reminders.py
-        cp ${../bna-bills.nix} bna-bills.nix
         python3 test_paperless_reminders.py ./bna_bills.py
         touch $out
       '';
