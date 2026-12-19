@@ -181,6 +181,32 @@ class CrashIngestTests(unittest.TestCase):
             [{"event_id": "1" * 64}, {"event_id": "2" * 64}],
         )
 
+        partial = [
+            event(identity="3", pid=13),
+            event(identity="4", host="unknown"),
+        ]
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(triage_path),
+                "ingest",
+                "--home",
+                str(self.home),
+                "--batch",
+            ],
+            input=b"\n".join(json.dumps(v).encode() for v in partial) + b"\n",
+            capture_output=True,
+            env=env,
+        )
+        self.assertEqual(res.returncode, 1)
+        self.assertEqual(
+            [json.loads(line) for line in res.stdout.splitlines()],
+            [{"event_id": "3" * 64}],
+        )
+        self.assertEqual(json.loads(res.stderr), {"error": "ValueError"})
+        self.assertTrue((self.home / "crash/inbox" / ("3" * 64 + ".json")).is_file())
+        self.assertFalse((self.home / "crash/inbox" / ("4" * 64 + ".json")).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

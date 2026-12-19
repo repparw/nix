@@ -112,7 +112,7 @@ def ingest_event(home, raw, namespace, decode):
     return {"event_id": event_id}
 
 
-def ingest_batch(home, lines, namespace, decode, max_batch=MAX_BATCH):
+def ingest_batch(home, lines, namespace, decode, max_batch=MAX_BATCH, on_ack=None):
     inbox, receipts = _prepare_queue(home, namespace)
     acks = []
     stored_new = False
@@ -130,4 +130,7 @@ def ingest_batch(home, lines, namespace, decode, max_batch=MAX_BATCH):
         if stored_new:
             _fsync_dir(receipts)
             _fsync_dir(inbox)
+        if on_ack is not None:
+            for ack in acks:
+                on_ack(ack)
     return acks

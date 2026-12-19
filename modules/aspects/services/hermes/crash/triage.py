@@ -87,8 +87,8 @@ def ingest(home, raw):
     return ingest_event(home, raw, "crash", decode)
 
 
-def ingest_batch(home, lines):
-    return _ingest_batch(home, lines, "crash", decode)
+def ingest_batch(home, lines, on_ack=None):
+    return _ingest_batch(home, lines, "crash", decode, on_ack=on_ack)
 
 
 def main():
@@ -103,8 +103,11 @@ def main():
     os.umask(0o077)
     if args.batch:
         lines = iter(lambda: sys.stdin.buffer.readline(MAX_BYTES + 2), b"")
-        for ack in ingest_batch(home, lines):
-            print(json.dumps(ack, sort_keys=True))
+        ingest_batch(
+            home,
+            lines,
+            on_ack=lambda ack: print(json.dumps(ack, sort_keys=True), flush=True),
+        )
     else:
         result = ingest(home, sys.stdin.buffer.read(MAX_BYTES + 1))
         print(json.dumps(result, sort_keys=True))
