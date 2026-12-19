@@ -56,5 +56,4 @@ let
 in
 {
   den.aspects.desktop.nixos.nixpkgs.overlays = [ overlay ];
-  den.aspects.activity-tracking.provides.server.nixos.nixpkgs.overlays = [ overlay ];
 }

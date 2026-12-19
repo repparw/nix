@@ -29,25 +29,13 @@
           cfg = config.modules.services;
           servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
           hassPort = 8123;
-          presenceSource = ../../_services/lan-presence;
-          presenceDir = "/var/lib/lan-presence";
         in
         {
-          imports = [ ../../_services/lan-presence-host.nix ];
-
           networking.firewall.interfaces.eth0.allowedTCPPorts = [ hassPort ];
 
-          # The bind mount only grants the container access if its hass GID is
-          # the same one the host service writes the snapshot with.
-          assertions = [
-            {
-              assertion =
-                config.users.groups.hass.gid == config.containers.homeassistant.config.users.groups.hass.gid;
-              message = "lan-presence host group must match the Home Assistant container hass group";
-            }
-          ];
           containers.homeassistant = servicesLib.mkContainer {
             inherit cfg;
+            extraOptions.macvlans = [ "eth0" ];
             forwardPorts = [
               {
                 containerPort = hassPort;
@@ -59,32 +47,51 @@
               hostPath = "/home/repparw/services/hass";
               isReadOnly = false;
             };
-            bindMounts.${presenceDir} = {
-              hostPath = presenceDir;
-              isReadOnly = true;
-            };
             extraConfig =
               { pkgs, ... }:
-              let
-                lanPresence = pkgs.buildHomeAssistantComponent {
-                  owner = "repparw";
-                  domain = "lan_presence";
-                  version = "1.0.0";
-                  src = presenceSource;
-                };
-                visitorPython = pkgs.python3.withPackages (ps: [
-                  ps.aiohttp
-                  ps.pyjwt
-                  ps.requests
-                ]);
-              in
               {
-                # The nspawn unit PATH omits system packages, so the
-                # ssh binary must be added to the service path explicitly.
-                systemd.services.home-assistant.path = [ pkgs.openssh ];
-                environment.etc."lan-presence/visitor".source = pkgs.writeShellScript "lan-presence-visitor" ''
-                  exec ${visitorPython}/bin/python3 ${presenceSource}/tplink_visitors.py "$@"
-                '';
+                networking = {
+                  useNetworkd = true;
+                  firewall.interfaces.host0.allowedTCPPorts = [ hassPort ];
+                };
+
+                # Secondary LAN macvlan for L2 ARP presence (nmap_tracker) and
+                # local discovery. Keep default route and DNS on host0 so
+                # reverse-proxy and internet traffic stay on the private veth.
+                systemd.network = {
+                  enable = true;
+                  networks."40-mv-eth0" = {
+                    matchConfig.Name = "mv-eth0";
+                    linkConfig = {
+                      MACAddress = "02:68:61:73:73:01";
+                      RequiredForOnline = false;
+                    };
+                    networkConfig = {
+                      DHCP = "ipv4";
+                      IPv6AcceptRA = false;
+                      LinkLocalAddressing = "no";
+                    };
+                    dhcpV4Config = {
+                      ClientIdentifier = "mac";
+                      UseDNS = false;
+                      UseRoutes = false;
+                      UseGateway = false;
+                      UseNTP = false;
+                    };
+                  };
+                };
+
+                # The nspawn unit PATH omits system packages, so ssh and nmap
+                # must be added explicitly. NMAP_PRIVILEGED tells nmap to use
+                # the CAP_NET_RAW/CAP_NET_ADMIN ambient capabilities that the
+                # nixpkgs home-assistant module grants for nmap_tracker.
+                systemd.services.home-assistant = {
+                  path = [
+                    pkgs.openssh
+                    pkgs.nmap
+                  ];
+                  environment.NMAP_PRIVILEGED = "1";
+                };
 
                 services.home-assistant = {
                   enable = true;
@@ -94,6 +101,7 @@
                     "wake_on_lan"
                     "google_assistant"
                     "met"
+                    "nmap_tracker"
                     "radio_browser"
                     "google_translate"
                     "tuya"
@@ -109,7 +117,6 @@
                   # preStart `ln -fns` fail on the next restart. Their Python
                   # runtime dependencies still live in extraPackages because
                   # NixOS wraps hass with --skip-pip.
-                  customComponents = [ lanPresence ];
                   extraPackages =
                     ps: with ps; [
                       aiogithubapi # hacs
@@ -122,7 +129,6 @@
                       pkgs.openssh
                     ];
                 };
-                networking.firewall.allowedTCPPorts = [ 8123 ];
               };
           };
         };
