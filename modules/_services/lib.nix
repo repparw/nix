@@ -68,9 +68,7 @@ let
       service = cfg.definitions.${name};
       target =
         if service.host != cfg.hostName then
-          "${cfg.hostAddresses.${service.host}}:${
-            toString (if service.publishedPort != null then service.publishedPort else service.port)
-          }"
+          "${cfg.hostAddresses.${service.host}}:${toString service.port}"
         else if
           lib.hasAttr name hostConfig.containers && hostConfig.containers.${name}.localAddress != null
         then
