@@ -52,7 +52,6 @@
               {
                 networking = {
                   useNetworkd = true;
-                  useDHCP = false;
                   firewall.interfaces.host0.allowedTCPPorts = [ hassPort ];
                 };
 
@@ -63,12 +62,14 @@
                   enable = true;
                   networks."40-mv-eth0" = {
                     matchConfig.Name = "mv-eth0";
-                    linkConfig.MACAddress = "02:68:61:73:73:01";
+                    linkConfig = {
+                      MACAddress = "02:68:61:73:73:01";
+                      RequiredForOnline = false;
+                    };
                     networkConfig = {
                       DHCP = "ipv4";
                       IPv6AcceptRA = false;
                       LinkLocalAddressing = "no";
-                      RequiredForOnline = false;
                     };
                     dhcpV4Config = {
                       ClientIdentifier = "mac";
