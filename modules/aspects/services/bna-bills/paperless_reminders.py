@@ -8,6 +8,8 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+import bna_bills
+
 AMOUNT = r"(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}"
 PROVINCIA_VISA_TOTALS = re.compile(
     rf"VENCIMIENTO\s+SALDO\s+\$\s+SALDO\s+U\$S\s+PAGO\s+MIN\.\$\s+PAGO\s+MIN\.U\$S"
@@ -42,13 +44,13 @@ def provincia_email(body):
     return due, re.sub(r"\s+", "", ars[1]) if ars else None, usd[1] if usd else None
 
 
-def reminder_from_statement(engine, slug, statement):
-    if slug in engine.BILLERS:
-        parsed = engine.parse_statement(statement, slug)
-        return engine.build_vtodo_ics(slug, parsed)
+def reminder_from_statement(slug, statement):
+    if slug in bna_bills.BILLERS:
+        parsed = bna_bills.parse_statement(statement, slug)
+        return bna_bills.build_vtodo_ics(slug, parsed)
     if slug == "bapro-visa" and (match := PROVINCIA_VISA_TOTALS.search(statement)):
         raw_due, ars, usd, _minimum = match.groups()
-        due = engine.parse_statement_date(raw_due)
+        due = bna_bills.parse_statement_date(raw_due)
         if due is None:
             raise ValueError("Invalid Banco Provincia Visa due date")
         brand = "Visa"
@@ -61,71 +63,33 @@ def reminder_from_statement(engine, slug, statement):
     if usd and usd != "-,--":
         amounts.append(f"{usd.removesuffix(',00')}usd")
     summary = f"Banco Provincia {brand} - {'+'.join(amounts)}"
-    return task(engine, engine.build_uid(slug, due), summary, due)
+    return bna_bills.build_vtodo(bna_bills.build_uid(slug, due), summary, due)
 
 
-def task(engine, uid, summary, due, description=None):
-    timestamp = engine.datetime.datetime.now(engine.datetime.timezone.utc).strftime(
-        "%Y%m%dT%H%M%SZ"
-    )
-    title = engine.escape_ics_text(summary)
-    lines = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//epsilon//Bill Reminders//EN",
-        "BEGIN:VTODO",
-        f"UID:{uid}",
-        f"DTSTAMP:{timestamp}",
-        f"CREATED:{timestamp}",
-        f"LAST-MODIFIED:{timestamp}",
-        f"SUMMARY:{title}",
-        f"DUE;VALUE=DATE:{due.replace('-', '')}",
-        "STATUS:NEEDS-ACTION",
-        "PRIORITY:5",
-        "CATEGORIES:Bills",
-    ]
-    if description:
-        lines.append(f"DESCRIPTION:{engine.escape_ics_text(description)}")
-    for offset in ("PT0S",) if description else ("-P1D", "PT0S"):
-        lines.extend(
-            [
-                "BEGIN:VALARM",
-                "ACTION:DISPLAY",
-                f"TRIGGER;RELATED=END:{offset}",
-                f"DESCRIPTION:{title}",
-                "END:VALARM",
-            ]
-        )
-    lines.extend(["END:VTODO", "END:VCALENDAR", ""])
-    return {"uid": uid, "ics": "\r\n".join(map(engine.fold_ics_line, lines))}
-
-
-def review_task(engine, statement, reason):
+def review_task(statement, reason):
     source = re.fullmatch(r"mail-([0-9a-f]+)", statement["id"])
     if source is None:
         raise ValueError("Review requires a stable Gmail message ID")
     message_id = source[1]
     received = dt.date.fromisoformat(statement["received_date"]).isoformat()
-    return task(
-        engine,
+    return bna_bills.build_vtodo(
         f"bill-review-{message_id}@epsilon",
         "Review bank statement",
         received,
-        f"{REVIEW_REASONS[reason]}\nhttps://mail.google.com/mail/u/0/#all/{message_id}",
+        description=f"{REVIEW_REASONS[reason]}\nhttps://mail.google.com/mail/u/0/#all/{message_id}",
+        alarm_triggers=("PT0S",),
     )
 
 
-def decide(engine, statement):
+def decide(statement):
     if reason := statement.get("reason"):
-        return review_task(engine, statement, reason), True
+        return review_task(statement, reason), True
     try:
-        return reminder_from_statement(
-            engine, statement["slug"], statement["text"]
-        ), False
+        return reminder_from_statement(statement["slug"], statement["text"]), False
     except ValueError:
         if "received_date" not in statement:
             raise
-        return review_task(engine, statement, "unrecognized-layout"), True
+        return review_task(statement, "unrecognized-layout"), True
 
 
 def calendar_request(calendar, username, password, uid, method, data=None):
@@ -203,12 +167,10 @@ def deliver(ledger, reminder, review):
 
 def main():
     import argparse
-    import importlib.util
     import json
     import sys
 
     cli = argparse.ArgumentParser()
-    cli.add_argument("engine", help="Path to epsilon's Banco Nación statement parser")
     cli.add_argument("--write", action="store_true")
     cli.add_argument("--ledger", help="SQLite ledger of delivered reminder IDs")
     cli.add_argument("--archive-ready", action="store_true")
@@ -219,15 +181,12 @@ def main():
     ledger = sqlite3.connect(arguments.ledger) if arguments.write else None
     if ledger is not None:
         ledger.execute("CREATE TABLE IF NOT EXISTS delivered (uid TEXT PRIMARY KEY)")
-    spec = importlib.util.spec_from_file_location("bna_bills", arguments.engine)
-    engine = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(engine)
     failures = 0
     ready = []
     for statement in statements:
         review = bool(statement.get("reason"))
         try:
-            reminder, review = decide(engine, statement)
+            reminder, review = decide(statement)
             if arguments.write:
                 outcome = deliver(ledger, reminder, review)
                 if not review and "mail_uid" in statement:

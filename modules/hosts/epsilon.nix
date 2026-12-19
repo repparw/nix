@@ -65,7 +65,6 @@
         modules.bna-bills = {
           enable = true;
           environmentFile = config.sops.secrets.bnaBillsEnv.path;
-          webhookEnable = false;
           paperlessMail = {
             afterUid = 75995;
             uidValidity = 2;

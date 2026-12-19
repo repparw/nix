@@ -1,32 +1,19 @@
-import importlib.util
+import datetime as dt
+import hashlib
 import json
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
-import sys
 import unittest
-import datetime as dt
-import hashlib
 from email.message import EmailMessage
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-engine_path = Path(sys.argv.pop(1))
-
-
-def load(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-reminders = load("reminders", Path(__file__).with_name("paperless_reminders.py"))
-engine = load("bna_bills", engine_path)
-intake = load(
-    "paperless_mail_intake", Path(__file__).with_name("paperless_mail_intake.py")
-)
+import bna_bills
+import paperless_mail_intake as intake
+import paperless_reminders as reminders
 
 
 class ReminderTests(unittest.TestCase):
@@ -66,14 +53,14 @@ class ReminderTests(unittest.TestCase):
         events = intake.collect(Mailbox(), 40, now, match)
         event = next(events)
         self.assertEqual(event["slug"], "bapro-mastercard")
-        task, review = reminders.decide(engine, event)
+        task, review = reminders.decide(event)
         self.assertFalse(review)
         self.assertEqual(task["uid"], "bill-bapro-mastercard-2026-12@cf-bills")
         self.assertIn("13.240\\,00ars+2usd", task["ics"])
 
         events = intake.collect(Mailbox(), 40, now, lambda slug, checksums: (9, None))
         unreadable = next(events)
-        task, review = reminders.decide(engine, unreadable)
+        task, review = reminders.decide(unreadable)
         self.assertTrue(review)
         self.assertEqual(task["uid"], "bill-review-ff@epsilon")
         self.assertIn("DUE;VALUE=DATE:20261203", task["ics"])
@@ -93,9 +80,7 @@ class ReminderTests(unittest.TestCase):
             [],
         )
 
-        unsupported, review = reminders.decide(
-            engine, {**event, "text": "Unsupported layout"}
-        )
+        unsupported, review = reminders.decide({**event, "text": "Unsupported layout"})
         self.assertTrue(review)
         self.assertEqual(unsupported["uid"], "bill-review-ff@epsilon")
 
@@ -158,17 +143,17 @@ class ReminderTests(unittest.TestCase):
         ]
         for slug, statement, due in cases:
             with self.subTest(slug=slug):
-                result = reminders.reminder_from_statement(engine, slug, statement)
+                result = reminders.reminder_from_statement(slug, statement)
                 self.assertIn(f"DUE;VALUE=DATE:{due}", result["ics"])
                 self.assertEqual(
                     result["uid"],
-                    engine.build_uid(
+                    bna_bills.build_uid(
                         slug,
                         f"{due[:4]}-{due[4:6]}-{due[6:]}",
                     ),
                 )
                 with self.assertRaises(ValueError):
-                    reminders.reminder_from_statement(engine, slug, "")
+                    reminders.reminder_from_statement(slug, "")
 
     def test_watermark_and_read_only_selection(self):
         class Mailbox:
@@ -245,7 +230,6 @@ class DeliveryTests(unittest.TestCase):
         command = [
             sys.executable,
             reminders.__file__,
-            str(engine_path),
             "--ledger",
             str(self.ledger),
             "--archive-ready",

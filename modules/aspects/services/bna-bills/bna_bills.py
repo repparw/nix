@@ -1,30 +1,8 @@
-"""Authenticated BNA credit-card statement webhook: decrypt PDF, push CalDAV VTODO.
+"""Banco Nación credit-card statement parser and shared RFC 5545 VTODO helpers."""
 
-Receives the raw statement email (message/rfc822) or a raw PDF from
-cf-bills-worker, decrypts it with native `pdftotext -upw`, extracts the due
-date and totals deterministically, and PUTs an idempotent RFC 5545 VTODO to
-the tab.digital Nextcloud CalDAV calendar. No local state: idempotency comes
-from the deterministic VTODO UID.
-"""
-
-import argparse
-import base64
 import datetime
-import email
-import email.policy
-import hmac
-import json
-import os
 import re
-from email.parser import BytesParser
-from http.server import BaseHTTPRequestHandler, HTTPServer
-import subprocess
-import sys
-import tempfile
-import urllib.parse
-import urllib.request
 
-MAX_BODY = 12 * 1024 * 1024
 LEAD_DAYS = 5
 MONTH_NAMES = [
     "Jan",
@@ -177,6 +155,63 @@ def build_uid(biller_slug, due_date):
     return f"bill-{biller_slug}-{due_date[:7]}@cf-bills"
 
 
+def build_vtodo(
+    uid,
+    summary,
+    due_date,
+    *,
+    description=None,
+    start_date=None,
+    alarm_triggers=("-P1D", "PT0S"),
+    alarm_related_end=True,
+    prodid="-//epsilon//Bill Reminders//EN",
+    now=None,
+):
+    """Assemble an RFC 5545 VCALENDAR/VTODO reminder with line folding."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    timestamp = now.strftime("%Y%m%dT%H%M%SZ")
+    escaped_summary = escape_ics_text(summary)
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        f"PRODID:{prodid}",
+        "BEGIN:VTODO",
+        f"UID:{uid}",
+        f"DTSTAMP:{timestamp}",
+        f"CREATED:{timestamp}",
+        f"LAST-MODIFIED:{timestamp}",
+        f"SUMMARY:{escaped_summary}",
+    ]
+    if description:
+        lines.append(f"DESCRIPTION:{escape_ics_text(description)}")
+    if start_date:
+        lines.append(f"DTSTART;VALUE=DATE:{start_date.replace('-', '')}")
+    lines.extend(
+        [
+            f"DUE;VALUE=DATE:{due_date.replace('-', '')}",
+            "STATUS:NEEDS-ACTION",
+            "PRIORITY:5",
+            "CATEGORIES:Bills",
+        ]
+    )
+    trigger_prefix = "TRIGGER;RELATED=END:" if alarm_related_end else "TRIGGER:"
+    for trigger in alarm_triggers:
+        lines.extend(
+            [
+                "BEGIN:VALARM",
+                "ACTION:DISPLAY",
+                f"{trigger_prefix}{trigger}",
+                f"DESCRIPTION:{escaped_summary}",
+                "END:VALARM",
+            ]
+        )
+    lines.extend(["END:VTODO", "END:VCALENDAR"])
+    return {
+        "uid": uid,
+        "ics": "\r\n".join(fold_ics_line(line) for line in lines) + "\r\n",
+    }
+
+
 def build_vtodo_ics(
     biller_slug,
     parsed,
@@ -184,8 +219,7 @@ def build_vtodo_ics(
     subject="",
     lead_days=LEAD_DAYS,
 ):
-    """Mirror the worker's buildVtodoIcs so both billers stay one family."""
-    now = now or datetime.datetime.now(datetime.timezone.utc)
+    """Build a VTODO reminder for a parsed Banco Nación credit card statement."""
     due_date = parsed["dueDate"]
     uid = build_uid(biller_slug, due_date)
     year, month = due_date.split("-")[:2]
@@ -203,217 +237,14 @@ def build_vtodo_ics(
         description.append(f"Email subject: {subject}")
     description.append("Parsed via: regex")
 
-    timestamp = now.strftime("%Y%m%dT%H%M%SZ")
-    start_date = subtract_days_iso(due_date, lead_days).replace("-", "")
-    lines = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//cf-bills-epsilon//Nextcloud CalDAV//EN",
-        "BEGIN:VTODO",
-        f"UID:{uid}",
-        f"DTSTAMP:{timestamp}",
-        f"CREATED:{timestamp}",
-        f"LAST-MODIFIED:{timestamp}",
-        f"SUMMARY:{escape_ics_text(summary)}",
-        f"DESCRIPTION:{escape_ics_text(chr(10).join(description))}",
-        f"DTSTART;VALUE=DATE:{start_date}",
-        f"DUE;VALUE=DATE:{due_date.replace('-', '')}",
-        "STATUS:NEEDS-ACTION",
-        "PRIORITY:5",
-        "CATEGORIES:Bills",
-        "BEGIN:VALARM",
-        "ACTION:DISPLAY",
-        "TRIGGER:-P1D",
-        f"DESCRIPTION:{escape_ics_text(summary)}",
-        "END:VALARM",
-        "END:VTODO",
-        "END:VCALENDAR",
-    ]
-    return {
-        "uid": uid,
-        "ics": "\r\n".join(fold_ics_line(line) for line in lines) + "\r\n",
-    }
-
-
-def put_vtodo_to_caldav(caldav_url, username, app_password, uid, ics):
-    """PUT the VTODO to Nextcloud; deterministic UID makes this idempotent."""
-    base = caldav_url.rstrip("/")
-    url = f"{base}/{urllib.parse.quote(uid, safe='')}.ics"
-    auth = base64.b64encode(f"{username}:{app_password}".encode()).decode()
-    request = urllib.request.Request(
-        url,
-        data=ics.encode("utf-8"),
-        method="PUT",
-        headers={
-            "Authorization": f"Basic {auth}",
-            "Content-Type": "text/calendar; charset=utf-8",
-            "User-Agent": "cf-bills-epsilon/1.0",
-        },
+    return build_vtodo(
+        uid,
+        summary,
+        due_date,
+        description="\n".join(description),
+        start_date=subtract_days_iso(due_date, lead_days),
+        alarm_triggers=("-P1D",),
+        alarm_related_end=False,
+        prodid="-//cf-bills-epsilon//Nextcloud CalDAV//EN",
+        now=now,
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        if response.status not in (200, 201, 204):
-            raise OSError(f"CalDAV PUT {response.status}")
-    return url
-
-
-def extract_pdf_bytes(raw_email):
-    """Find the largest PDF attachment in a raw MIME statement email."""
-    message = BytesParser(policy=email.policy.default).parsebytes(raw_email)
-    pdfs = []
-    for part in message.walk():
-        if part.is_multipart():
-            continue
-        filename = part.get_filename() or ""
-        if part.get_content_type() == "application/pdf" or filename.lower().endswith(
-            ".pdf"
-        ):
-            payload = part.get_payload(decode=True)
-            if payload:
-                pdfs.append(payload)
-    if not pdfs:
-        raise ValueError("statement email has no pdf attachment")
-    return max(pdfs, key=len)
-
-
-def pdf_to_text(pdf_bytes, password, pdftotext_bin):
-    """Decrypt the statement PDF with native pdftotext -upw on tmpfs.
-
-    The password is passed as an argv element because pdftotext offers no
-    stdin/fd channel for it; the service runs under its own uid with
-    PrivateTmp on a tmpfs root, and the process is short-lived.
-    """
-    with tempfile.TemporaryDirectory(prefix="bna-bills-") as directory:
-        pdf_path = os.path.join(directory, "statement.pdf")
-        text_path = os.path.join(directory, "statement.txt")
-        with open(pdf_path, "wb") as stream:
-            stream.write(pdf_bytes)
-            os.chmod(stream.name, 0o600)
-        try:
-            subprocess.run(
-                [pdftotext_bin, "-upw", password, pdf_path, text_path],
-                check=True,
-                timeout=60,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except subprocess.CalledProcessError:
-            raise ValueError("pdftotext could not decrypt or decode the statement")
-        except subprocess.TimeoutExpired:
-            raise ValueError("pdftotext timed out on the statement")
-        with open(text_path, "rb") as stream:
-            return stream.read().decode("utf-8", "replace")
-
-
-def process_request(content_type, headers, body, credentials, pdftotext_bin):
-    """Pure request pipeline: returns (status, json_payload)."""
-    biller = headers.get("X-Biller", "")
-    if biller not in BILLERS:
-        raise ValueError("unknown or missing X-Biller metadata")
-    subject = headers.get("X-Subject", "").replace("\r", " ").replace("\n", " ")
-    if content_type == "application/pdf":
-        pdf_bytes = body
-    elif content_type.startswith("message/rfc822"):
-        pdf_bytes = extract_pdf_bytes(body)
-    else:
-        raise ValueError("unsupported content type")
-    text = pdf_to_text(pdf_bytes, credentials["pdf_password"], pdftotext_bin)
-    parsed = parse_statement(text, biller)
-    ics = build_vtodo_ics(biller, parsed, subject=subject)
-    put_vtodo_to_caldav(
-        credentials["caldav_url"],
-        credentials["caldav_user"],
-        credentials["caldav_password"],
-        ics["uid"],
-        ics["ics"],
-    )
-    return 202, {
-        "uid": ics["uid"],
-        "biller": biller,
-        "dueDate": parsed["dueDate"],
-        "arsTotal": parsed.get("arsTotal"),
-        "usdTotal": parsed.get("usdTotal"),
-    }
-
-
-class Handler(BaseHTTPRequestHandler):
-    credentials = None
-    pdftotext_bin = "pdftotext"
-
-    def setup(self):
-        self.request.settimeout(60)
-        super().setup()
-
-    def reply(self, code, payload=None):
-        body = b"" if payload is None else json.dumps(payload).encode()
-        self.send_response(code)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        if body:
-            self.wfile.write(body)
-
-    def do_POST(self):
-        if self.path != "/hooks/bna-bills":
-            return self.reply(404)
-        token = self.credentials["token"]
-        if len(token) < 32 or not hmac.compare_digest(
-            self.headers.get("Authorization", ""), "Bearer " + token
-        ):
-            return self.reply(401)
-        try:
-            if self.headers.get("Transfer-Encoding"):
-                return self.reply(400)
-            length = int(self.headers.get("Content-Length", ""))
-            if not 0 < length <= MAX_BODY:
-                return self.reply(413)
-            content_type = self.headers.get("Content-Type", "")
-            body = self.rfile.read(length)
-            status, payload = process_request(
-                content_type, self.headers, body, self.credentials, self.pdftotext_bin
-            )
-        except ValueError as error:
-            print(f"bna-bills: rejected: {error}", flush=True)
-            return self.reply(422)
-        except OSError:
-            print("bna-bills: upstream error", flush=True)
-            return self.reply(503)
-        print(f"bna-bills: pushed {payload['uid']}", flush=True)
-        self.reply(status, payload)
-
-    def log_message(self, *_):
-        pass
-
-
-def load_credentials(required):
-    credentials = {}
-    for name, key in required:
-        value = os.environ.get(name, "")
-        if not value:
-            print(f"bna-bills: missing required environment: {name}", file=sys.stderr)
-            sys.exit(1)
-        credentials[key] = value
-    return credentials
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=3997)
-    parser.add_argument("--pdftotext", default="pdftotext")
-    args = parser.parse_args()
-    os.umask(0o077)
-    Handler.credentials = load_credentials(
-        [
-            ("BNA_WEBHOOK_TOKEN", "token"),
-            ("BNA_PDF_PASSWORD", "pdf_password"),
-            ("NEXTCLOUD_CALDAV_URL", "caldav_url"),
-            ("NEXTCLOUD_USER", "caldav_user"),
-            ("NEXTCLOUD_APP_PASSWORD", "caldav_password"),
-        ]
-    )
-    Handler.pdftotext_bin = args.pdftotext
-    HTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
-
-
-if __name__ == "__main__":
-    main()
