@@ -1,60 +1,49 @@
 # NixOS infrastructure
 
-Declarative configuration for a three-host Linux fleet spanning a workstation,
-a Raspberry Pi home server, and an aarch64 VPS. The repository combines system
-configuration, service deployment, monitoring, encrypted backups, and operational
-documentation.
-
-## What this demonstrates
-
-- **Infrastructure as code:** NixOS flakes, Home Manager, reusable modules,
-  and pull-based `system.autoUpgrade` with automatic rollback for reproducible
-  host configuration and updates.
-- **Service operations:** systemd services, systemd-nspawn containers, HTTPS
-  ingress, and Cloudflare Access authentication.
-- **Observability and recovery:** fleet monitoring in Grafana Cloud, documented
-  alerting and troubleshooting, and encrypted offsite backups with Restic.
-- **Security and maintenance:** secrets managed with `sops-nix`, distinct
-  public and LAN ingress paths, and runbooks for updates, rollback, and recovery.
-
-This is a personal, actively maintained environment rather than a commercial
-hosting platform. The repository is public; operational secrets are not.
+My NixOS homelab: five hosts, pull-based updates with rollback, and encrypted
+offsite backups.
 
 ## Hosts
 
-| Host      | Role                                                                                                                                           |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `alpha`   | Desktop workstation with backend services, game streaming, and backups                                                                         |
-| `pi`      | Raspberry Pi 5 home server running Home Assistant, LAN HTTPS ingress, fleet monitoring, deployment control, and the free-games claimer         |
-| `epsilon` | aarch64 VPS providing public HTTPS ingress and services including Miniflux, Glance, Hermes, ArchiSteamFarm, and Paperless in nspawn containers |
+| Host | Hardware | Role |
+| --- | --- | --- |
+| `alpha` | x86-64 workstation | Game streaming, backend services, and local workload backups. |
+| `pi` | Raspberry Pi 5 | Home Assistant, LAN HTTPS ingress, service probes, and the free-games claimer. |
+| `epsilon` | Arm VPS | Public HTTPS ingress and services including Miniflux, Glance, Hermes, ArchiSteamFarm, and Paperless. |
+| `mu` | x86-64 OCI VM | Spare host. |
+| `iota` | x86-64 OCI VM | Spare host. |
 
-`beta` is parked: `modules/entities.nix` currently has no host entry for the laptop.
+## How it runs
 
-## Explore the implementation
+- **Deployment:** GitHub Actions promotes validated `main` commits to `deploy`.
+  Hosts pull that branch with `system.autoUpgrade`; the upgrade path supports
+  rollback.
+- **Services:** NixOS flakes and shared modules define the hosts. Home Manager
+  configures user environments where enabled. Services run under systemd or in
+  systemd-nspawn containers.
+- **Ingress:** Public and LAN HTTPS take separate paths. Cloudflare Access
+  protects selected public apps.
+- **Operations:** Grafana Cloud tracks fleet health, Restic makes encrypted
+  offsite backups, and `sops-nix` manages secrets.
 
-The configuration itself is the reference for current behavior:
+## Where to look
 
-- Fleet topology: [entities.nix](modules/entities.nix)
-- Shared host composition: [defaults.nix](modules/defaults.nix)
-- Service definitions: [services](modules/aspects/services/)
-- Automatic upgrades: [auto-upgrade.nix](modules/aspects/auto-upgrade.nix) and [auto-upgrade-rollback.nix](modules/aspects/upstream/auto-upgrade-rollback.nix)
-
-Procedures that cannot be recovered by reading the configuration:
-
-- [Fleet operations and deployment recovery](.agents/skills/fleet-operations/SKILL.md)
-- [Offsite host recovery](docs/runbooks/host-recovery.md)
-- [Changing persistent storage](docs/runbooks/host-persistence.md)
-
-The configuration started from the upstream `vic/den` template and has since
-been adapted for this fleet.
+- [Host inventory](modules/entities.nix) and [shared host defaults](modules/defaults.nix)
+- [Service modules](modules/aspects/services/)
+- [CI and promotion](.github/workflows/ci.yml) and [host upgrades](modules/aspects/auto-upgrade.nix)
+- [Fleet operations](.agents/skills/fleet-operations/SKILL.md),
+  [offsite recovery](docs/runbooks/host-recovery.md), and
+  [host persistence](docs/runbooks/host-persistence.md)
 
 ## Local commands
 
 ```sh
-nix flake show
-nix flake check
-nh os switch
+nix flake show    # List flake outputs
+nix flake check   # Run flake checks
+nh os switch      # Manually activate the configuration on this host
 ```
 
-Use the [agent guidance](AGENTS.md) for source-of-truth rules and validation
-boundaries.
+See [AGENTS.md](AGENTS.md) for the source-of-truth and validation rules.
+
+The configuration started from the `vic/den` template. Licensed under the
+[MIT License](LICENSE).
