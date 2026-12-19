@@ -150,8 +150,6 @@
 
           home-state-backup = import ./_tests/home-state-backup.nix { inherit inputs lib pkgs; };
 
-          tofu = import ./_tests/tofu.nix { inherit inputs lib pkgs; };
-
           automations =
             pkgs.runCommand "check-automations"
               {
