@@ -38,7 +38,7 @@ pkgs.runCommand "check-fleet-cli"
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     now=$(date +%s)
-    host=$(hostname)
+    host=$(uname -n)
 
     cat >"$tmp/healthy.prom" <<EOF
     fleet_failed_units 0

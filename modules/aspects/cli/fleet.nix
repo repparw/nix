@@ -227,7 +227,7 @@ in
             done
 
             local local_host metrics_path now ssh_bin report tmpdir host pid
-            local_host=$(hostname)
+            local_host=$(uname -n)
             metrics_path="''${FLEET_HEALTH_METRICS_PATH:-/var/lib/fleet-metrics/textfile/fleet-host.prom}"
             now=$(date +%s)
             ssh_bin="''${FLEET_HEALTH_SSH_BIN:-ssh}"
@@ -269,7 +269,7 @@ in
 
           debug_local() {
             local host system_state current booted profile failed unit rc reboot
-            host=$(hostname)
+            host=$(uname -n)
             echo "== fleet debug: $host =="
             printf 'configuration_revision: '
             nixos-version --configuration-revision 2>/dev/null || echo unknown
@@ -335,7 +335,7 @@ in
           }
 
           cmd_health_probe() {
-            if [ "$(hostname)" = "$controller_name" ]; then
+            if [ "$(uname -n)" = "$controller_name" ]; then
               exec fleet-health-probe "$@"
             fi
             ssh_host "$controller_name" fleet-health-probe "$@"
@@ -344,7 +344,7 @@ in
           cmd_debug() {
             [ "$#" -le 1 ] || { printf 'usage: fleet debug [host]\n' >&2; return 2; }
             local target local_host
-            local_host=$(hostname)
+            local_host=$(uname -n)
             target="''${1:-$local_host}"
             if ! host_address "$target" >/dev/null; then
               echo "unknown fleet host: $target" >&2
