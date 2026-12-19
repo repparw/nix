@@ -213,7 +213,7 @@ def export(fetch_once, destination, max_workers=8):
                 "createdAt": datetime.now(UTC).isoformat(),
                 "dashboards": dashboards,
                 "files": dict(files),
-                "consistency": "Sequential API reads, not an atomic Cloud snapshot",
+                "consistency": "Concurrent API reads, not an atomic Cloud snapshot",
                 "secrets": "Contact-point secrets included; datasource secrets require separate recovery",
             },
         )

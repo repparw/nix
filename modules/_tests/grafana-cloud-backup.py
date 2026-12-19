@@ -38,6 +38,10 @@ class BackupTests(unittest.TestCase):
             with tarfile.open(archive) as handle:
                 manifest = json.load(handle.extractfile("manifest.json"))
                 self.assertEqual(manifest["dashboards"], 1)
+                self.assertEqual(
+                    manifest["consistency"],
+                    "Concurrent API reads, not an atomic Cloud snapshot",
+                )
                 self.assertIn("dashboard-fleet-permissions.json", manifest["files"])
                 self.assertIn("folder-folder-permissions.json", manifest["files"])
                 self.assertIn(
