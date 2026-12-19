@@ -23,10 +23,7 @@
         hermesNodejs = pkgs.nodejs_24;
       in
       {
-        environment.systemPackages = [
-          hermesPackages.crash.ingest
-          hermesPackages.package.ingest
-        ];
+        environment.systemPackages = [ hermesPackages.package.ingest ];
         users.groups.hermes.gid = 345;
         users.users.repparw.extraGroups = [ "hermes" ];
 
