@@ -21,18 +21,23 @@
         text = ''
           intake() {
             /run/current-system/sw/bin/nixos-container run paperless -- paperless-manage shell -v 0 -c \
-              "import sys; sys.path.insert(0, '${./bna-bills}'); sys.argv = ['bank-mail', '$1', '${toString mail.afterUid}', '${toString mail.uidValidity}']; from paperless_mail_intake import main; main()"
+              "import sys; sys.path.insert(0, '${./bna-bills}'); sys.argv = ['bank-mail', '$1', '$2', '${toString mail.uidValidity}']; from paperless_mail_intake import main; main()"
           }
           ${
             if mail.deliver then
               ''
-                intake collect |
-                  ${process} --write --archive-ready --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3 |
-                  intake archive
+                reminders() {
+                  ${process} --ledger /var/lib/paperless-bill-reminders/delivered.sqlite3 --uid-validity ${toString mail.uidValidity} "$@"
+                }
+                after_uid="$(reminders --watermark ${toString mail.afterUid})"
+                intake collect "$after_uid" |
+                  reminders --write --archive-ready |
+                  intake archive "$after_uid" |
+                  reminders --commit
               ''
             else
               ''
-                intake collect | ${process}
+                intake collect "${toString mail.afterUid}" | ${process}
               ''
           }
         '';

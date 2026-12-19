@@ -201,6 +201,64 @@ def deliver(ledger, reminder, review):
     return "created" if created else "already exists"
 
 
+def open_ledger(path):
+    ledger = sqlite3.connect(path)
+    ledger.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS delivered (uid TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS watermark (
+            uid_validity INTEGER PRIMARY KEY,
+            last_uid INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS archived (
+            uid_validity INTEGER NOT NULL,
+            mail_uid INTEGER NOT NULL,
+            document_id INTEGER NOT NULL,
+            PRIMARY KEY (uid_validity, mail_uid, document_id)
+        );
+        """
+    )
+    return ledger
+
+
+def read_watermark(path, after_uid, uid_validity):
+    from pathlib import Path
+
+    if not Path(path).exists():
+        return after_uid
+    ledger = open_ledger(path)
+    try:
+        row = ledger.execute(
+            "SELECT last_uid FROM watermark WHERE uid_validity = ?",
+            (int(uid_validity),),
+        ).fetchone()
+    finally:
+        ledger.close()
+    return max(after_uid, row[0]) if row else after_uid
+
+
+def commit_state(path, uid_validity, last_uid, archived_items=()):
+    ledger = open_ledger(path)
+    try:
+        with ledger:
+            ledger.executemany(
+                "INSERT OR IGNORE INTO archived VALUES (?, ?, ?)",
+                [
+                    (int(uid_validity), int(item["mail_uid"]), int(item["document_id"]))
+                    for item in archived_items
+                ],
+            )
+            if last_uid is not None:
+                ledger.execute(
+                    "INSERT INTO watermark VALUES (?, ?) "
+                    "ON CONFLICT(uid_validity) DO UPDATE SET "
+                    "last_uid = MAX(watermark.last_uid, excluded.last_uid)",
+                    (int(uid_validity), int(last_uid)),
+                )
+    finally:
+        ledger.close()
+
+
 def main():
     import argparse
     import importlib.util
@@ -212,13 +270,36 @@ def main():
     cli.add_argument("--write", action="store_true")
     cli.add_argument("--ledger", help="SQLite ledger of delivered reminder IDs")
     cli.add_argument("--archive-ready", action="store_true")
+    cli.add_argument("--uid-validity", type=int)
+    cli.add_argument("--watermark", type=int, metavar="AFTER_UID")
+    cli.add_argument("--commit", action="store_true")
     arguments = cli.parse_args()
+    if arguments.watermark is not None:
+        if not arguments.ledger or arguments.uid_validity is None:
+            cli.error("--watermark requires --ledger and --uid-validity")
+        print(
+            read_watermark(
+                arguments.ledger, arguments.watermark, arguments.uid_validity
+            )
+        )
+        return
+    if arguments.commit:
+        if not arguments.ledger or arguments.uid_validity is None:
+            cli.error("--commit requires --ledger and --uid-validity")
+        data = json.load(sys.stdin)
+        last_uid = data.get("last_uid")
+        pending = data.get("pending_uids") or ()
+        if last_uid is not None and pending:
+            last_uid = min(int(last_uid), min(int(uid) for uid in pending) - 1)
+        commit_state(
+            arguments.ledger, arguments.uid_validity, last_uid, data.get("archived", ())
+        )
+        return
     if arguments.write and not arguments.ledger:
         cli.error("--write requires --ledger")
-    statements = json.load(sys.stdin)
-    ledger = sqlite3.connect(arguments.ledger) if arguments.write else None
-    if ledger is not None:
-        ledger.execute("CREATE TABLE IF NOT EXISTS delivered (uid TEXT PRIMARY KEY)")
+    payload = json.load(sys.stdin)
+    statements = payload["events"] if isinstance(payload, dict) else payload
+    ledger = open_ledger(arguments.ledger) if arguments.write else None
     spec = importlib.util.spec_from_file_location("bna_bills", arguments.engine)
     engine = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(engine)
@@ -230,7 +311,23 @@ def main():
             reminder, review = decide(engine, statement)
             if arguments.write:
                 outcome = deliver(ledger, reminder, review)
-                if not review and "mail_uid" in statement:
+                if (
+                    not review
+                    and "mail_uid" in statement
+                    and (
+                        arguments.uid_validity is None
+                        or ledger.execute(
+                            "SELECT 1 FROM archived "
+                            "WHERE uid_validity = ? AND mail_uid = ? AND document_id = ?",
+                            (
+                                arguments.uid_validity,
+                                int(statement["mail_uid"]),
+                                int(statement["document_id"]),
+                            ),
+                        ).fetchone()
+                        is None
+                    )
+                ):
                     ready.append(
                         {key: statement[key] for key in ("mail_uid", "document_id")}
                     )
@@ -243,8 +340,14 @@ def main():
             failures += 1
             kind = "Manual review delivery" if review else "Reminder delivery"
             print(f"{kind} failed for {statement['id']}: {error}", file=sys.stderr)
+    if ledger is not None:
+        ledger.close()
     if arguments.archive_ready:
-        print(json.dumps(ready))
+        if isinstance(payload, dict):
+            if not failures:
+                print(json.dumps({"ready": ready, "last_uid": payload.get("last_uid")}))
+        else:
+            print(json.dumps(ready))
     if failures:
         raise SystemExit(1)
 

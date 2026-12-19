@@ -365,6 +365,282 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(self.calls, [key])
         self.assertEqual(self.tasks, {key: completed})
 
+    def _bank_email(self, day=14, month=12, year=2026):
+        mail = EmailMessage()
+        mail["From"] = "info@eresumen.com"
+        mail["Subject"] = "Resumen Mastercard"
+        mail.set_content(
+            f"Vencimiento: {day:02d}/{month:02d}/{year}\n"
+            "Saldo en Pesos: $ 13.240,00\nSaldo en Dólares: U$S 2,00"
+        )
+        mail.add_attachment(
+            f"pdf-{year}-{month}-{day}".encode(),
+            maintype="application",
+            subtype="pdf",
+            filename="resumen.pdf",
+        )
+        return mail.as_bytes()
+
+    def _message(self, uid, msgid, date="04-Dec-2026 01:00:00 +0000", **due):
+        return (
+            f'{uid} (X-GM-MSGID {msgid} INTERNALDATE "{date}")'.encode(),
+            self._bank_email(**due),
+        )
+
+    def run_cli_args(self, args, *, stdin_data="", write=False, success=True):
+        command = [
+            sys.executable,
+            reminders.__file__,
+            str(engine_path),
+            "--ledger",
+            str(self.ledger),
+            *args,
+        ]
+        env = (
+            {
+                "NEXTCLOUD_CALDAV_URL": self.url,
+                "NEXTCLOUD_USER": "fixture",
+                "NEXTCLOUD_APP_PASSWORD": "fixture",
+            }
+            if write
+            else {}
+        )
+        result = subprocess.run(
+            command,
+            env=env,
+            input=stdin_data,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
+        return result.stdout
+
+    def watermark(self, after_uid, uid_validity):
+        return int(
+            self.run_cli_args(
+                ["--uid-validity", str(uid_validity), "--watermark", str(after_uid)]
+            ).strip()
+        )
+
+    def commit(self, uid_validity, payload):
+        self.run_cli_args(
+            ["--uid-validity", str(uid_validity), "--commit"],
+            stdin_data=json.dumps(payload),
+        )
+
+    def deliver_batch(self, uid_validity, batch, *, success=True):
+        out = self.run_cli_args(
+            ["--write", "--archive-ready", "--uid-validity", str(uid_validity)],
+            stdin_data=json.dumps(batch),
+            write=True,
+            success=success,
+        )
+        return json.loads(out) if out.strip() else None
+
+    def test_watermark_advancement_steady_state(self):
+        messages = {
+            101 + i: self._message(
+                101 + i, 1000 + i, day=10, month=(i % 12) + 1, year=2022 + i // 12
+            )
+            for i in range(50)
+        }
+        uids = {str(u) for u in messages}
+        mailbox = FakeMailbox(messages, inbox=uids, imported=uids)
+        match_calls = 0
+
+        def match(slug, checksums):
+            nonlocal match_calls
+            match_calls += 1
+            return 500 + match_calls, "readable"
+
+        now = dt.datetime(2026, 12, 4, 2, tzinfo=dt.timezone.utc)
+        start = self.watermark(100, 2)
+        self.assertEqual(start, 100)
+        batch = intake.collect_batch(mailbox, start, now, match)
+        self.assertEqual(
+            (mailbox.fetches, match_calls, batch["last_uid"]), (50, 50, 150)
+        )
+
+        ready = self.deliver_batch(2, batch)
+        cleared = []
+        archived = intake.archive(mailbox, ready["ready"], start, cleared.append)
+        self.assertEqual(len(cleared), 50)
+        self.commit(2, {**archived, "last_uid": ready["last_uid"]})
+
+        # Steady-state second run: zero fetches, zero match calls, zero archive searches
+        mailbox.fetches = mailbox.archive_searches = match_calls = 0
+        start2 = self.watermark(100, 2)
+        self.assertEqual(start2, 150)
+        batch2 = intake.collect_batch(mailbox, start2, now, match)
+        self.assertEqual((mailbox.fetches, match_calls, batch2["events"]), (0, 0, []))
+        self.assertEqual(self.deliver_batch(2, batch2), {"ready": [], "last_uid": 150})
+        self.assertEqual(mailbox.archive_searches, 0)
+
+    def test_import_grace_holds_watermark(self):
+        mailbox = FakeMailbox(
+            {
+                45: self._message(
+                    45, 255, "04-Dec-2026 01:30:00 +0000", day=1, month=12
+                ),
+                48: self._message(
+                    48, 256, "04-Dec-2026 01:35:00 +0000", day=2, month=11
+                ),
+            }
+        )
+        in_grace = dt.datetime(2026, 12, 4, 1, 50, tzinfo=dt.timezone.utc)
+        after_grace = dt.datetime(2026, 12, 4, 2, 30, tzinfo=dt.timezone.utc)
+        pdf48 = hashlib.sha256(b"pdf-2026-11-2").hexdigest()
+
+        # UID 45 pending in grace holds watermark at 44 even though UID 48 matched
+        pending = intake.collect_batch(
+            mailbox,
+            40,
+            in_grace,
+            lambda s, c: (99, "readable") if c == [pdf48] else (None, None),
+        )
+        self.assertEqual(pending["last_uid"], 44)
+        self.assertEqual([e["mail_uid"] for e in pending["events"]], [48])
+
+        # Advances past both once UID 45 matches or grace expires into a review task
+        matched = intake.collect_batch(
+            mailbox, 44, in_grace, lambda s, c: (100, "readable")
+        )
+        self.assertEqual(matched["last_uid"], 48)
+        reviewed = intake.collect_batch(
+            mailbox, 44, after_grace, lambda s, c: (9, None)
+        )
+        self.assertEqual(reviewed["last_uid"], 48)
+        self.assertEqual(reviewed["events"][0]["reason"], "unreadable-import")
+
+    def test_archive_retry_dedup_and_caldav_failure(self):
+        event = {
+            "id": "mail-ff",
+            "mail_uid": 41,
+            "document_id": 9,
+            "slug": "bapro-mastercard",
+            "received_date": "2026-12-03",
+            "text": "Vencimiento: 14/12/26\nSaldo en Pesos: $ 12,34",
+        }
+        batch = {"events": [event], "last_uid": 41}
+        mailbox = FakeMailbox(inbox={"41"})
+        cleared = []
+
+        # CalDAV failure exits non-zero, emits no batch payload, preserves watermark
+        self.unavailable = True
+        self.assertIsNone(self.deliver_batch(2, batch, success=False))
+        self.assertEqual(self.watermark(40, 2), 40)
+        self.unavailable = False
+        self.calls.clear()
+
+        # Unlabelled inbox message is deferred in pending_uids and clamps watermark
+        ready = self.deliver_batch(2, batch)
+        self.assertEqual(len(self.calls), 1)
+        deferred = intake.archive(mailbox, ready["ready"], 40, cleared.append)
+        self.assertEqual(deferred, {"archived": [], "pending_uids": [41]})
+        self.assertEqual(cleared, [])
+        self.commit(2, {**deferred, "last_uid": ready["last_uid"]})
+        self.assertEqual(self.watermark(40, 2), 40)
+
+        # Label arrives, STORE fails -> no CalDAV replay, watermark unchanged
+        self.calls.clear()
+        mailbox.imported.add("41")
+        mailbox.fail_store = True
+        ready2 = self.deliver_batch(2, batch)
+        self.assertEqual(self.calls, [])
+        with self.assertRaisesRegex(RuntimeError, "archive failed"):
+            intake.archive(mailbox, ready2["ready"], 40, cleared.append)
+        self.assertEqual(self.watermark(40, 2), 40)
+
+        # STORE succeeds -> confirmed; already-archived also confirms; replay deduplicated
+        mailbox.fail_store = False
+        done = intake.archive(mailbox, ready2["ready"], 40, cleared.append)
+        self.assertEqual(done, {"archived": ready2["ready"], "pending_uids": []})
+        self.assertEqual(cleared, [9])
+        again = intake.archive(mailbox, ready2["ready"], 40, cleared.append)
+        self.assertEqual(again, {"archived": ready2["ready"], "pending_uids": []})
+        self.commit(2, {**done, "last_uid": ready2["last_uid"]})
+        self.assertEqual(self.watermark(40, 2), 41)
+        self.assertEqual(self.deliver_batch(2, batch)["ready"], [])
+        self.assertEqual(self.calls, [])
+
+    def test_shadow_mode_and_uidvalidity_isolation(self):
+        mailbox = FakeMailbox(
+            {105: self._message(105, 299)}, inbox={"105"}, imported={"105"}
+        )
+        now = dt.datetime(2026, 12, 4, 2, tzinfo=dt.timezone.utc)
+        batch = intake.collect_batch(mailbox, 100, now, lambda s, c: (11, "readable"))
+
+        # Shadow mode is read-only: no ledger, no CalDAV calls, watermark stays at 100
+        self.assertIn(
+            "validated",
+            self.run_cli_args([], stdin_data=json.dumps(batch), write=False),
+        )
+        self.assertFalse(self.ledger.exists())
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.watermark(100, 2), 100)
+
+        # Live delivery under UIDVALIDITY 2 delivers & archives UID 105 once
+        ready = self.deliver_batch(2, batch)
+        self.assertEqual(len(self.calls), 1)
+        cleared = []
+        done = intake.archive(mailbox, ready["ready"], 100, cleared.append)
+        self.commit(2, {**done, "last_uid": ready["last_uid"]})
+        self.assertEqual((self.watermark(100, 2), self.watermark(120, 2)), (105, 120))
+        self.commit(2, {"last_uid": 102})
+        self.assertEqual(self.watermark(100, 2), 105)
+
+        # Rebuilt mailbox (UIDVALIDITY 3) resets watermark and archive dedup, no CalDAV replay
+        self.assertEqual(self.watermark(100, 3), 100)
+        rebuilt = FakeMailbox(
+            {105: self._message(105, 299)}, inbox={"105"}, imported={"105"}
+        )
+        batch3 = intake.collect_batch(rebuilt, 100, now, lambda s, c: (11, "readable"))
+        self.calls.clear()
+        ready3 = self.deliver_batch(3, batch3)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(ready3["ready"], [{"mail_uid": 105, "document_id": 11}])
+        done3 = intake.archive(rebuilt, ready3["ready"], 100, cleared.append)
+        self.assertEqual(rebuilt.inbox, set())
+        self.commit(3, {**done3, "last_uid": ready3["last_uid"]})
+        self.assertEqual(self.deliver_batch(3, batch3)["ready"], [])
+
+
+class FakeMailbox:
+    def __init__(self, messages=None, inbox=None, imported=None):
+        self.messages = messages or {}
+        self.inbox = set(inbox or ())
+        self.imported = set(imported or ())
+        self.fail_store = False
+        self.fetches = 0
+        self.archive_searches = 0
+
+    def uid(self, method, *args):
+        if method == "SEARCH":
+            query = args[-1]
+            if "in:inbox" in query:
+                self.archive_searches += 1
+                uid = args[2]
+                pool = (
+                    self.inbox & self.imported
+                    if "label:paperless-imported" in query
+                    else self.inbox
+                )
+                return "OK", [uid.encode() if uid in pool else b""]
+            first = int(args[2].split(":")[0])
+            matched = [str(u).encode() for u in sorted(self.messages) if u >= first]
+            return "OK", [b" ".join(matched)]
+        if method == "FETCH":
+            assert "BODY.PEEK[]" in args[1]
+            self.fetches += 1
+            return "OK", [self.messages[int(args[0])]]
+        if method == "STORE":
+            if self.fail_store:
+                return "NO", []
+            self.inbox.remove(args[0])
+            return "OK", []
+        raise AssertionError(method)
+
 
 if __name__ == "__main__":
     unittest.main()
