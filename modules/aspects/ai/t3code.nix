@@ -207,7 +207,6 @@
           ".config/codex/config.toml"
         ];
         home.backup.excludes = [
-          ".config/opencode/plugins/webfetch-defuddle.ts"
           ".config/opencode/plugins/*.hm-backup"
           ".config/opencode/plugins/*.hold"
         ];
@@ -235,10 +234,6 @@
             };
           };
         };
-
-        xdg.configFile."opencode/plugins/webfetch-defuddle.ts".text =
-          builtins.replaceStrings [ "@defuddle@" ] [ (lib.getExe pkgs.defuddle) ]
-            (builtins.readFile ./webfetch-defuddle.ts);
 
         programs.t3code = {
           enable = true;
