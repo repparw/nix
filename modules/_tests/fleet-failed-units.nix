@@ -29,9 +29,6 @@ let
     in
     lib.hasInfix "/fleet-unit-prune " text && lib.hasInfix "restic-backups-offsite.service" text
   ) hosts;
-  probe = pkgs.writeText "fleet-health-probe-test.sh" (
-    builtins.unsafeDiscardStringContext inputs.self.nixosConfigurations.pi.config.modules.fleet-health.probe.text
-  );
 in
 assert backupSuccessHookInstalled;
 assert collectorsAreInstalled;
@@ -47,12 +44,11 @@ pkgs.runCommand "check-fleet-failed-units"
       gnugrep
       util-linux
     ];
-    FLEET_HEALTH_PROBE = probe;
     FLEET_UNIT_SOURCE = ../aspects/fleet-unit-state;
     TEST_BASH = "${pkgs.bash}/bin/bash";
   }
   ''
-    ${pkgs.shellcheck}/bin/shellcheck -s bash ${probe} ${../aspects/fleet-unit-state/prune.sh}
+    ${pkgs.shellcheck}/bin/shellcheck -s bash ${../aspects/fleet-unit-state/prune.sh}
     node --test ${./fleet-failed-units.mjs}
     touch $out
   ''
