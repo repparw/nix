@@ -10,6 +10,8 @@ host-specific behavior in host modules.
 - Use `nh search` for nixpkgs and Home Assistant packages, options, issues, and PRs.
 - Check upstream issues before adding a local workaround. For merged fixes,
   verify the exact pinned `flake.lock` revision.
+- Format and lint locally with `nix fmt`, and verify CI parity with
+  `nix build .#checks.x86_64-linux.formatting`.
 
 ## Documentation policy
 

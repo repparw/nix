@@ -52,6 +52,17 @@ _: {
             ];
             includes = [ "*.py" ];
           };
+          formatter.ruff-check = {
+            command = "ruff";
+            type = "diagnostic";
+            options = [
+              "check"
+              "--no-cache"
+              "--select"
+              "E4,E7,E9,F"
+            ];
+            includes = [ "*.py" ];
+          };
         };
       };
     };

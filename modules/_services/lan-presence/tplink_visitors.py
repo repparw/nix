@@ -16,8 +16,16 @@ Classification:
              name through the notification reply field.
 """
 
-import json, sys, time, os, re, fcntl
+import fcntl
+import json
+import os
+import re
+import sys
+import time
 from functools import cache
+
+import jwt
+import requests
 
 from custom_components.lan_presence.mac import visitor_key
 
@@ -102,9 +110,6 @@ def lookup_entity(mac):
 def clean(name):
     name = re.sub(r"[^A-Za-z0-9 ._-]", "", name or "")[:40]
     return name or "unknown device"
-
-
-import jwt, requests
 
 
 def ha_token():
@@ -368,7 +373,6 @@ def test():
 
 def snapshot():
     st = load(STATE_F, {"devices": {}, "outbox_seq": 0})
-    now = int(time.time())
     pending, others = [], []
     for mac, d in sorted(
         st["devices"].items(), key=lambda kv: -kv[1].get("last_seen", 0)
@@ -388,7 +392,10 @@ def snapshot():
             and item["classified"] == "none"
             else others
         ).append(item)
-    fmt = lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "-"
+
+    def fmt(t):
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "-"
+
     lines = [
         f"• {p['name']} — visit #{p['visits']}, last seen {fmt(p['last_seen'])}"
         for p in pending
