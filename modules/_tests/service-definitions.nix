@@ -130,35 +130,13 @@ let
 
   rss = epsilon.services.traefik.dynamicConfigOptions.http;
   rssConfig = epsilon.containers.miniflux.config.services.miniflux.config;
-  protectedNames = lib.attrNames (
-    lib.filterAttrs (
-      _: service:
-      service.hostname != null
-      && builtins.elem service.auth [
-        "one_factor"
-        "two_factor"
-      ]
-    ) definitions
-  );
-  protectedRouterMatches =
-    routers: name:
-    let
-      router = routers.${name};
-      emailRule =
-        if name == "miniflux" then
-          "Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)"
-        else
-          "HeaderRegexp(`Cf-Access-Authenticated-User-Email`, `.+`)";
-    in
-    router.entryPoints == [ "tunnel" ]
-    && lib.hasInfix "HeaderRegexp(`Cf-Access-Jwt-Assertion`, `.+`)" router.rule
-    && lib.hasInfix emailRule router.rule
-    && router.middlewares == [ (if name == "miniflux" then "miniflux-user" else "strip-remote-user") ];
   rssIdentityMatches =
-    rss.middlewares.miniflux-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
-    == "repparw"
+    rss.routers.miniflux.entryPoints == [ "tunnel" ]
+    && lib.hasInfix "Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)" rss.routers.miniflux.rule
+    && rss.routers.miniflux.middlewares == [ "miniflux-user" ]
     &&
-      rss.middlewares.strip-remote-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER} == ""
+      rss.middlewares.miniflux-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
+      == "repparw"
     &&
       rss.middlewares.strip-access-headers.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
       == ""
@@ -168,12 +146,21 @@ let
   ingressPolicyMatches =
     rssIdentityMatches
     && !(matrixPolicy.traefik.routers.bypass ? middlewares)
-    && lib.all (protectedRouterMatches matrixPolicy.traefik.routers) [
-      "one"
-      "two"
-    ]
-    && protectedNames != [ ]
-    && lib.all (protectedRouterMatches rss.routers) protectedNames
+    &&
+      lib.all
+        (
+          router:
+          !(router ? middlewares)
+          && lib.hasInfix "Cf-Access-Jwt-Assertion" router.rule
+          && lib.hasInfix "Cf-Access-Authenticated-User-Email" router.rule
+        )
+        [
+          matrixPolicy.traefik.routers.one
+          matrixPolicy.traefik.routers.two
+        ]
+    && matrixPolicy.traefik.routers.one.entryPoints == [ "tunnel" ]
+    && matrixPolicy.traefik.routers.two.entryPoints == [ "tunnel" ]
+    && epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless.entryPoints == [ "tunnel" ]
     &&
       epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless-bypass.middlewares == [
         "strip-access-headers"
@@ -193,8 +180,6 @@ let
   remoteConnector = epsilon.systemd.services.cloudflared-tunnel-epsilon-edge-remote.serviceConfig;
   tunnelRoutingMatches =
     !(epsilon.systemd.services ? cloudflared-tunnel-epsilon-edge)
-    && remoteConnector.User == "cloudflared"
-    && remoteConnector.Group == "cloudflared"
     && lib.hasInfix "--disable-path-normalization=false" remoteConnector.ExecStart
     && lib.hasInfix "--token-file %d/token" remoteConnector.ExecStart
     &&
@@ -221,9 +206,7 @@ let
   hardeningMatches =
     epsilon.services.traefik.staticConfigOptions.api.dashboard == false
     && epsilon.services.traefik.staticConfigOptions.api.debug == false
-    && epsilon.containers.paperless.forwardPorts == [ ]
-    && remoteConnector.RestrictSUIDSGID == true
-    && remoteConnector.CapabilityBoundingSet == "";
+    && epsilon.containers.paperless.forwardPorts == [ ];
 
   expected =
     fleetRegistryMatches

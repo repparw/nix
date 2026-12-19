@@ -62,7 +62,9 @@ let
     // lib.optionalAttrs (protected service) {
       priority = 100;
       entryPoints = [ "tunnel" ];
-      middlewares = [ (if name == "miniflux" then "miniflux-user" else "strip-remote-user") ];
+    }
+    // lib.optionalAttrs (name == "miniflux" && protected service) {
+      middlewares = [ "miniflux-user" ];
     };
   healthcheckWebsecureRouters =
     lib.mapAttrs'
@@ -133,7 +135,6 @@ else
         };
       middlewares = {
         miniflux-user.headers.customRequestHeaders."Remote-User" = "repparw";
-        strip-remote-user.headers.customRequestHeaders."Remote-User" = "";
         strip-access-headers.headers.customRequestHeaders = {
           "Cf-Access-Authenticated-User-Email" = "";
           "Remote-User" = "";
