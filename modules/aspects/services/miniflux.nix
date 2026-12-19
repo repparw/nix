@@ -272,7 +272,6 @@ in
 
         containers.miniflux = servicesLib.mkContainer {
           inherit cfg;
-          name = "miniflux";
           extraOptions.timeoutStartSec = "10min";
           bindMounts = {
             "/var/lib/postgresql" = {

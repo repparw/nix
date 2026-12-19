@@ -29,11 +29,6 @@
           grafana-alert-triage = hermesPackages.alert.check;
           bna-bills = (import ./aspects/services/bna-bills/_package.nix { inherit pkgs; }).check;
           edge-tunnel-vm = import ./_tests/edge-tunnel-vm.nix { inherit inputs pkgs; };
-          lan-presence = pkgs.runCommand "check-lan-presence" { nativeBuildInputs = [ pkgs.python3 ]; } ''
-            python3 -B -m unittest discover -s ${./_services/lan-presence} -v
-            touch "$out"
-          '';
-          lan-presence-vm = import ./_tests/lan-presence-vm.nix { inherit pkgs; };
           coredump-collector =
             pkgs.runCommand "check-coredump-collector" { nativeBuildInputs = [ pkgs.python3 ]; }
               ''
@@ -178,8 +173,6 @@
                 python3 ${./scripts}/check-agent-docs.test.py ${inputs.self}
                 touch $out
               '';
-
-          fleet-cli = import ./_tests/fleet-cli.nix { inherit inputs pkgs; };
 
           service-definitions = import ./_tests/service-definitions.nix { inherit inputs lib pkgs; };
         }

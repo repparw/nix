@@ -1,6 +1,6 @@
 ---
 name: fleet-operations
-description: Inspect and operate the running NixOS fleet. Use for host diagnostics, retained failures, backup checks and manual runs, production deployment, storage maintenance, or firmware updates; require authorization before changes to live state.
+description: Inspect and operate the running NixOS fleet. Use for host diagnostics, failed units, backup checks and manual runs, production deployment, storage maintenance, or firmware updates; require authorization before changes to live state.
 ---
 
 # Fleet operations
@@ -10,23 +10,18 @@ changes and pre-deployment evaluation, use
 [verify-fleet-change](../verify-fleet-change/SKILL.md). Evaluation and builds
 do not prove runtime health.
 
-Discover the actual installed fleet commands instead of assuming this skill
-describes every supported command:
-
-```sh
-fleet commands --json
-```
-
 ## Select the operation and its boundary
 
 Identify the target host(s), the observed symptom or requested outcome, and
 whether the operation is read-only. Inspect first; do not infer a healthy
 fleet from an unreachable host, a missing status file, or a successful build.
 
-- **Health or alerts:** use `fleet health probe`, `fleet debug <host>`,
-  and the [retained-failure reference](../../../docs/runbooks/fleet-operations.md#retained-failures-and-health).
-- **Backup status or failed exports:** use `fleet backup status`; inspect
-  the [offsite coverage rules](../../../docs/runbooks/fleet-operations.md#offsite-backup-coverage-and-consistency)
+- **Health or alerts:** start with Grafana and the
+  [failed-unit reference](../../../docs/runbooks/fleet-operations.md#failed-units-and-health).
+- **Backup status or failed exports:** read [the backup aspect](../../../modules/aspects/backup.nix)
+  for the relevant units, then check their service and timer with `systemctl`
+  and recent logs with `journalctl` on the owning host. Follow the
+  [offsite coverage rules](../../../docs/runbooks/fleet-operations.md#offsite-backup-coverage-and-consistency)
   before taking action.
 - **Upgrades or rollback:** follow
   [host auto-upgrade](../../../docs/runbooks/fleet-operations.md#host-auto-upgrade).
@@ -40,23 +35,19 @@ collect garbage, or update firmware unless authorized for that action.
 
 ## Inspect without changing the fleet
 
-```sh
-fleet health probe
-fleet health probe --strict
-fleet backup status
-fleet debug alpha
-```
+If Grafana is unavailable or lagging, get the expected hosts from
+[`modules/entities.nix`](../../../modules/entities.nix). Read each host's existing
+`/var/lib/fleet-metrics/textfile/fleet-host.prom` locally or over SSH. Check
+`fleet_health_collection_timestamp_seconds{collector="host"}` against the
+[collector's cadence](../../../modules/aspects/monitoring-health.nix).
+Report the timestamp per host; mark stale, missing, unreadable, or unreachable
+data as unknown. For live details, inspect the relevant units directly.
 
-Choose only the relevant command(s) and replace `alpha` with the affected
-host. `--strict` checks deployment readiness; it does not make unrelated
-failed jobs or Grafana Cloud availability deployment prerequisites. `fleet
-debug` produces a bounded host diagnostic bundle. Report unreachable or
-permission-limited observations as unknown, not as passing.
+For an active endpoint check, run `fleet-health-probe` directly on Pi.
+`--strict` skips general failed-unit snapshots and Grafana Cloud availability;
+it is not part of host auto-upgrade or rollback.
 
-For retained scheduled-job failures, inspect
-`/var/lib/fleet-unit-state/` on the owning host. A successful rerun clears
-retained failure evidence; `systemctl reset-failed` alone does not. Read
-[monitoring](../../../docs/runbooks/monitoring.md) for missing telemetry.
+Read [monitoring](../../../docs/runbooks/monitoring.md) for missing telemetry.
 
 ## Run a requested backup and establish completeness
 
@@ -93,8 +84,8 @@ target host, the authorized operation to trigger an immediate upgrade is:
 sudo systemctl start nixos-upgrade.service
 ```
 
-Inspect `journalctl -u nixos-upgrade -b --no-pager` and `fleet debug <host>`
-after a failure. Standard NixOS generation rollback (`nixos-rebuild switch
+Inspect `journalctl -u nixos-upgrade -b --no-pager` on the affected host after
+a failure. Standard NixOS generation rollback (`nixos-rebuild switch
 --rollback` or selecting an earlier boot entry) applies if a manual rollback is
 needed.
 

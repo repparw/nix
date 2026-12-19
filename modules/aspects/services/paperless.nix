@@ -48,7 +48,6 @@
 
         containers.paperless = servicesLib.mkContainer {
           inherit cfg;
-          name = "paperless";
           privateUsers = 393216;
           bindMounts = {
             "/var/lib/paperless" = {

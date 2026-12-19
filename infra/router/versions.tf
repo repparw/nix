@@ -4,7 +4,7 @@ terraform {
   required_providers {
     tplink = {
       source  = "registry.opentofu.org/repparw/tplink"
-      version = "= 0.1.0"
+      version = "= 0.2.0"
     }
   }
 }

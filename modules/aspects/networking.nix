@@ -19,10 +19,7 @@ _: {
         cfg = config.modules.services;
         firewall = config.networking.firewall;
         fixedPorts = rules: rules.allowedTCPPorts ++ rules.allowedUDPPorts;
-        servicePorts =
-          service:
-          lib.optional (!service.container && service.port != null) service.port
-          ++ lib.optional (service.publishedPort != null) service.publishedPort;
+        servicePorts = service: lib.optional (!service.container && service.port != null) service.port;
         localServices = lib.filterAttrs (_: service: service.host == cfg.hostName) cfg.definitions;
         ports =
           fixedPorts firewall
