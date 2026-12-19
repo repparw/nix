@@ -23,9 +23,11 @@ Identify the target host(s), the observed symptom or requested outcome, and
 whether the operation is read-only. Inspect first; do not infer a healthy
 fleet from an unreachable host, a missing status file, or a successful build.
 
-- **Health or alerts:** use `fleet health probe`, `fleet debug <host>`,
+- **Health or alerts:** use `fleet health` (or `fleet health --json`),
+  `fleet health probe --strict` for deployment readiness, `fleet debug <host>`,
   and the [retained-failure reference](../../../docs/runbooks/fleet-operations.md#retained-failures-and-health).
-- **Backup status or failed exports:** use `fleet backup status`; inspect
+- **Backup status or failed exports:** use `fleet health` (or `fleet backup status`
+  for systemd timer details); inspect
   the [offsite coverage rules](../../../docs/runbooks/fleet-operations.md#offsite-backup-coverage-and-consistency)
   before taking action.
 - **Upgrades or rollback:** follow
@@ -41,9 +43,10 @@ collect garbage, or update firmware unless authorized for that action.
 ## Inspect without changing the fleet
 
 ```sh
-fleet health probe
+fleet health
+fleet health --json
+fleet health --local
 fleet health probe --strict
-fleet backup status
 fleet debug alpha
 ```
 

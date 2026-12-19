@@ -36,6 +36,10 @@ pkgs.runCommand "check-fleet-cli"
       echo "fleet commands accepted an invalid argument" >&2
       exit 1
     fi
+    if fleet health --nope >/dev/null 2>&1; then
+      echo "fleet health accepted an invalid argument" >&2
+      exit 1
+    fi
     if fleet backup status nope >/dev/null 2>&1; then
       echo "fleet backup status accepted an invalid argument" >&2
       exit 1
@@ -45,6 +49,7 @@ pkgs.runCommand "check-fleet-cli"
       exit 1
     fi
 
+    PYTHONDONTWRITEBYTECODE=1 python3 ${./fleet-health.py} ${../scripts/fleet-health.py}
     python3 ${../scripts/fleet-reboot-required.test.py} ${../scripts/fleet-reboot-required.sh}
     touch $out
   ''

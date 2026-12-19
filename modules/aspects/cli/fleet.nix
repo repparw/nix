@@ -23,6 +23,13 @@ in
           usage = "fleet commands [--json]";
           implementation = ''cmd_commands "$@"'';
         };
+        health = {
+          path = [ "health" ];
+          description = "Show read-only fleet health from existing per-host monitoring facts";
+          scope = "fleet";
+          usage = "fleet health [--json] [--local]";
+          implementation = ''cmd_health "$@"'';
+        };
         health-probe = {
           path = [
             "health"
@@ -63,6 +70,7 @@ in
           ;
       }) specs;
       registry = pkgs.writeText "fleet-commands.json" (builtins.toJSON metadata);
+      fleetHosts = pkgs.writeText "fleet-hosts.json" (builtins.toJSON serviceAddresses);
 
       rootHelp = ''
         Usage: fleet <command> [arguments]
@@ -74,8 +82,11 @@ in
           fleet commands --json
       '';
 
+      commandPaths = map (spec: spec.path) specs;
       groups = lib.unique (
-        map (spec: builtins.head spec.path) (lib.filter (spec: builtins.length spec.path > 1) specs)
+        lib.filter (group: !(builtins.elem [ group ] commandPaths)) (
+          map (spec: builtins.head spec.path) (lib.filter (spec: builtins.length spec.path > 1) specs)
+        )
       );
 
       groupDispatch = lib.concatMapStringsSep "\n" (
@@ -138,11 +149,13 @@ in
           gawk
           jq
           openssh
+          python3
           systemd
           util-linux
         ];
         text = ''
           registry=${lib.escapeShellArg registry}
+          hosts_file=${lib.escapeShellArg fleetHosts}
           controller_name=${lib.escapeShellArg healthProbeHost}
           controller_address=${lib.escapeShellArg healthProbeAddress}
 
@@ -298,6 +311,10 @@ in
                 usage_error commands
                 ;;
             esac
+          }
+
+          cmd_health() {
+            python3 ${../../scripts/fleet-health.py} --hosts-file "$hosts_file" "$@"
           }
 
           cmd_health_probe() {
