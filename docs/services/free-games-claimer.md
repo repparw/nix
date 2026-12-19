@@ -19,21 +19,62 @@ profile in headless mode. Neither store requires storing account passwords in
 Nix. Browser state persists outside the store and is included in the service's
 backup scope.
 
-When a session expires or a captcha appears, use SSH port forwarding to reach
-the claimer's temporary VNC server, which listens only on loopback. Starting
-the service changes live state, so get authorization first. Run these in
-separate terminals:
+When a session expires or a captcha appears, VNC is disabled by default so
+unattended daily runs do not expose a listener. Run a one-shot recovery
+invocation with a named runtime drop-in
+(`/run/systemd/system/free-games-claimer.service.d/vnc-recovery.conf`) that
+sets `FGC_ENABLE_VNC=1` (and `SHOW=1` if recovering GOG so its browser is
+visible) and automatically removes only that drop-in when the run exits.
+Starting the service changes live state, so get authorization first.
+
+Forward loopback port 5900 in one terminal, open a root shell on `pi` in a
+second terminal and run the one-shot recovery subshell block there, and read the
+per-run mode `0600` password as `fgc` from `$FGC_STATE_DIR/vnc.passwd` (default
+`/home/containers/config/free-games-claimer/vnc.passwd`) and connect in a third:
 
 ```sh
+# Terminal 1: forward loopback VNC port
 ssh -N -L 5900:127.0.0.1:5900 pi
-ssh -t pi sudo systemctl start --no-block free-games-claimer.service
+
+# Terminal 2: open a root shell on pi, then paste the subshell block below
+# (cleans up only vnc-recovery.conf on exit; add `Environment=SHOW=1\n` for GOG)
+ssh -t pi sudo -i
+(
+  set -euo pipefail
+  dropin=/run/systemd/system/free-games-claimer.service.d/vnc-recovery.conf
+  cleanup() {
+    rm -f "$dropin"
+    rmdir --ignore-fail-on-non-empty /run/systemd/system/free-games-claimer.service.d 2>/dev/null || true
+    systemctl daemon-reload
+  }
+  trap cleanup EXIT
+  trap 'exit 1' INT TERM HUP
+  install -d /run/systemd/system/free-games-claimer.service.d
+  printf '[Service]\nEnvironment=FGC_ENABLE_VNC=1\n' > "$dropin"
+  systemctl daemon-reload
+  systemctl start free-games-claimer.service
+)
+
+# Terminal 3: read the per-run password as fgc and connect
+ssh -t pi sudo -u fgc cat -- /home/containers/config/free-games-claimer/vnc.passwd
 nix shell nixpkgs#tigervnc -c vncviewer localhost:5900
 ```
 
-Complete authentication in Chromium while the service runs. For GOG, enable the
-service's `SHOW=1` mode temporarily before activation, so the browser is
-visible. VNC is unavailable outside a running headed session. Do not expose its
-port publicly or embed login credentials in the module.
+Complete authentication in Chromium while the service runs, entering the
+per-run password when prompted. When the run finishes (or is interrupted), the
+trap removes only `vnc-recovery.conf` and reloads systemd so scheduled daily
+runs keep VNC disabled without disturbing any other overrides. If the recovery
+shell was killed abruptly before cleanup ran, remove only the named drop-in
+directly (avoid `systemctl revert`, which removes unrelated overrides):
+
+```sh
+ssh -t pi sudo rm -f /run/systemd/system/free-games-claimer.service.d/vnc-recovery.conf
+ssh -t pi sudo systemctl daemon-reload
+```
+
+VNC is unavailable outside an opt-in recovery run, and `vnc.passwd` is removed
+when the run exits. Do not expose its port publicly or embed login credentials
+in the module.
 
 To diagnose a failed run:
 
