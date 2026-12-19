@@ -99,11 +99,12 @@
                   text = ''
                     set -euo pipefail
                     cd "$(git rev-parse --show-toplevel)"
-                    if nix --extra-experimental-features 'nix-command flakes' run .#write-flake 2>/dev/null; then
-                      git add flake.nix
-                    else
-                      echo "write-flake: failed to run nix (offline sandbox?). Skipping flake.nix regeneration."
+                    if ! command -v nix >/dev/null 2>&1 || ! nix --extra-experimental-features 'nix-command' store ping >/dev/null 2>&1; then
+                      echo "write-flake: nix is unavailable or the nix store is unreachable. Skipping flake.nix regeneration." >&2
+                      exit 0
                     fi
+                    nix --extra-experimental-features 'nix-command flakes' run .#write-flake
+                    git add flake.nix
                   '';
                 }
               )}";
