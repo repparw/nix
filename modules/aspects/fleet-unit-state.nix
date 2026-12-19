@@ -2,7 +2,6 @@
 {
   den.aspects.fleet-unit-state.nixos =
     {
-      config,
       lib,
       pkgs,
       options,
@@ -14,7 +13,6 @@
         name = "fleet-unit-snapshot";
         runtimeInputs = with pkgs; [
           coreutils
-          findutils
           gawk
           systemd
         ];
@@ -33,28 +31,18 @@
         ];
         text = builtins.readFile ./fleet-unit-state/prune.sh;
       };
-      trackedJobs = [
-        "restic-backups-offsite"
-      ]
-      ++ config.modules.fleet-unit-state.retainedJobs
-      ++ map (name: "rsync-job-${name}") (lib.attrNames config.services.rsync.jobs);
-      trackedUnits = lib.unique (map (job: "${job}.service") trackedJobs);
+      trackedUnits = [ "restic-backups-offsite.service" ];
     in
     {
-      options.modules.fleet-unit-state.retainedJobs = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ ];
-        description = "Additional one-shot services whose failed result is retained until a successful rerun";
-      };
       options.modules.fleet-unit-state.snapshot = lib.mkOption {
         type = lib.types.package;
         readOnly = true;
-        description = "Local failed units and retained scheduled job failures";
+        description = "Local failed systemd units";
       };
       options.modules.fleet-unit-state.record = lib.mkOption {
         type = lib.types.package;
         readOnly = true;
-        description = "Completion hook that retains a unit's last failed result";
+        description = "Completion hook that records a unit's last successful run timestamp";
       };
       options.modules.fleet-unit-state.prune = lib.mkOption {
         type = lib.types.package;
@@ -71,12 +59,10 @@
           system.activationScripts.fleet-unit-state-prune.text = ''
             ${lib.getExe prune} ${lib.escapeShellArgs trackedUnits}
           '';
-          systemd.services = lib.genAttrs trackedJobs (_: {
-            serviceConfig = {
-              ExecStopPost = [ "+${lib.getExe record} %n" ];
-              ReadWritePaths = [ stateDir ];
-            };
-          });
+          systemd.services.restic-backups-offsite.serviceConfig = {
+            ExecStopPost = [ "+${lib.getExe record} %n" ];
+            ReadWritePaths = [ stateDir ];
+          };
         }
         (lib.optionalAttrs (options ? environment.persistence) {
           environment.persistence = {

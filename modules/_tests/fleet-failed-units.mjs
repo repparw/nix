@@ -59,7 +59,7 @@ function fixture() {
   return { root, state, evidence, mock, run, sweep, messages, set: (name, text) => writeFileSync(join(root, name), text), cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-test('read-only probe reports local and remote retained failures without notifying', () => {
+test('read-only probe reports local and remote failed units without notifying', () => {
   const f = fixture(); try {
     f.set('pi', 'local.service\n'); f.set('alpha', 'backup.service\n');
     const r = f.sweep(); assert.notEqual(r.status, 0);
@@ -147,20 +147,23 @@ test('private backend checks run on the owning host and reject backend errors', 
   } finally { f.cleanup(); }
 });
 
-test('failed job survives cleared systemd state and clears only after successful rerun', () => {
+test('snapshot reads live failed units only and record persists only backup success timestamps', () => {
   const f = fixture(); try {
     let r = f.run(join(source, 'record.sh'), ['backup.service'], { SERVICE_RESULT: 'exit-code' });
     assert.equal(r.status, 0, r.stderr);
-    r = f.run(join(source, 'snapshot.sh')); assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, 'backup.service\n');
-    f.set('live', 'other.service loaded failed failed description\n');
-    r = f.run(join(source, 'snapshot.sh')); assert.equal(r.stdout, 'backup.service\nother.service\n');
+    assert.equal(existsSync(join(f.evidence, 'backup.service')), false);
+    // Stale failure marker files on disk are ignored by snapshot.sh.
+    writeFileSync(join(f.evidence, 'retired.service'), '2026-01-01T00:00:00Z exit-code\n');
+    r = f.run(join(source, 'snapshot.sh')); assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, '');
+    f.set('live', 'z.service loaded failed failed description\na.service loaded failed failed description\n');
+    r = f.run(join(source, 'snapshot.sh')); assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, 'a.service\nz.service\n');
     f.set('live', '');
     r = f.run(join(source, 'record.sh'), ['backup.service'], { SERVICE_RESULT: 'success' }); assert.equal(r.status, 0, r.stderr);
     const success = Number(readFileSync(join(f.evidence, '.success', 'backup.service'), 'utf8'));
     assert.ok(success > 0 && success <= Math.floor(Date.now() / 1000));
     r = f.run(join(source, 'record.sh'), ['backup.service'], { SERVICE_RESULT: 'exit-code' }); assert.equal(r.status, 0, r.stderr);
+    assert.equal(existsSync(join(f.evidence, 'backup.service')), false);
     assert.equal(Number(readFileSync(join(f.evidence, '.success', 'backup.service'), 'utf8')), success);
-    r = f.run(join(source, 'record.sh'), ['backup.service'], { SERVICE_RESULT: 'success' }); assert.equal(r.status, 0, r.stderr);
     r = f.run(join(source, 'snapshot.sh')); assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, '');
   } finally { f.cleanup(); }
 });
@@ -173,14 +176,13 @@ test('snapshot command failure is distinguishable from an empty healthy snapshot
 
 test('activation prune removes untracked unit markers while retaining tracked units and template instances', () => {
   const f = fixture(); try {
-    // Record failures and successes for tracked, template-instance, and retired units.
-    assert.equal(f.run(join(source, 'record.sh'), ['restic-backups-offsite.service'], { SERVICE_RESULT: 'exit-code' }).status, 0);
-    assert.equal(f.run(join(source, 'record.sh'), ['fleet-deploy-run.service'], { SERVICE_RESULT: 'exit-code' }).status, 0);
-    assert.equal(f.run(join(source, 'record.sh'), ['btrfs-scrub@-.service'], { SERVICE_RESULT: 'exit-code' }).status, 0);
+    // Seed legacy top-level markers on disk and recorded .success timestamps for tracked, template-instance, and retired units.
+    writeFileSync(join(f.evidence, 'restic-backups-offsite.service'), '2026-01-01T00:00:00Z exit-code\n');
+    writeFileSync(join(f.evidence, 'fleet-deploy-run.service'), '2026-01-01T00:00:00Z exit-code\n');
+    writeFileSync(join(f.evidence, 'btrfs-scrub@-.service'), '2026-01-01T00:00:00Z exit-code\n');
     assert.equal(f.run(join(source, 'record.sh'), ['retired-success.service'], { SERVICE_RESULT: 'success' }).status, 0);
     assert.equal(f.run(join(source, 'record.sh'), ['btrfs-scrub@mnt-hdd.service'], { SERVICE_RESULT: 'success' }).status, 0);
     assert.equal(f.run(join(source, 'record.sh'), ['restic-backups-offsite.service'], { SERVICE_RESULT: 'success' }).status, 0);
-    assert.equal(f.run(join(source, 'record.sh'), ['restic-backups-offsite.service'], { SERVICE_RESULT: 'exit-code' }).status, 0);
     // Simulate in-flight temporary dotfiles and filenames with glob characters or spaces.
     writeFileSync(join(f.evidence, '.result.inflight'), 'pending\n');
     writeFileSync(join(f.evidence, '.success', '.result.inflight'), '123\n');
@@ -189,7 +191,7 @@ test('activation prune removes untracked unit markers while retaining tracked un
     const r = f.run(join(source, 'prune.sh'), ['restic-backups-offsite.service', 'btrfs-scrub@.service']);
     assert.equal(r.status, 0, r.stderr);
 
-    // Untracked units are pruned from both failure and .success directories.
+    // Untracked units are pruned from both state and .success directories.
     assert.equal(existsSync(join(f.evidence, 'fleet-deploy-run.service')), false);
     assert.equal(existsSync(join(f.evidence, 'weird * unit?.service')), false);
     assert.equal(existsSync(join(f.evidence, '.success', 'retired-success.service')), false);
@@ -201,11 +203,6 @@ test('activation prune removes untracked unit markers while retaining tracked un
     assert.equal(existsSync(join(f.evidence, '.success', 'btrfs-scrub@mnt-hdd.service')), true);
     assert.equal(existsSync(join(f.evidence, '.result.inflight')), true);
     assert.equal(existsSync(join(f.evidence, '.success', '.result.inflight')), true);
-
-    // Snapshot reflects only the surviving tracked failures.
-    const snap = f.run(join(source, 'snapshot.sh'));
-    assert.equal(snap.status, 0, snap.stderr);
-    assert.equal(snap.stdout, 'btrfs-scrub@-.service\nrestic-backups-offsite.service\n');
   } finally { f.cleanup(); }
 });
 
