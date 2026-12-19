@@ -178,8 +178,6 @@
                 touch $out
               '';
 
-          fleet-cli = import ./_tests/fleet-cli.nix { inherit inputs pkgs; };
-
           service-definitions = import ./_tests/service-definitions.nix { inherit inputs lib pkgs; };
         }
         // lib.genAttrs hosts evalHost;

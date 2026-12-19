@@ -18,7 +18,6 @@ for dashboards, alerts, credentials and recovery.
 ## Check delivery
 
 ```sh
-fleet debug epsilon
 ssh root@epsilon 'systemctl status alloy; journalctl -u alloy --since "30 minutes ago" --no-pager'
 ssh root@epsilon 'curl -fsS http://127.0.0.1:12345/metrics'
 ```
