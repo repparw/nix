@@ -227,9 +227,9 @@ in
             done
 
             local local_host metrics_path now ssh_bin report tmpdir host pid
-            local_host="''${FLEET_HEALTH_LOCAL_HOST:-$(hostname)}"
+            local_host=$(hostname)
             metrics_path="''${FLEET_HEALTH_METRICS_PATH:-/var/lib/fleet-metrics/textfile/fleet-host.prom}"
-            now="''${FLEET_HEALTH_NOW:-$(date +%s)}"
+            now=$(date +%s)
             ssh_bin="''${FLEET_HEALTH_SSH_BIN:-ssh}"
 
             if [ "$local_only" -eq 1 ]; then
