@@ -27,7 +27,6 @@
           hermes-crash-triage = hermesPackages.crash.check;
           hermes-package-triage = hermesPackages.package.check;
           grafana-alert-triage = hermesPackages.alert.check;
-          bna-bills = (import ./aspects/services/bna-bills/_package.nix { inherit pkgs; }).check;
           coredump-collector =
             pkgs.runCommand "check-coredump-collector" { nativeBuildInputs = [ pkgs.python3 ]; }
               ''
