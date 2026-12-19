@@ -20,7 +20,6 @@
       den.aspects.persistence
       den.aspects.repparw._.interactive
       den.aspects.host-backup
-      den.aspects.monitoring._.backup
       den.aspects.nixos-services._.edge
       den.aspects.nixos-services._.market-desk
       den.aspects.nixos-services._.hermes
