@@ -37,7 +37,11 @@ let
           '';
     };
 
-  alertSource = pkgs.writeText "grafana-alert-triage.py" (builtins.readFile ./alert/triage.py);
+  alertSource = pkgs.runCommand "grafana-alert-triage-source" { } ''
+    mkdir -p "$out"
+    cp ${./alert/triage.py} "$out/triage.py"
+    cp ${./event_ingest.py} "$out/event_ingest.py"
+  '';
 in
 {
   crash = mkEventIngest {
@@ -58,7 +62,7 @@ in
       name = "grafana-alert-triage";
       runtimeInputs = [ pkgs.python3 ];
       text = ''
-        exec python3 ${alertSource} "$@"
+        exec python3 ${alertSource}/triage.py "$@"
       '';
     };
     check =
@@ -68,6 +72,7 @@ in
         }
         ''
           cp ${./alert/triage.py} triage.py
+          cp ${./event_ingest.py} event_ingest.py
           cp ${./alert/test_triage.py} test_triage.py
           python3 test_triage.py ./triage.py
           touch $out
