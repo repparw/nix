@@ -3,7 +3,9 @@ import { pathToFileURL } from "node:url";
 
 const COST_UNITS = new Set(["usd/task", "requests/task", "allowance/task"]);
 const ROUTER_IDS = new Set(["openrouter/free", "openrouter/openrouter/free"]);
-const EPSILON = 1e-9;
+const COST_REF_LOG_PAD = 0.25;
+const QUALITY_REF_PAD = 1;
+const EPSILON = 1e-12;
 
 const isObject = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const validString = (x) => typeof x === "string" && x.trim().length > 0;
@@ -22,6 +24,58 @@ const tie = (a, b) => secondsOrder(a, b) || idOrder(a, b) || effortOrder(a, b);
 const qualityOrder = (a, b) =>
   b.quality - a.quality || a.costPerTask - b.costPerTask || tie(a, b);
 
+function selectTopDistinct(rows, limit = 2) {
+  const picks = [];
+  const pickedIds = new Set();
+  for (const row of [...rows].sort(qualityOrder)) {
+    if (pickedIds.has(row.id)) continue;
+    pickedIds.add(row.id);
+    picks.push(row);
+    if (picks.length === limit) break;
+  }
+  return picks;
+}
+
+function selectHsspPair(frontier, minQuality, maxCost) {
+  if (!frontier.length) return [];
+
+  const positiveCosts = frontier.map((m) => m.costPerTask).filter((c) => c > 0);
+  const costFloor = positiveCosts.length ? Math.min(...positiveCosts) / 2 : 1;
+  const logC = (m) => Math.log(m.costPerTask > 0 ? m.costPerTask : costFloor);
+  const logRefC =
+    Math.log(Math.max(maxCost, frontier.at(-1).costPerTask, costFloor)) +
+    COST_REF_LOG_PAD;
+  const refQ = Math.min(minQuality, frontier[0].quality) - QUALITY_REF_PAD;
+
+  let bestPair = null;
+  let bestPairArea = -Infinity;
+  for (let i = 0; i < frontier.length; i++) {
+    const a = frontier[i];
+    const areaA = (logRefC - logC(a)) * (a.quality - refQ);
+    for (let j = i + 1; j < frontier.length; j++) {
+      const b = frontier[j];
+      if (b.id === a.id) continue;
+      const area = areaA + (logRefC - logC(b)) * (b.quality - a.quality);
+      if (area > bestPairArea + EPSILON) {
+        bestPairArea = area;
+        bestPair = [a, b];
+      }
+    }
+  }
+  if (bestPair) return bestPair;
+
+  let bestSingle = frontier[0];
+  let bestSingleArea = -Infinity;
+  for (const m of frontier) {
+    const area = (logRefC - logC(m)) * (m.quality - refQ);
+    if (area > bestSingleArea + EPSILON) {
+      bestSingleArea = area;
+      bestSingle = m;
+    }
+  }
+  return [bestSingle];
+}
+
 export function previewModels(snapshot) {
   if (!isObject(snapshot)) {
     throw new Error("Expected a snapshot object");
@@ -31,7 +85,9 @@ export function previewModels(snapshot) {
     throw new Error("Expected one benchmark and a nonempty pools array");
   }
   const benchmarkName = benchmark.trim();
-  const result = Object.create(null);
+  const parsedPools = [];
+  const poolNames = new Set();
+  let globalMaxQuality = -Infinity;
 
   for (const pool of pools) {
     if (!isObject(pool)) {
@@ -41,27 +97,32 @@ export function previewModels(snapshot) {
       name,
       costUnit,
       minQuality,
-      minUpgrade = 3,
+      minQualityRatio,
       maxCost,
       defaultEffort,
       models,
     } = pool;
     const poolName = validString(name) ? name.trim() : "";
-    if (!poolName || Object.hasOwn(result, poolName) ||
+    const hasMinQ = minQuality != null;
+    const hasMinRatio = minQualityRatio != null;
+    if (!poolName || poolNames.has(poolName) ||
         !COST_UNITS.has(costUnit) ||
-        !nonnegative(minQuality) || minQuality > 100 ||
-        !Number.isFinite(minUpgrade) || minUpgrade <= 0 ||
+        (!hasMinQ && !hasMinRatio) ||
+        (hasMinQ && (!nonnegative(minQuality) || minQuality > 100)) ||
+        (hasMinRatio && (!nonnegative(minQualityRatio) || minQualityRatio > 1)) ||
         !nonnegative(maxCost) ||
         (defaultEffort != null && !validString(defaultEffort)) ||
         !Array.isArray(models)) {
       throw new Error("Invalid or duplicate quota pool");
     }
+    poolNames.add(poolName);
     const poolDefaultEffort = defaultEffort != null ? defaultEffort.trim() : null;
 
     const reviewed = [];
     const reviewedIds = new Set();
     const unreviewed = new Set();
     const manual = new Set();
+    const manualHides = new Set();
     const seen = new Set();
 
     for (const m of models) {
@@ -77,6 +138,10 @@ export function previewModels(snapshot) {
       seen.add(key);
 
       if (m.manual === true) manual.add(id);
+      if (m.manualHide === true) {
+        manualHides.add(id);
+        continue;
+      }
       // A manual favorite does not waive the evidence requirements for a recommendation.
       if (m.router === true || ROUTER_IDS.has(id)) continue;
       if (m.available === false) continue;
@@ -97,6 +162,7 @@ export function previewModels(snapshot) {
       const effectiveDefaultEffort =
         m.defaultEffort != null ? m.defaultEffort.trim() : poolDefaultEffort;
 
+      if (m.quality > globalMaxQuality) globalMaxQuality = m.quality;
       reviewedIds.add(id);
       reviewed.push({
         id,
@@ -111,33 +177,73 @@ export function previewModels(snapshot) {
       });
     }
 
-    const eligible = reviewed.filter(
-      (m) => m.quality >= minQuality && m.costPerTask <= maxCost,
-    );
-    const sorted = eligible.sort(
-      (a, b) => a.costPerTask - b.costPerTask || qualityOrder(a, b),
-    );
-    // At a given cost only the best row can be on the frontier.
-    let best = -Infinity;
-    const frontier = sorted.filter((m) => {
-      if (m.quality <= best) return false;
-      best = m.quality;
-      return true;
+    parsedPools.push({
+      poolName,
+      costUnit,
+      minQuality: hasMinQ ? minQuality : null,
+      minQualityRatio: hasMinRatio ? minQualityRatio : null,
+      maxCost,
+      reviewed,
+      reviewedIds,
+      unreviewed,
+      manual,
+      manualHides,
     });
+  }
 
-    // T3 favorites are keyed by model ID, so deduplicate picks by ID.
-    const cheap = frontier[0];
-    const strongest = cheap
-      ? frontier.filter((m) => m.id !== cheap.id).at(-1)
-      : undefined;
-    const picks = cheap ? [cheap] : [];
-    if (strongest && strongest.quality - cheap.quality >= minUpgrade - EPSILON) {
-      picks.push(strongest);
+  const result = Object.create(null);
+  for (const p of parsedPools) {
+    const effectiveMinQuality = Math.max(
+      p.minQuality ?? 0,
+      p.minQualityRatio != null && Number.isFinite(globalMaxQuality)
+        ? p.minQualityRatio * globalMaxQuality
+        : 0,
+    );
+
+    // Prefer a model's default-effort row when present; otherwise fall back to available rows.
+    const defaultMatchingIds = new Set(
+      p.reviewed
+        .filter((m) => m.defaultEffort !== null && !m.nonDefaultEffort)
+        .map((m) => m.id),
+    );
+    const candidates = p.reviewed.filter(
+      (m) => !defaultMatchingIds.has(m.id) || !m.nonDefaultEffort,
+    );
+
+    const eligible = candidates.filter(
+      (m) => m.quality >= effectiveMinQuality && m.costPerTask <= p.maxCost,
+    );
+
+    let picks = [];
+    if (eligible.length) {
+      const costs = eligible.map((m) => m.costPerTask);
+      const flatCost = Math.min(...costs) === Math.max(...costs);
+      if (flatCost) {
+        picks = selectTopDistinct(eligible, 2);
+      } else {
+        const sorted = [...eligible].sort(
+          (a, b) => a.costPerTask - b.costPerTask || qualityOrder(a, b),
+        );
+        // At a given cost only the best row can be on the frontier.
+        let best = -Infinity;
+        const frontier = sorted.filter((m) => {
+          if (m.quality <= best) return false;
+          best = m.quality;
+          return true;
+        });
+        picks = selectHsspPair(frontier, effectiveMinQuality, p.maxCost);
+      }
     }
 
-    const kept = new Set([...manual, ...unreviewed, ...picks.map((m) => m.id)]);
-    result[poolName] = {
-      costUnit,
+    const kept = new Set([...p.manual, ...p.unreviewed, ...picks.map((m) => m.id)]);
+    const hideIds = new Set([
+      ...p.manualHides,
+      ...(picks.length ? [...p.reviewedIds].filter((id) => !kept.has(id)) : []),
+    ]);
+    for (const id of p.manual) hideIds.delete(id);
+
+    result[p.poolName] = {
+      costUnit: p.costUnit,
       proposedFavorites: picks.map(
         ({ id, effort, quality, costPerTask, source, defaultEffort, nonDefaultEffort }) => ({
           id,
@@ -149,11 +255,9 @@ export function previewModels(snapshot) {
         }),
       ),
       // An empty result is not permission to replace a last-good selection.
-      proposedHides: picks.length
-        ? [...reviewedIds].filter((id) => !kept.has(id)).sort()
-        : [],
-      unreviewed: [...unreviewed].sort(),
-      manual: [...manual].sort(),
+      proposedHides: [...hideIds].sort(),
+      unreviewed: [...p.unreviewed].sort(),
+      manual: [...p.manual].sort(),
       retainLastGood: picks.length === 0,
     };
   }
