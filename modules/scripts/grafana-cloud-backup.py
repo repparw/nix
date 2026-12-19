@@ -1,26 +1,133 @@
 """Export Grafana configuration privately using its native read/export APIs."""
 
 import argparse
-from datetime import datetime, timezone
+import concurrent.futures
+import contextlib
 import hashlib
+import http.client
 import json
 import os
-from pathlib import Path
+import ssl
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
+from datetime import UTC, datetime
+from pathlib import Path
+
+STALE_ERRORS = (
+    http.client.RemoteDisconnected,
+    http.client.BadStatusLine,
+    BrokenPipeError,
+    ConnectionResetError,
+)
+RETRYABLE_STATUSES = {429, 503}
+
+STATIC_ENDPOINTS = {
+    "alert-rules.json": "/api/v1/provisioning/alert-rules/export?format=json",
+    "alert-rules-api.json": "/api/v1/provisioning/alert-rules",
+    "contact-points.json": "/api/v1/provisioning/contact-points/export?format=json&decrypt=true",
+    "notification-policies.json": "/api/v1/provisioning/policies/export?format=json",
+    "notification-policies-api.json": "/api/v1/provisioning/policies",
+    "mute-timings.json": "/api/v1/provisioning/mute-timings/export?format=json",
+    "mute-timings-api.json": "/api/v1/provisioning/mute-timings",
+    "templates.json": "/api/v1/provisioning/templates",
+    "datasources.json": "/api/datasources",
+}
 
 
-class NoRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise RuntimeError("Grafana backup refused an HTTP redirect")
+class GrafanaClient:
+    """Thread-local keep-alive HTTPS client for Grafana API reads."""
+
+    def __init__(self, origin, token, *, timeout=30, connection_factory=None):
+        parsed = urllib.parse.urlsplit(origin)
+        self._origin = origin
+        self._headers = {
+            "Authorization": "Bearer " + token,
+            "Accept": "application/json",
+            "Connection": "keep-alive",
+        }
+        if connection_factory is None:
+            context = ssl.create_default_context()
+
+            def connection_factory():
+                return http.client.HTTPSConnection(
+                    parsed.hostname, parsed.port, timeout=timeout, context=context
+                )
+
+        self._connect = connection_factory
+        self._local = threading.local()
+        self._lock = threading.Lock()
+        self._conns = set()
+
+    def _reset(self):
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            self._local.conn = None
+            with self._lock:
+                self._conns.discard(conn)
+            with contextlib.suppress(OSError):
+                conn.close()
+
+    def close(self):
+        with self._lock:
+            conns, self._conns = list(self._conns), set()
+        self._local.conn = None
+        for conn in conns:
+            with contextlib.suppress(OSError):
+                conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def fetch(self, endpoint):
+        for attempt in range(2):
+            conn = getattr(self._local, "conn", None)
+            if conn is None:
+                conn = self._connect()
+                self._local.conn = conn
+                with self._lock:
+                    self._conns.add(conn)
+            try:
+                conn.request("GET", endpoint, headers=self._headers)
+                resp = conn.getresponse()
+                body = resp.read()
+            except STALE_ERRORS:
+                self._reset()
+                if attempt == 0:
+                    continue
+                raise
+            except Exception:
+                self._reset()
+                raise
+
+            if 300 <= resp.status < 400:
+                self._reset()
+                raise RuntimeError("Grafana backup refused an HTTP redirect")
+            if not 200 <= resp.status < 300:
+                self._reset()
+                raise urllib.error.HTTPError(
+                    self._origin + endpoint,
+                    resp.status,
+                    resp.reason,
+                    resp.headers,
+                    None,
+                )
+            if resp.will_close:
+                self._reset()
+            return json.loads(body)
+
+    __call__ = fetch
 
 
-def export(fetch_once, destination):
-    retries_left = 6  # Shared across all reads while Grafana Cloud loads.
+def export(fetch_once, destination, max_workers=8):
+    retries_lock = threading.Lock()
+    retries_left = 6  # Shared across all reads on Grafana Cloud 503/429 responses.
 
     def fetch(endpoint):
         nonlocal retries_left
@@ -30,16 +137,21 @@ def export(fetch_once, destination):
             except urllib.error.HTTPError as error:
                 error.close()
                 try:
-                    delay = int(error.headers.get("Retry-After", "10"))
+                    delay = int((error.headers or {}).get("Retry-After", "10"))
                 except ValueError:
                     delay = -1
-                if error.code != 503 or not retries_left or not 0 <= delay <= 30:
-                    path = urllib.parse.urlsplit(endpoint).path
-                    raise RuntimeError(
-                        f"Grafana backup GET {path} returned HTTP {error.code}"
-                    ) from None
-                retries_left -= 1
-                time.sleep(max(1, delay))
+                if error.code in RETRYABLE_STATUSES and 0 <= delay <= 30:
+                    with retries_lock:
+                        can_retry = retries_left > 0
+                        if can_retry:
+                            retries_left -= 1
+                    if can_retry:
+                        time.sleep(max(1, delay))
+                        continue
+                path = urllib.parse.urlsplit(endpoint).path
+                raise RuntimeError(
+                    f"Grafana backup GET {path} returned HTTP {error.code}"
+                ) from None
 
     os.umask(0o077)
     destination = Path(destination)
@@ -53,47 +165,52 @@ def export(fetch_once, destination):
             (root / name).write_bytes(content)
             files[name] = hashlib.sha256(content).hexdigest()
 
-        for name, endpoint in {
-            "alert-rules.json": "/api/v1/provisioning/alert-rules/export?format=json",
-            "alert-rules-api.json": "/api/v1/provisioning/alert-rules",
-            "contact-points.json": "/api/v1/provisioning/contact-points/export?format=json&decrypt=true",
-            "notification-policies.json": "/api/v1/provisioning/policies/export?format=json",
-            "notification-policies-api.json": "/api/v1/provisioning/policies",
-            "mute-timings.json": "/api/v1/provisioning/mute-timings/export?format=json",
-            "mute-timings-api.json": "/api/v1/provisioning/mute-timings",
-            "templates.json": "/api/v1/provisioning/templates",
-            "datasources.json": "/api/datasources",
-        }.items():
-            save(name, fetch(endpoint))
-        folders = fetch("/api/folders?limit=1000")
-        if len(folders) >= 1000:
-            raise RuntimeError("Folder listing exceeds backup page limit")
-        save("folders.json", folders)
-        for folder in folders:
-            uid = urllib.parse.quote(folder["uid"], safe="")
-            save(
-                f"folder-{uid}-permissions.json",
-                fetch(f"/api/folders/{uid}/permissions"),
-            )
-        page = 1
-        dashboards = 0
-        while True:
-            items = fetch(f"/api/search?type=dash-db&limit=1000&page={page}")
-            if not items:
-                break
-            for item in items:
-                uid = urllib.parse.quote(item["uid"], safe="")
-                save(f"dashboard-{uid}.json", fetch(f"/api/dashboards/uid/{uid}"))
-                save(
-                    f"dashboard-{uid}-permissions.json",
-                    fetch(f"/api/dashboards/uid/{uid}/permissions"),
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
+        try:
+            folders = executor.submit(fetch, "/api/folders?limit=1000").result()
+            if len(folders) >= 1000:
+                raise RuntimeError("Folder listing exceeds backup page limit")
+            save("folders.json", folders)
+
+            dashboard_uids = []
+            page = 1
+            while True:
+                items = executor.submit(
+                    fetch, f"/api/search?type=dash-db&limit=1000&page={page}"
+                ).result()
+                if not items:
+                    break
+                dashboard_uids.extend(
+                    urllib.parse.quote(item["uid"], safe="") for item in items
                 )
-                dashboards += 1
-            page += 1
+                page += 1
+
+            endpoints = dict(STATIC_ENDPOINTS)
+            for folder in folders:
+                uid = urllib.parse.quote(folder["uid"], safe="")
+                endpoints[f"folder-{uid}-permissions.json"] = (
+                    f"/api/folders/{uid}/permissions"
+                )
+            for uid in dashboard_uids:
+                endpoints[f"dashboard-{uid}.json"] = f"/api/dashboards/uid/{uid}"
+                endpoints[f"dashboard-{uid}-permissions.json"] = (
+                    f"/api/dashboards/uid/{uid}/permissions"
+                )
+
+            futures = {
+                executor.submit(fetch, endpoint): name
+                for name, endpoint in endpoints.items()
+            }
+            for future in concurrent.futures.as_completed(futures):
+                save(futures[future], future.result())
+        finally:
+            executor.shutdown(wait=True, cancel_futures=True)
+        dashboards = len(dashboard_uids)
+
         save(
             "manifest.json",
             {
-                "createdAt": datetime.now(timezone.utc).isoformat(),
+                "createdAt": datetime.now(UTC).isoformat(),
                 "dashboards": dashboards,
                 "files": dict(files),
                 "consistency": "Sequential API reads, not an atomic Cloud snapshot",
@@ -105,9 +222,9 @@ def export(fetch_once, destination):
             for name in sorted(files):
                 handle.add(root / name, arcname=name)
         with tarfile.open(archive, "r:gz") as handle:
-            for name in files:
+            for name, expected_hash in files.items():
                 content = handle.extractfile(name).read()
-                if hashlib.sha256(content).hexdigest() != files[name]:
+                if hashlib.sha256(content).hexdigest() != expected_hash:
                     raise RuntimeError("Grafana backup archive verification failed")
         os.replace(archive, destination / archive.name)
     return dashboards
@@ -124,20 +241,8 @@ def main():
     if parsed.scheme != "https" or parsed.username or parsed.password or parsed.path:
         parser.error("--url must be an HTTPS origin without credentials")
     token = args.token_file.read_text().strip()
-    opener = urllib.request.build_opener(NoRedirects())
-
-    def fetch(endpoint):
-        request = urllib.request.Request(
-            origin + endpoint,
-            headers={
-                "Authorization": "Bearer " + token,
-                "Accept": "application/json",
-            },
-        )
-        with opener.open(request, timeout=30) as response:
-            return json.load(response)
-
-    count = export(fetch, args.output)
+    with GrafanaClient(origin, token) as client:
+        count = export(client, args.output)
     print(f"Verified Grafana configuration backup: {count} dashboards")
 
 
