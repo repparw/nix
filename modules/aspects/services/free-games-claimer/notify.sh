@@ -44,6 +44,8 @@ if [ "${SERVICE_RESULT:-success}" != success ]; then
   lines+=("Claimer service finished with ${SERVICE_RESULT:-unknown} (exit ${EXIT_STATUS:-unknown}).")
 fi
 
+# Batch every event instead of silently truncating the report. Keep each
+# message below Discord's limit, including supplementary Unicode characters.
 header='**free-games-claimer**'
 message="$header"
 for line in "${lines[@]}"; do

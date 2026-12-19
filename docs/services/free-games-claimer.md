@@ -9,9 +9,10 @@ tags: [services, games, authentication, recovery]
 
 # Free games claimer login recovery
 
-The [service module](../../modules/aspects/services/free-games-claimer.nix) runs
-the [fleet fork](https://github.com/repparw/free-games-claimer/tree/fleet)
-pinned in `flake.lock`. Check that revision when diagnosing storefront changes.
+The [service module](../../modules/aspects/services/free-games-claimer.nix) and
+[package](../../modules/_packages/free-games-claimer.nix) own the store
+selection, schedule, retries, browser mode, and logs. This page does not repeat
+those details.
 
 In live testing, Epic rejected headless Chromium with a Cloudflare challenge, so
 it needs a temporary headed session. GOG can normally reuse a saved Chromium
