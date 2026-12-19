@@ -8,6 +8,7 @@ import sys
 import time
 
 MAX_WORKERS = 4
+MAX_STATUS_AGE_SECONDS = 900
 
 
 def export_quality(spec):
@@ -16,6 +17,9 @@ def export_quality(spec):
     if path is None:
         return {"status": "complete"}
     status_path = Path(path)
+    now = time.time()
+    if now - status_path.stat().st_mtime > MAX_STATUS_AGE_SECONDS:
+        raise ValueError(f"stale native export status: {path}")
     report = json.loads(status_path.read_text())
     if not isinstance(report, dict):
         raise ValueError(f"invalid native export status: {path}")
@@ -29,8 +33,25 @@ def export_quality(spec):
         raise ValueError(f"invalid native export status: {path}")
     if status == "complete":
         marker = status_path.parent / ".export-complete"
-        if report["failures"] or not marker.is_file() or not marker.stat().st_size:
+        if report["failures"] or not marker.is_file():
             raise ValueError(f"native export is not a verified full generation: {path}")
+        marker_stat = marker.stat()
+        if not marker_stat.st_size:
+            raise ValueError(f"native export is not a verified full generation: {path}")
+        if now - marker_stat.st_mtime > MAX_STATUS_AGE_SECONDS:
+            raise ValueError(f"stale native export completion marker: {marker}")
+        base_dir = status_path.parent.resolve()
+        for db_name in report["databases"]:
+            if not isinstance(db_name, str) or not db_name:
+                raise ValueError(f"invalid native export database path: {db_name!r}")
+            db_rel = Path(db_name)
+            if db_rel.is_absolute():
+                raise ValueError(f"invalid native export database path: {db_name}")
+            db_path = (base_dir / db_rel).resolve()
+            if db_path == base_dir or not db_path.is_relative_to(base_dir):
+                raise ValueError(f"invalid native export database path: {db_name}")
+            if not db_path.is_file() or not db_path.stat().st_size:
+                raise ValueError(f"native export database missing or empty: {db_name}")
     elif not report["failures"]:
         raise ValueError(f"degraded export has no recorded reason: {path}")
     return report
