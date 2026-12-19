@@ -56,9 +56,7 @@ class ClaimExitTest(unittest.TestCase):
             xvfb.chmod(0o755)
             x11vnc = mockbin / "x11vnc"
             x11vnc.write_text(
-                f"#!{bash}\n"
-                f'printf "%s\\n" "$@" > "{vnc_args_file}"\n'
-                "sleep 300\n"
+                f'#!{bash}\nprintf "%s\\n" "$@" > "{vnc_args_file}"\nexec sleep 300\n'
             )
             x11vnc.chmod(0o755)
             env = {k: v for k, v in os.environ.items() if k != "FGC_ENABLE_VNC"} | {
