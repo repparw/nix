@@ -50,7 +50,6 @@
 
         containers.hermes = servicesLib.mkContainer {
           inherit cfg;
-          name = "hermes";
           imports = [ inputs.hermes-agent.nixosModules.default ];
 
           privateUsers = 327680;

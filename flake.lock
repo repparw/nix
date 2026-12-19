@@ -70,11 +70,11 @@
     },
     "den": {
       "locked": {
-        "lastModified": 1794889876,
-        "narHash": "sha256-4RqSFoccwakuCWob78d28kUOjuHdhT1TVETLNaX8NdA=",
+        "lastModified": 1797622111,
+        "narHash": "sha256-/bGNvKsAc9g3Zywp/q3qi8twc+caEyt6nmi4BIE5nw0=",
         "owner": "denful",
         "repo": "den",
-        "rev": "12b2146708a7bc96f26604ae6dd4fd1d0c0d4691",
+        "rev": "e57f32c11b4caf37611dbd7b215699a7efe1c225",
         "type": "github"
       },
       "original": {
@@ -94,11 +94,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797479397,
-        "narHash": "sha256-44c+5g6LGxcwCmErtTkWp1FDD6TclNMmzSdwr9EeLnc=",
+        "lastModified": 1797649162,
+        "narHash": "sha256-GzszSzc8dQaMMtLssObXvj7q8Rskv6mduUPauUN7Nqg=",
         "owner": "petrkozorezov",
         "repo": "firefox-addons-nix",
-        "rev": "f829a53f9bed482ec2d836ba079e631d759f13ff",
+        "rev": "9db4d79066f85efd460cdf86a87c2cf2b0a164be",
         "type": "github"
       },
       "original": {
@@ -215,6 +215,23 @@
         "type": "github"
       }
     },
+    "free-games-claimer": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797451665,
+        "narHash": "sha256-Ea0MNOXRTIWFoFYpE7aNjb0aZF0kHrEIM8ZZuHNPamY=",
+        "owner": "repparw",
+        "repo": "free-games-claimer",
+        "rev": "26317bfec0e00c1a384b23384c1a9498beee8371",
+        "type": "github"
+      },
+      "original": {
+        "owner": "repparw",
+        "ref": "fleet",
+        "repo": "free-games-claimer",
+        "type": "github"
+      }
+    },
     "fromYaml": {
       "flake": false,
       "locked": {
@@ -278,11 +295,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797519174,
-        "narHash": "sha256-Udxm9R4F2FGZHZj6xGcEOGFhpZh9qHBOAFd82Um/tmY=",
+        "lastModified": 1797604894,
+        "narHash": "sha256-gfy0WLkhKqyWZ35ar75zTik7xpjmbXxo1ZGZ1Xa2Rjk=",
         "owner": "oxcl",
         "repo": "nix-flake-helium-browser",
-        "rev": "81975f35db51b9eada15fa515158d01dc06310d5",
+        "rev": "9db24f88937943a467cf628b225264df0947555b",
         "type": "github"
       },
       "original": {
@@ -303,11 +320,11 @@
         "uv2nix": "uv2nix"
       },
       "locked": {
-        "lastModified": 1797456118,
-        "narHash": "sha256-csMT4agRYng4+mhfCqMYVv3gJ0BJjN4A91GPjexxNxc=",
+        "lastModified": 1797570519,
+        "narHash": "sha256-xIsPgLsek3ENd3+cc/o81KDv131vQP8DZAQv9eHuoTA=",
         "owner": "NousResearch",
         "repo": "hermes-agent",
-        "rev": "bfc3c81caa2837c53baa6930c3c9a458b1c0acc0",
+        "rev": "364f6582025d4c9c85690e1030924699f175b02d",
         "type": "github"
       },
       "original": {
@@ -344,11 +361,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797414674,
-        "narHash": "sha256-thQ5ByiHf5zinfMJowaRq2KdJ9BIi/bqYUQ6l2/ZwkY=",
+        "lastModified": 1797631142,
+        "narHash": "sha256-c9rrvbLgGgexQwot/5DPVymKy+qTZk0YuGo+g38OV9I=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "e101d9a9c6366e12006d2e540d8491b6396fe568",
+        "rev": "6249d08823f93dc35cb6fdfaeab58acce9de216a",
         "type": "github"
       },
       "original": {
@@ -360,11 +377,11 @@
     "impermanence": {
       "flake": false,
       "locked": {
-        "lastModified": 1792739756,
-        "narHash": "sha256-s0TeXWG5Ci75Y/Hzon0Z7NrN/fG773Rc54/z6oPFszQ=",
+        "lastModified": 1797613556,
+        "narHash": "sha256-lKaNbpmwVoKm6Red1AC3L2KWmRzlu0KhtDoz3nF4Xxk=",
         "owner": "nix-community",
         "repo": "impermanence",
-        "rev": "fa627f4c8b8e92f58f58a73d99ee4e1304e64eb2",
+        "rev": "2d2055b71d42671d37737ca52deb45851d4ed51b",
         "type": "github"
       },
       "original": {
@@ -501,11 +518,11 @@
     "personal-skills": {
       "flake": false,
       "locked": {
-        "lastModified": 1797457395,
-        "narHash": "sha256-6SJnxchoOJlw/KN+I6U62UxOJsD9PFGOGpiOvDQwQ5s=",
+        "lastModified": 1797543653,
+        "narHash": "sha256-qnzlNG/Ov1soWQg2hNa7aNu+cj5JEO6Zzf1D0BdtFEo=",
         "owner": "repparw",
         "repo": "skills",
-        "rev": "33bbc1a01b0f3269d776026f449f25064f762205",
+        "rev": "e93a0c697baadd63264766c2cc3776c6acb3f3ac",
         "type": "github"
       },
       "original": {
@@ -571,6 +588,7 @@
         "flake-file": "flake-file",
         "flake-parts": "flake-parts",
         "flake-utils": "flake-utils",
+        "free-games-claimer": "free-games-claimer",
         "fromYaml": [
           "stylix",
           "base16",
@@ -670,9 +688,9 @@
     "t3code-linux": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-5iv8UHJk1ndH4NP/ryg+qnlBGjykmj5YKLfa8nS5AwU=",
+        "narHash": "sha256-r4tehGY8YZJak3V6EFoGIwrFRj+TmUCigQ2WA70AjLk=",
         "type": "file",
-        "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.16/latest-linux.yml"
+        "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.17/latest-linux.yml"
       },
       "original": {
         "type": "file",
@@ -682,9 +700,9 @@
     "t3code-sums": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-KsWvsbQdlGLEYLfA5f0CWiK4REliU5GNOa4NE29VaB8=",
+        "narHash": "sha256-UGaCahwfABXw+vRV3Xv9XrEOQTJn5zMr82g02SyiYPQ=",
         "type": "file",
-        "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.16/SHA256SUMS"
+        "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.17/SHA256SUMS"
       },
       "original": {
         "type": "file",

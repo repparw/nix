@@ -21,7 +21,6 @@
       den.aspects.repparw._.interactive
       den.aspects.host-backup
       den.aspects.monitoring._.backup
-      den.aspects.activity-tracking._.server
       den.aspects.nixos-services._.edge
       den.aspects.nixos-services._.market-desk
       den.aspects.nixos-services._.hermes
@@ -82,9 +81,14 @@
           }
         ];
 
-        modules.backup.paths = [ "/home/containers/config" ];
+        modules.backup.paths = [
+          "/home/repparw"
+          "/home/containers/config"
+        ];
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
+
+        services.journald.settings.Journal.SystemMaxUse = "512M";
 
         environment.persistence."/persist".directories = [
           {
