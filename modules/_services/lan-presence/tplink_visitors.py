@@ -16,7 +16,8 @@ Classification:
              name through the notification reply field.
 """
 
-import json, sys, time, os, re, fcntl
+from contextlib import contextmanager
+import json, sys, time, os, re, fcntl, threading
 from functools import cache
 
 from custom_components.lan_presence.mac import visitor_key
@@ -45,19 +46,48 @@ def load(path, default):
         return default
 
 
+@contextmanager
+def file_lock(path):
+    with open(path, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def state_lock():
+    return file_lock(STATE_F + ".lock")
+
+
+def _atomic_write(path, text):
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "w") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def save(path, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(data, f, indent=1, sort_keys=True)
-    os.replace(tmp, path)
+    _atomic_write(path, json.dumps(data, indent=1, sort_keys=True))
 
 
 def log(msg):
     try:
-        lines = open(LOG_F).read().splitlines() if os.path.exists(LOG_F) else []
-        lines.append(time.strftime("%F %T ") + msg)
-        with open(LOG_F, "w") as f:
-            f.write("\n".join(lines[-MAX_LOG:]) + "\n")
+        with file_lock(LOG_F + ".lock"):
+            if os.path.exists(LOG_F):
+                with open(LOG_F) as f:
+                    lines = f.read().splitlines()
+            else:
+                lines = []
+            lines.append(time.strftime("%F %T ") + msg)
+            _atomic_write(LOG_F, "\n".join(lines[-MAX_LOG:]) + "\n")
     except Exception:
         pass
 
@@ -84,9 +114,9 @@ def tracker_registry():
     }
 
 
-def lookup_entity(mac):
+def lookup_entity(mac, registry=None):
     """Resolve (entity_id, name, labels) from the entity registry."""
-    e = lookup_registry(mac)
+    e = (tracker_registry() if registry is None else registry).get(norm_mac(mac))
     if not e:
         return None, "", []
     labels = set(e.get("labels") or [])
@@ -257,78 +287,107 @@ def set_state(entity, value):
         raise RuntimeError(f"Helper update failed: HTTP {code}")
 
 
-def refresh_review(st):
-    people = person_map()
-    for mac, d in st["devices"].items():
-        entity, _, labels = lookup_entity(mac)
-        if entity:
-            d.update({"entity": entity, "labels": labels})
-        d["last_classified"] = classify_device(d, labels, entity, people)
-        if d["last_classified"] != "none":
-            d.pop("pending_since", None)
-    save(STATE_F, st)
+def _review_summary(st):
     pending = [
         f"{d['name']} (visit {d['visits']})"
         for d in st["devices"].values()
         if d.get("last_classified") == "none" and d.get("visits", 0) >= 2
     ]
-    set_state("input_text.tptk_review", "; ".join(pending)[:250] or "clear")
+    return "; ".join(pending)[:250] or "clear"
+
+
+def _reconcile(st, people, registry):
+    for mac, d in st["devices"].items():
+        entity, _, labels = lookup_entity(mac, registry)
+        if entity:
+            d.update({"entity": entity, "labels": labels})
+        d["last_classified"] = classify_device(d, labels, entity, people)
+        if d["last_classified"] != "none":
+            d.pop("pending_since", None)
+    return _review_summary(st)
+
+
+def refresh_review(st=None, people=None):
+    people = person_map() if people is None else people
+    registry = tracker_registry()
+    with state_lock():
+        st = load(STATE_F, {"devices": {}, "outbox_seq": 0})
+        summary = _reconcile(st, people, registry)
+        save(STATE_F, st)
+    set_state("input_text.tptk_review", summary)
+    return st
 
 
 def arrival(mac, name, first=False):
-    now = int(time.time())
     mac = visitor_key(mac.strip())
     name = clean(name)
-    entity, reg_name, labels = lookup_entity(mac)
+    with state_lock():
+        now = int(time.time())
+        st = load(STATE_F, {"devices": {}, "outbox_seq": 0})
+        d = st["devices"].setdefault(mac, {"visits": 0, "first_seen": now})
+        dep = d.get("last_departure", 0)
+        visit = d["visits"] == 0 or bool(dep and now - dep >= NEW_VISIT_GAP)
+        if visit:
+            d["visits"] += 1
+        d.pop("last_departure", None)
+        d["last_seen"] = max(d.get("last_seen", 0), now)
+        d.setdefault("name", d.get("assigned_name") or name)
+        n = d["visits"]
+        save(STATE_F, st)
+
+    registry = tracker_registry()
+    entity, reg_name, labels = lookup_entity(mac, registry)
     people = person_map()
     person_name = linked_person(entity, people)
-    st = load(STATE_F, {"devices": {}, "outbox_seq": 0})
-    d = st["devices"].setdefault(mac, {"visits": 0, "first_seen": now})
-    classified = classify_device(d, labels, entity, people)
-    display = d.get("assigned_name") or person_name or reg_name or name
-    d.update(
-        {
-            "name": display,
-            "entity": entity or "",
-            "labels": labels,
-            "last_seen": now,
-            "last_classified": classified,
-        }
-    )
-    dep = d.get("last_departure", 0)
-    if d["visits"] == 0 or (dep and now - dep >= NEW_VISIT_GAP):
-        d["visits"] += 1
-        visit = True
-    else:
-        visit = False
-    d.pop("last_departure", None)
-    n = d["visits"]
+
     title = message = None
+    with state_lock():
+        st = load(STATE_F, {"devices": {}, "outbox_seq": 0})
+        d = st["devices"].setdefault(mac, {"visits": n, "first_seen": now})
+        classified = classify_device(d, labels, entity, people)
+        display = d.get("assigned_name") or person_name or reg_name or name
+        d.update(
+            {
+                "name": display,
+                "entity": entity or "",
+                "labels": labels,
+                "last_seen": max(d.get("last_seen", 0), now),
+                "last_classified": classified,
+            }
+        )
+        if visit:
+            if classified == "ignored":
+                pass
+            elif classified == "family":
+                title, message = "Wi-Fi arrival", f"📶 {display} arrived"
+            elif classified == "visitor":
+                title, message = "Guest arrived", f"👋 {display} arrived"
+            elif n == 1:
+                title, message = (
+                    "New Wi-Fi device",
+                    f"📶 A device joined the Wi-Fi for the first time: {display}. "
+                    "Tap the reply field to name it.",
+                )
+            elif n == 2 or (
+                n > 2 and now - d.get("pending_since", 0) >= PENDING_REPROMPT
+            ):
+                d["pending_since"] = now
+                title, message = (
+                    "Unidentified Wi-Fi device",
+                    f"❓ {display} joined the Wi-Fi again (visit #{n}). "
+                    "Tap the reply field and type the name.",
+                )
+            d["last_visit_notified"] = (
+                max(d.get("last_visit_notified", 0), now)
+                if title
+                else d.get("last_visit_notified", 0)
+            )
+        _reconcile(st, people, registry)
+        save(STATE_F, st)
     if visit:
         log(
             f"visit#{n} entity={entity} mac={mask(mac)} class={classified} name={display[:20]}"
         )
-        if classified == "ignored":
-            pass
-        elif classified == "family":
-            title, message = "Wi-Fi arrival", f"📶 {display} arrived"
-        elif classified == "visitor":
-            title, message = "Guest arrived", f"👋 {display} arrived"
-        elif n == 1:
-            title, message = (
-                "New Wi-Fi device",
-                f"📶 A device joined the Wi-Fi for the first time: {display}. "
-                "Tap the reply field to name it.",
-            )
-        elif n == 2 or (n > 2 and now - d.get("pending_since", 0) >= PENDING_REPROMPT):
-            d["pending_since"] = now
-            title, message = (
-                "Unidentified Wi-Fi device",
-                f"❓ {display} joined the Wi-Fi again (visit #{n}). "
-                "Tap the reply field and type the name.",
-            )
-        d["last_visit_notified"] = now if title else d.get("last_visit_notified", 0)
-    save(STATE_F, st)
     if title:
         macid = norm_mac(mac)
         acts = (
@@ -344,17 +403,18 @@ def arrival(mac, name, first=False):
             else None
         )
         notify(title, message, acts, "tptk_" + macid if acts else None)
-    refresh_review(st)
+    set_state("input_text.tptk_review", _review_summary(load(STATE_F, {"devices": {}})))
     print(json.dumps({"visit": visit, "visits": n, "classified": classified}))
 
 
 def departure(mac, name):
-    now = int(time.time())
     mac = visitor_key(mac.strip())
-    st = load(STATE_F, {"devices": {}, "outbox_seq": 0})
-    d = st["devices"].setdefault(mac, {"visits": 0, "first_seen": now})
-    d["last_departure"] = now
-    save(STATE_F, st)
+    with state_lock():
+        now = int(time.time())
+        st = load(STATE_F, {"devices": {}, "outbox_seq": 0})
+        d = st["devices"].setdefault(mac, {"visits": 0, "first_seen": now})
+        d["last_departure"] = now
+        save(STATE_F, st)
     log(f"departure mac={mask(mac)}")
 
 
@@ -407,8 +467,7 @@ def snapshot():
 
 
 def review():
-    st = load(STATE_F, {"devices": {}})
-    refresh_review(st)
+    st = refresh_review()
     pend = [
         (d.get("name", "?"), d.get("visits", 0))
         for d in st["devices"].values()
@@ -456,23 +515,22 @@ def classify(action, target, name=""):
         if not entry:
             raise ValueError("Naming target missing or ambiguous")
         key = visitor_key(entry["unique_id"])
-        st["devices"].setdefault(key, {"visits": 0, "first_seen": int(time.time())})
-    d = st["devices"][key]
     entity, reg_name, labels = lookup_entity(key)
     if action == "ignore":
-        d["ignored"] = True
-        d["visitor"] = False
-        d["last_classified"] = "ignored"
+        updates = {"ignored": True, "visitor": False, "last_classified": "ignored"}
         if entity:
             keep = sorted((set(labels) - {VISITOR_LABEL}) | {IGNORED_LABEL})
             if apply_labels(entity, keep) is not None:
-                d["labels"] = keep
+                updates["labels"] = keep
     else:
-        d["assigned_name"] = clean(name)
-        d["name"] = d["assigned_name"]
-        d["ignored"] = False
-        d["visitor"] = True
-        d["last_classified"] = "visitor"
+        assigned = clean(name)
+        updates = {
+            "assigned_name": assigned,
+            "name": assigned,
+            "ignored": False,
+            "visitor": True,
+            "last_classified": "visitor",
+        }
         # Carry the name into Home Assistant and mark the tracker as a guest,
         # so later visits are announced as guest arrivals and never queued
         # for review.
@@ -480,12 +538,15 @@ def classify(action, target, name=""):
             keep = sorted(
                 (set(labels) - {IGNORED_LABEL, FAMILY_LABEL}) | {VISITOR_LABEL}
             )
-            if apply_labels(entity, keep, name=d["assigned_name"]) is not None:
-                d["entity"] = entity
-                d["labels"] = keep
-    d.pop("pending_since", None)
-    save(STATE_F, st)
-    refresh_review(st)
+            if apply_labels(entity, keep, name=assigned) is not None:
+                updates.update({"entity": entity, "labels": keep})
+    with state_lock():
+        st = load(STATE_F, {"devices": {}})
+        d = st["devices"].setdefault(key, {"visits": 0, "first_seen": int(time.time())})
+        d.update(updates)
+        d.pop("pending_since", None)
+        save(STATE_F, st)
+    refresh_review()
     clear_prompt(target)
     print("Classification saved")
 
@@ -496,25 +557,23 @@ def mark_visitor(target):
     key = find_device(st, target)
     if key is None:
         raise ValueError("Visitor target missing or ambiguous")
-    d = st["devices"][key]
-    d["visitor"] = True
-    d["ignored"] = False
-    d["last_classified"] = "visitor"
     entity, reg_name, labels = lookup_entity(key)
+    updates = {"visitor": True, "ignored": False, "last_classified": "visitor"}
     if entity:
         keep = sorted((set(labels) - {IGNORED_LABEL, FAMILY_LABEL}) | {VISITOR_LABEL})
         if apply_labels(entity, keep) is not None:
-            d["entity"] = entity
-            d["labels"] = keep
-    d.pop("pending_since", None)
-    save(STATE_F, st)
-    refresh_review(st)
+            updates.update({"entity": entity, "labels": keep})
+    with state_lock():
+        st = load(STATE_F, {"devices": {}})
+        d = st["devices"].setdefault(key, {"visits": 0, "first_seen": int(time.time())})
+        d.update(updates)
+        d.pop("pending_since", None)
+        save(STATE_F, st)
+    refresh_review()
     print("Device marked as guest")
 
 
 if __name__ == "__main__":
-    lock = open(CFG + "/.tplink-visitors.lock", "a")
-    fcntl.flock(lock, fcntl.LOCK_EX)
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "arrival":
         arrival(
@@ -533,7 +592,7 @@ if __name__ == "__main__":
     elif cmd == "snapshot":
         snapshot()
     elif cmd == "reconcile":
-        refresh_review(load(STATE_F, {"devices": {}}))
+        refresh_review()
         print("Review list reconciled")
     elif cmd == "review":
         review()
