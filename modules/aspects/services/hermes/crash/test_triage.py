@@ -2,9 +2,13 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+
+import event_ingest
 
 spec = importlib.util.spec_from_file_location(
     "triage", Path(__file__).with_name("triage.py")
@@ -112,6 +116,70 @@ class CrashIngestTests(unittest.TestCase):
         (crash / "inbox").symlink_to(self.home)
         with self.assertRaises(ValueError):
             self.add(event())
+
+    def test_batch_ingest_dedups_and_syncs_dirs_once(self):
+        first = event(identity="a", pid=101)
+        second = event(identity="b", pid=102)
+        lines = [json.dumps(v).encode() for v in (first, first, second)]
+        with patch.object(
+            event_ingest, "_fsync_dir", wraps=event_ingest._fsync_dir
+        ) as fsync_dir:
+            acks = triage.ingest_batch(self.home, lines)
+        self.assertEqual(
+            acks,
+            [{"event_id": "a" * 64}, {"event_id": "a" * 64}, {"event_id": "b" * 64}],
+        )
+        synced = [Path(c.args[0]).name for c in fsync_dir.call_args_list]
+        self.assertEqual(synced.count("receipts"), 1)
+        self.assertEqual(synced.count("inbox"), 1)
+
+        inbox_first = self.home / "crash/inbox" / ("a" * 64 + ".json")
+        inbox_first.unlink()
+        self.assertEqual(
+            triage.ingest_batch(self.home, [json.dumps(first).encode()]),
+            [{"event_id": "a" * 64}],
+        )
+        self.assertFalse(inbox_first.exists())
+        with self.assertRaises(ValueError):
+            triage.ingest_batch(
+                self.home, [json.dumps(event(identity="a", count=2)).encode()]
+            )
+
+    def test_batch_ingest_enforces_limits_and_cli_mode(self):
+        with self.assertRaises(ValueError):
+            triage.ingest_batch(self.home, [b" " * (triage.MAX_BYTES + 1)])
+        too_many = [
+            json.dumps(event(event_id=f"{i:064x}")).encode() for i in range(129)
+        ]
+        with self.assertRaises(ValueError):
+            triage.ingest_batch(self.home, too_many)
+
+        triage_path = Path(__file__).with_name("triage.py")
+        env = dict(
+            os.environ,
+            PYTHONPATH=os.pathsep.join(
+                [str(triage_path.parent), str(triage_path.parent.parent)]
+            ),
+        )
+        batch = [event(identity="1", pid=11), event(identity="2", pid=12)]
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(triage_path),
+                "ingest",
+                "--home",
+                str(self.home),
+                "--batch",
+            ],
+            input=b"\n".join(json.dumps(v).encode() for v in batch) + b"\n",
+            capture_output=True,
+            env=env,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(
+            [json.loads(line) for line in res.stdout.splitlines()],
+            [{"event_id": "1" * 64}, {"event_id": "2" * 64}],
+        )
 
 
 if __name__ == "__main__":

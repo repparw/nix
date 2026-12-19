@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import sys
 
-from event_ingest import decode_event, ingest_event
+from event_ingest import decode_event, ingest_batch as _ingest_batch, ingest_event
 
 MAX_BYTES = 32768
 REQUIRED = {
@@ -87,17 +87,27 @@ def ingest(home, raw):
     return ingest_event(home, raw, "crash", decode)
 
 
+def ingest_batch(home, lines):
+    return _ingest_batch(home, lines, "crash", decode)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["ingest"])
     parser.add_argument("--home", type=Path)
+    parser.add_argument("--batch", action="store_true")
     args = parser.parse_args()
     home = args.home or Path(
         os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))
     )
     os.umask(0o077)
-    result = ingest(home, sys.stdin.buffer.read(MAX_BYTES + 1))
-    print(json.dumps(result, sort_keys=True))
+    if args.batch:
+        lines = iter(lambda: sys.stdin.buffer.readline(MAX_BYTES + 2), b"")
+        for ack in ingest_batch(home, lines):
+            print(json.dumps(ack, sort_keys=True))
+    else:
+        result = ingest(home, sys.stdin.buffer.read(MAX_BYTES + 1))
+        print(json.dumps(result, sort_keys=True))
 
 
 if __name__ == "__main__":
