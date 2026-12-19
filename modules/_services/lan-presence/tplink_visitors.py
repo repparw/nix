@@ -296,9 +296,15 @@ def _review_summary(st):
     return "; ".join(pending)[:250] or "clear"
 
 
-def _reconcile(st, people, registry):
+def _reconcile(st, people, registry, prior_labels=None):
     for mac, d in st["devices"].items():
         entity, _, labels = lookup_entity(mac, registry)
+        if (
+            prior_labels is not None
+            and "labels" in d
+            and d["labels"] != prior_labels.get(mac)
+        ):
+            labels = d["labels"]
         if entity:
             d.update({"entity": entity, "labels": labels})
         d["last_classified"] = classify_device(d, labels, entity, people)
@@ -324,6 +330,7 @@ def arrival(mac, name, first=False):
     with state_lock():
         now = int(time.time())
         st = load(STATE_F, {"devices": {}, "outbox_seq": 0})
+        prior_labels = {m: dev.get("labels") for m, dev in st["devices"].items()}
         d = st["devices"].setdefault(mac, {"visits": 0, "first_seen": now})
         dep = d.get("last_departure", 0)
         visit = d["visits"] == 0 or bool(dep and now - dep >= NEW_VISIT_GAP)
@@ -344,6 +351,8 @@ def arrival(mac, name, first=False):
     with state_lock():
         st = load(STATE_F, {"devices": {}, "outbox_seq": 0})
         d = st["devices"].setdefault(mac, {"visits": n, "first_seen": now})
+        if "labels" in d and d["labels"] != prior_labels.get(mac):
+            labels = d["labels"]
         classified = classify_device(d, labels, entity, people)
         display = d.get("assigned_name") or person_name or reg_name or name
         d.update(
@@ -382,7 +391,7 @@ def arrival(mac, name, first=False):
                 if title
                 else d.get("last_visit_notified", 0)
             )
-        _reconcile(st, people, registry)
+        _reconcile(st, people, registry, prior_labels)
         save(STATE_F, st)
     if visit:
         log(

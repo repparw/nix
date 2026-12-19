@@ -335,3 +335,79 @@ class VisitorTest(unittest.TestCase):
             lines = log_file.read_text().splitlines()
             expected = {f"worker={t} seq={i}" for t in range(8) for i in range(25)}
             self.assertEqual({line.split(" ", 2)[2] for line in lines}, expected)
+
+    def test_arrival_lock2_preserves_concurrent_classify_labels(self):
+        entries = [_registry_entry(), _registry_entry("02:ab:cd:00:00:02", ENTITY_2)]
+        lock = threading.Lock()
+        stalled = threading.Event()
+        release = threading.Event()
+        stalled_once = False
+        errors = []
+
+        def ha_ws(payload):
+            with lock:
+                if payload["type"] == "config/entity_registry/list":
+                    return [e.copy() for e in entries]
+                for e in entries:
+                    if e["entity_id"] == payload["entity_id"]:
+                        e.update(
+                            name=payload.get("name", e["name"]),
+                            labels=payload["labels"],
+                        )
+            return {}
+
+        def person_map():
+            nonlocal stalled_once
+            with lock:
+                should_stall = not stalled_once
+                stalled_once = True
+            if should_stall:
+                stalled.set()
+                self.assertTrue(release.wait(timeout=3.0))
+            return {}
+
+        with TemporaryDirectory() as directory:
+            state = Path(directory) / "state.json"
+            state.write_text(
+                json.dumps(
+                    {
+                        "devices": {
+                            MAC: {"name": "Phone", "visits": 2, "labels": []},
+                            MAC_2: {"name": "Second phone", "visits": 1, "labels": []},
+                        }
+                    }
+                )
+            )
+            with (
+                patch.object(visitor, "STATE_F", str(state)),
+                patch.object(visitor, "LOG_F", str(Path(directory) / "events.log")),
+                patch.object(visitor, "ha_ws", side_effect=ha_ws),
+                patch.object(visitor, "person_map", side_effect=person_map),
+                patch.object(visitor, "notify", return_value=True),
+                patch.object(visitor, "set_state"),
+                patch.object(visitor, "clear_prompt"),
+                patch("sys.stdout", new_callable=io.StringIO),
+            ):
+
+                def run_arrival():
+                    try:
+                        visitor.arrival("02:ab:cd:00:00:02", "Second phone")
+                    except Exception as exc:
+                        errors.append(exc)
+
+                t = threading.Thread(target=run_arrival)
+                t.start()
+                self.assertTrue(stalled.wait(timeout=2.0))
+
+                visitor.classify("name", "02ABCD000001", "Guest phone")
+                visitor.classify("ignore", "02ABCD000002")
+
+                release.set()
+                t.join(timeout=3.0)
+                self.assertEqual(errors, [])
+
+            devices = json.loads(state.read_text())["devices"]
+            self.assertEqual(devices[MAC]["labels"], [visitor.VISITOR_LABEL])
+            self.assertEqual(devices[MAC]["last_classified"], "visitor")
+            self.assertEqual(devices[MAC_2]["labels"], [visitor.IGNORED_LABEL])
+            self.assertEqual(devices[MAC_2]["last_classified"], "ignored")
