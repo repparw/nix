@@ -368,7 +368,6 @@ def test():
 
 def snapshot():
     st = load(STATE_F, {"devices": {}, "outbox_seq": 0})
-    now = int(time.time())
     pending, others = [], []
     for mac, d in sorted(
         st["devices"].items(), key=lambda kv: -kv[1].get("last_seen", 0)

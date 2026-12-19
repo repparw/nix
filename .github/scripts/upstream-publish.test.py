@@ -161,10 +161,9 @@ class Publication(unittest.TestCase):
         self.assertEqual(self.automerges, [])
 
     def test_tampered_candidate_requires_review(self):
-        first = self.publish()
+        self.publish()
         # Simulate a human edit on the candidate branch: the tip no longer
         # equals a single-file deletion from its parent.
-        candidate_sha = first["sha"]
         clone = Path(self.temporary.name) / "tamper"
         subprocess.run(
             [
