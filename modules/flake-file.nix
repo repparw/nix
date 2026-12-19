@@ -44,7 +44,7 @@ _: {
               "*.tfvars"
             ];
           };
-          formatter.ruff = {
+          formatter.ruff-format = {
             command = "ruff";
             options = [
               "format"
