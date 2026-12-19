@@ -12,7 +12,6 @@
       den.batteries.mutual-provider
       den.aspects.networking
       den.aspects.secrets
-      den.aspects.fleet-cli
       # Every host participates in auto-upgrade, unit state, and service discovery.
       den.aspects.fleet-unit-state
       den.aspects.auto-upgrade
@@ -38,10 +37,10 @@
         min-free = lib.mkDefault (3 * 1024 * 1024 * 1024);
         max-free = lib.mkDefault (6 * 1024 * 1024 * 1024);
       };
-      nixos.nix.gc = {
-        automatic = true;
-        dates = "weekly";
-        options = "--delete-older-than 21d";
+      nixos.programs.nh.clean = {
+        enable = true;
+        dates = lib.mkDefault "daily";
+        extraArgs = lib.mkDefault "--keep 3";
       };
       nixos.boot.tmp.useTmpfs = lib.mkDefault true;
     };

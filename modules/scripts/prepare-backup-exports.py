@@ -1,10 +1,13 @@
 """Run native export units before offsite Restic."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
 import sys
 import time
+
+MAX_WORKERS = 4
 
 
 def export_quality(spec):
@@ -33,39 +36,47 @@ def export_quality(spec):
     return report
 
 
-def prepare(exports, report_path):
+def run_export(name, spec):
+    try:
+        command = ["systemctl", "--wait"]
+        if spec["machine"] is not None:
+            command += ["--machine", spec["machine"]]
+        command += ["start", spec["unit"]]
+        print(f"Preparing backup export: {name}", flush=True)
+        subprocess.run(command, check=True)
+        quality = export_quality(spec)
+        result = {"status": quality["status"]}
+        if quality["status"] == "degraded":
+            result["databaseFailures"] = quality.get("failures", [])
+            print(
+                f"Backup export degraded: {name}: {len(result['databaseFailures'])} databases",
+                file=sys.stderr,
+                flush=True,
+            )
+        print(f"Verified {quality['status']} backup export: {name}", flush=True)
+        return result
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        subprocess.CalledProcessError,
+        RuntimeError,
+    ) as error:
+        print(f"Backup export failed: {name}: {error}", file=sys.stderr, flush=True)
+        return {"status": "failed", "error": str(error)}
+
+
+def prepare(exports, report_path, max_workers=MAX_WORKERS):
     report = {"startedAt": int(time.time()), "exports": {}, "status": "complete"}
-    for name, spec in exports.items():
-        try:
-            command = ["systemctl", "--wait"]
-            if spec["machine"] is not None:
-                command += ["--machine", spec["machine"]]
-            command += ["start", spec["unit"]]
-            print(f"Preparing backup export: {name}", flush=True)
-            subprocess.run(command, check=True)
-            quality = export_quality(spec)
-            result = {"status": quality["status"]}
-            if quality["status"] == "degraded":
-                report["status"] = "incomplete"
-                result["databaseFailures"] = quality.get("failures", [])
-                print(
-                    f"Backup export degraded: {name}: {len(result['databaseFailures'])} databases",
-                    file=sys.stderr,
-                    flush=True,
-                )
-            report["exports"][name] = result
-            print(f"Verified {quality['status']} backup export: {name}", flush=True)
-        except (
-            OSError,
-            ValueError,
-            TypeError,
-            KeyError,
-            subprocess.CalledProcessError,
-            RuntimeError,
-        ) as error:
-            report["status"] = "incomplete"
-            report["exports"][name] = {"status": "failed", "error": str(error)}
-            print(f"Backup export failed: {name}: {error}", file=sys.stderr, flush=True)
+    if exports:
+        with ThreadPoolExecutor(max_workers=min(max_workers, len(exports))) as pool:
+            for name, result in zip(
+                exports, pool.map(run_export, exports, exports.values())
+            ):
+                if result["status"] != "complete":
+                    report["status"] = "incomplete"
+                report["exports"][name] = result
     report["finishedAt"] = int(time.time())
     report_path.write_text(json.dumps(report, indent=2) + "\n")
 
