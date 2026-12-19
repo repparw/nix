@@ -11,6 +11,8 @@ import threading
 import time
 import unittest
 
+import yaml
+
 import test_extractors
 
 
@@ -46,23 +48,28 @@ class ServiceTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{server.server_port}"
-        self.firmware = {
-            "slug": "8bitdo-ultimate-2c-firmware",
-            "enabled": False,
-        }
-        self.release = {
-            "slug": "nixos-latest-release-notes",
-            "enabled": False,
-        }
-
-    def run_service(self, *extra, success=True):
-        (self.state / "change-watchers.json").write_text(
-            json.dumps([self.firmware, self.release, *extra])
+        self.urls = self.state / "urls.yaml"
+        self.jobs = list(
+            yaml.safe_load_all(Path(os.environ["watcherUrls"]).read_text())
         )
-        # urlwatch orders cached versions by whole seconds.
-        time.sleep(1.01)
+        self.valid = {
+            "/firmware": '<div id="ultimate-2c-wireless"><!-- Controller firmware -->'
+            "<h5>Firmware v1</h5><!-- Adapter firmware --><h5>Firmware v2</h5>",
+            "/release": test_extractors.NixosReleaseTest.BODY,
+        }
+        self.pages.update(self.valid)
+        paths = {
+            "https://support.8bitdo.com/#ultimate-2c-wireless": "/firmware",
+            "https://nixos.org/manual/nixos/unstable/release-notes": "/release",
+        }
+        for job in self.jobs:
+            location = job.setdefault("user_visible_url", job["url"])
+            job["url"] = self.url + paths[location]
+        self.urls.write_text(yaml.safe_dump_all(self.jobs))
+
+    def invoke(self, *args, success=True):
         result = subprocess.run(
-            ["urlwatch-automations", self.state, self.discord],
+            ["urlwatch-automations", self.urls, *args],
             cwd=self.state,
             env={"PATH": os.environ["PATH"], "HOME": str(self.state)},
             capture_output=True,
@@ -70,6 +77,12 @@ class ServiceTest(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result
+
+    def run_service(self, success=True):
+        # urlwatch orders cached versions by whole seconds.
+        time.sleep(1.01)
+        self.invoke(self.state, self.discord, success=success)
         log = self.state / "calls"
         return (
             [json.loads(line) for line in log.read_text().splitlines()]
@@ -77,76 +90,59 @@ class ServiceTest(unittest.TestCase):
             else []
         )
 
-    def test_replace_disable_and_retry_across_restarts(self):
-        self.firmware = {
-            "slug": self.firmware["slug"],
-            "label": "Fixture",
-            "url": self.url + "/version",
-            "mode": "regex",
-            "pattern": "version: (.*)",
-        }
-        self.pages["/version"] = "Version: 1"
+    def test_retry_across_restarts(self):
         self.assertEqual(self.run_service(), [])
-        self.assertEqual(self.requests, ["/version"])
+        self.assertCountEqual(self.requests, self.valid)
         (self.state / "fail").touch()
-        self.pages["/version"] = "Version: 2 @everyone " + "x" * 2300
+        self.pages["/release"] = self.valid["/release"].replace(
+            "Nested item", "@everyone " + "x" * 2300
+        )
         (first,) = self.run_service(success=False)
-        self.assertIn("CHANGED: Fixture", first)
-        self.assertIn("+2", first)
+        self.assertIn("CHANGED: NixOS latest release notes", first)
         self.assertNotIn("@everyone", first)
+        self.assertIn("@\u200b", first)
         self.assertLessEqual(len(first), 2000)
         (self.state / "fail").unlink()
-        self.pages["/version"] = "Version: 3"
+        self.pages["/firmware"] = self.valid["/firmware"].replace("v1", "v3")
         calls = self.run_service()
         self.assertEqual(calls[:2], [first, first])
         self.assertEqual(len(calls), 3)
-        self.assertIn("CHANGED: Fixture", calls[2])
+        self.assertIn("+controller v3, adapter v2", calls[2])
         self.assertEqual(self.run_service(), calls)
 
-    def test_added_curl_job_and_invalid_overrides(self):
-        extra = {
-            "slug": "other",
-            "url": self.url + "/other",
-            "mode": "regex",
-            "patterns": ["missing: (.*)", "build: (.*)"],
-            "fetcher": "curl",
-        }
-        self.pages["/other"] = "build: 1"
-        self.assertEqual(self.run_service(extra), [])
-        self.assertEqual(self.requests, ["/other"])
-        self.assertEqual(self.run_service(extra, extra, success=False), [])
-        self.pages["/other"] = "build: 2"
-        (report,) = self.run_service(extra)
-        self.assertIn("CHANGED: other", report)
-        self.assertIn("+2", report)
+    def test_filter_does_not_consume_the_queue_or_advance_the_baseline(self):
+        self.assertEqual(self.run_service(), [])
+        pending = self.state / "pending-1.txt"
+        pending.write_text("held")
+        self.pages["/firmware"] = self.valid["/firmware"].replace("v1", "v3")
+        url = "https://support.8bitdo.com/#ultimate-2c-wireless"
+        self.assertIn("controller v3", self.invoke("--test-filter", url).stdout)
+        self.pages["/firmware"] = ""
+        self.invoke("--test-filter", url, success=False)
+        self.assertEqual(pending.read_text(), "held")
+        self.assertFalse((self.state / "calls").exists())
+        self.pages["/firmware"] = self.valid["/firmware"].replace("v1", "v3")
+        held, report = self.run_service()
+        self.assertEqual(held, "held")
+        self.assertIn("-controller v1, adapter v2", report)
+
+    def test_duplicate_visible_urls_are_rejected_before_fetching(self):
+        self.jobs[1]["user_visible_url"] = self.jobs[0]["user_visible_url"]
+        self.urls.write_text(yaml.safe_dump_all(self.jobs))
+        (self.state / "pending-1.txt").write_text("held")
+        self.assertEqual(self.run_service(success=False), ["held"])
+        self.assertEqual(self.requests, [])
 
     def test_malformed_pages_report_on_third_failure_and_preserve_baselines(self):
-        self.firmware.update(
-            enabled=True,
-            mode="extractor",
-            extractor="eightBitdoUltimate2cFirmware",
-            url=self.url + "/firmware",
-        )
-        self.release.update(
-            enabled=True,
-            mode="extractor",
-            extractor="nixosReleaseChanges",
-            url=self.url + "/release",
-        )
-        valid = {
-            "/firmware": '<div id="ultimate-2c-wireless"><!-- Controller firmware -->'
-            "<h5>Firmware v1</h5><!-- Adapter firmware --><h5>Firmware v2</h5>",
-            "/release": test_extractors.NixosReleaseTest.BODY,
-        }
-        self.pages.update(valid)
+        valid = self.valid
         self.assertEqual(self.run_service(), [])
         self.pages["/firmware"] = valid["/firmware"].replace("<h5>Firmware v1</h5>", "")
         self.pages["/release"] = valid["/release"].split("Nested item")[0]
         self.assertEqual(self.run_service(), [])
         self.assertEqual(self.run_service(), [])
         (error,) = self.run_service()
-        for watcher in (self.firmware, self.release):
-            self.assertIn("ERROR: " + watcher["slug"], error)
+        for job in self.jobs:
+            self.assertIn("ERROR: " + job["name"], error)
         self.assertNotIn("CHANGED:", error)
         self.pages.update(valid)
         self.assertEqual(self.run_service(), [error])
