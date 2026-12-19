@@ -465,21 +465,23 @@ class HttpAuth(unittest.TestCase):
         self.assertEqual(status, 422)
 
     def test_rejects_chunked_bodies(self):
-        request = urllib.request.Request(
-            f"http://127.0.0.1:{self.port}/hooks/bna-bills",
-            data=b"x",
-            method="POST",
-            headers={
-                "Authorization": "Bearer " + "q" * 48,
-                "Transfer-Encoding": "chunked",
-            },
+        # Send only the headers in one write so the server's immediate 400
+        # rejection and socket close cannot race with urllib's multi-write
+        # chunked body transmission (which intermittently raises BrokenPipeError).
+        request = (
+            b"POST /hooks/bna-bills HTTP/1.1\r\n"
+            b"Host: 127.0.0.1\r\n"
+            + f"Authorization: Bearer {'q' * 48}\r\n".encode()
+            + b"Transfer-Encoding: chunked\r\n"
+            b"Connection: close\r\n"
+            b"\r\n"
         )
-        try:
-            with urllib.request.urlopen(request, timeout=10) as response:
-                status = response.status
-        except urllib.error.HTTPError as error:
-            status = error.code
-        self.assertEqual(status, 400)
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as conn:
+            conn.sendall(request)
+            with conn.makefile("rb") as reader:
+                status_line = reader.readline()
+        parts = status_line.split(b" ", 2)
+        self.assertEqual(parts[1] if len(parts) > 1 else b"", b"400", status_line)
 
 
 if __name__ == "__main__":
