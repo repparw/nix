@@ -13,6 +13,7 @@ import tempfile
 
 
 EXCLUDED = {"dns/listener.conf", "dns/resolved.conf"}
+SQLITE_HEADER = b"SQLite format 3\x00"
 
 
 def secure_open(path, flags):
@@ -40,9 +41,20 @@ def secure_open(path, flags):
         os.close(descriptor)
 
 
+def open_child(parent_fd, name, flags):
+    """Open a direct child relative to a pinned directory descriptor."""
+    opened = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
+    mode = os.fstat(opened).st_mode
+    expected = stat.S_ISDIR if flags & os.O_DIRECTORY else stat.S_ISREG
+    if not expected(mode):
+        os.close(opened)
+        raise ValueError(f"backup file type changed: {name}")
+    return opened
+
+
 def is_sqlite(path):
     with os.fdopen(secure_open(path, os.O_RDONLY), "rb") as stream:
-        return stream.read(16) == b"SQLite format 3\x00"
+        return stream.read(16) == SQLITE_HEADER
 
 
 def snapshot_database(source, destination):
@@ -87,51 +99,92 @@ def prepare(source, state, uid, gid):
     databases = []
     files = 0
 
-    def copy(path, relative, ancestors):
+    def copy(path, relative, ancestors, parent_fd):
         nonlocal files
         if relative.as_posix() in EXCLUDED:
             return
-        resolved = path.resolve(strict=True)
-        if not (
-            resolved.is_relative_to(source)
-            or resolved.is_relative_to("/nix/store")
-            or relative.as_posix() == "dns/hosts"
-            and resolved == Path("/etc/hosts")
-        ):
-            raise ValueError(f"backup link escapes permitted source: {relative}")
-        attributes = resolved.stat()
+        entry = os.lstat(path.name, dir_fd=parent_fd)
+        is_symlink = stat.S_ISLNK(entry.st_mode)
+        if is_symlink:
+            resolved = path.resolve(strict=True)
+            if not (
+                resolved.is_relative_to(source)
+                or resolved.is_relative_to("/nix/store")
+                or relative.as_posix() == "dns/hosts"
+                and resolved == Path("/etc/hosts")
+            ):
+                raise ValueError(f"backup link escapes permitted source: {relative}")
+            attributes = resolved.stat()
+        else:
+            resolved = path
+            attributes = entry
         output = temporary / relative
         if stat.S_ISDIR(attributes.st_mode):
             if resolved in ancestors:
                 raise ValueError(f"backup directory link cycle: {relative}")
             output.mkdir(mode=0o700)
-            descriptor = secure_open(resolved, os.O_RDONLY | os.O_DIRECTORY)
+            descriptor = (
+                secure_open(resolved, os.O_RDONLY | os.O_DIRECTORY)
+                if is_symlink
+                else open_child(parent_fd, path.name, os.O_RDONLY | os.O_DIRECTORY)
+            )
             try:
                 for name in sorted(os.listdir(descriptor)):
-                    copy(resolved / name, relative / name, ancestors | {resolved})
+                    copy(
+                        resolved / name,
+                        relative / name,
+                        ancestors | {resolved},
+                        descriptor,
+                    )
             finally:
                 os.close(descriptor)
         elif stat.S_ISREG(attributes.st_mode):
             for suffix in ("-wal", "-shm", "-journal"):
                 if path.name.endswith(suffix):
-                    base = path.with_name(path.name.removesuffix(suffix))
-                    if base.is_file() and is_sqlite(base):
-                        return
-            if is_sqlite(resolved):
+                    base_name = path.name.removesuffix(suffix)
+                    if not is_symlink:
+                        try:
+                            base_stat = os.lstat(base_name, dir_fd=parent_fd)
+                        except FileNotFoundError:
+                            base_stat = None
+                        if base_stat is not None and stat.S_ISREG(base_stat.st_mode):
+                            with os.fdopen(
+                                open_child(parent_fd, base_name, os.O_RDONLY), "rb"
+                            ) as base_stream:
+                                if base_stream.read(16) == SQLITE_HEADER:
+                                    return
+                    else:
+                        base = path.with_name(base_name)
+                        if base.is_file() and is_sqlite(base):
+                            return
+            descriptor = (
+                secure_open(resolved, os.O_RDONLY)
+                if is_symlink
+                else open_child(parent_fd, path.name, os.O_RDONLY)
+            )
+            with os.fdopen(descriptor, "rb") as reader:
+                header = reader.read(16)
+                is_database = header == SQLITE_HEADER
+                if not is_database:
+                    with output.open("wb") as writer:
+                        if header:
+                            writer.write(header)
+                        shutil.copyfileobj(reader, writer)
+            if is_database:
                 snapshot_database(resolved, output)
                 databases.append(relative.as_posix())
-            else:
-                with os.fdopen(secure_open(resolved, os.O_RDONLY), "rb") as reader:
-                    with output.open("wb") as writer:
-                        shutil.copyfileobj(reader, writer)
             os.chmod(output, 0o600 | (attributes.st_mode & 0o100))
             files += 1
         else:
             raise ValueError(f"unsupported backup file: {relative}")
 
     try:
-        for child in sorted(source.iterdir()):
-            copy(child, Path(child.name), {source})
+        source_fd = secure_open(source, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for name in sorted(os.listdir(source_fd)):
+                copy(source / name, Path(name), {source}, source_fd)
+        finally:
+            os.close(source_fd)
         manifest = temporary / ".pi-services-export.json"
         manifest.write_text(
             json.dumps(dict(sqlite=databases, excluded=sorted(EXCLUDED))) + "\n"

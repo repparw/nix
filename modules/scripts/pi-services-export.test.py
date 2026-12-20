@@ -133,6 +133,69 @@ else:
         self.assertTrue((destination / "retain-on-error").exists())
         self.assertIn("skipping file deletion", result.stdout + result.stderr)
 
+    def test_prepare_reuses_dir_fd_and_opens_regular_files_once(self):
+        nested = self.source / "app" / "level1" / "level2"
+        nested.mkdir(parents=True)
+        (nested / "empty.txt").write_bytes(b"")
+        (nested / "short.txt").write_bytes(b"short")
+        (nested / "regular.txt").write_bytes(b"0123456789abcdef-rest")
+        executable = nested / "run.sh"
+        executable.write_bytes(b"#!/bin/sh\necho ok\n")
+        executable.chmod(0o755)
+
+        root_opens = 0
+        child_opens = []
+        original_open = os.open
+
+        def counting_open(path, flags, *args, **kwargs):
+            nonlocal root_opens
+            if path == "/" and kwargs.get("dir_fd") is None:
+                root_opens += 1
+            elif kwargs.get("dir_fd") is not None:
+                child_opens.append(path)
+            return original_open(path, flags, *args, **kwargs)
+
+        export.os.open = counting_open
+        try:
+            current = self.prepare()
+        finally:
+            export.os.open = original_open
+
+        # Root walks should only occur for pinning source and snapshot_database(hass/home-assistant_v2.db)
+        self.assertEqual(root_opens, 2)
+        for name in ("empty.txt", "short.txt", "regular.txt", "run.sh"):
+            self.assertEqual(child_opens.count(name), 1)
+        self.assertEqual((current / "app/level1/level2/empty.txt").read_bytes(), b"")
+        self.assertEqual(
+            (current / "app/level1/level2/short.txt").read_bytes(), b"short"
+        )
+        self.assertEqual(
+            (current / "app/level1/level2/regular.txt").read_bytes(),
+            b"0123456789abcdef-rest",
+        )
+        self.assertEqual(
+            (current / "app/level1/level2/run.sh").stat().st_mode & 0o777, 0o700
+        )
+
+    def test_permitted_symlink_and_directory_cycle(self):
+        (self.source / "shared").mkdir()
+        (self.source / "shared/config.ini").write_text("shared-value")
+        (self.source / "link.ini").symlink_to(self.source / "shared/config.ini")
+        (self.source / "dns").mkdir()
+        if Path("/etc/hosts").is_file():
+            (self.source / "dns/hosts").symlink_to("/etc/hosts")
+
+        current = self.prepare()
+        self.assertEqual((current / "link.ini").read_text(), "shared-value")
+        if Path("/etc/hosts").is_file():
+            self.assertEqual(
+                (current / "dns/hosts").read_bytes(), Path("/etc/hosts").read_bytes()
+            )
+
+        (self.source / "shared/loop").symlink_to(self.source / "shared")
+        with self.assertRaisesRegex(ValueError, "directory link cycle"):
+            self.prepare()
+
 
 if __name__ == "__main__":
     unittest.main()
