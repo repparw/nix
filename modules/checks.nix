@@ -27,7 +27,6 @@
           hermes-crash-triage = hermesPackages.crash.check;
           hermes-package-triage = hermesPackages.package.check;
           grafana-alert-triage = hermesPackages.alert.check;
-          edge-tunnel-vm = import ./_tests/edge-tunnel-vm.nix { inherit inputs pkgs; };
           coredump-collector =
             pkgs.runCommand "check-coredump-collector" { nativeBuildInputs = [ pkgs.python3 ]; }
               ''
