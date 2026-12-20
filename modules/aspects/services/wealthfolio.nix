@@ -81,7 +81,7 @@
             StateDirectory = "wealthfolio-backup";
             StateDirectoryMode = "0700";
             UMask = "0077";
-            TimeoutStartSec = "infinity";
+            TimeoutStartSec = "15min";
           };
           script = ''
             set -euo pipefail

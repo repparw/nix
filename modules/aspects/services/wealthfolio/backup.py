@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 import tarfile
 from pathlib import Path
 from uuid import UUID
@@ -15,16 +16,52 @@ data_stage = stage / "data"
 data_stage.mkdir(mode=0o700)
 
 
-def read_optional(path):
+def open_regular_file(relative):
+    path = src / relative
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
-        return path.read_bytes()
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise RuntimeError(f"non-regular file in Wealthfolio source: {path}")
+        resolved = path.resolve(strict=True)
+        try:
+            rel_resolved = resolved.relative_to(src)
+        except ValueError as exc:
+            raise RuntimeError(
+                f"path escapes Wealthfolio source directory: {path}"
+            ) from exc
+        if rel_resolved != relative:
+            raise RuntimeError(f"path is not local to its archive location: {path}")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd, st
+
+
+def read_regular_file(relative):
+    fd, _ = open_regular_file(relative)
+    with os.fdopen(fd, "rb") as fh:
+        return fh.read()
+
+
+def read_optional(relative):
+    try:
+        return read_regular_file(relative)
     except FileNotFoundError:
         return None
 
 
+def copy_regular_file(relative, dst_file):
+    fd, st = open_regular_file(relative)
+    with os.fdopen(fd, "rb") as src_fh, dst_file.open("wb") as dst_fh:
+        shutil.copyfileobj(src_fh, dst_fh)
+    os.utime(dst_file, ns=(st.st_atime_ns, st.st_mtime_ns))
+    os.chmod(dst_file, stat.S_IMODE(st.st_mode))
+
+
 metadata = {
-    Path("profiles.json"): (src / "profiles.json").read_bytes(),
-    Path("secrets.json"): read_optional(src / "secrets.json"),
+    Path("profiles.json"): read_regular_file(Path("profiles.json")),
+    Path("secrets.json"): read_optional(Path("secrets.json")),
 }
 key_bytes = key.read_bytes()
 if not key_bytes:
@@ -62,6 +99,10 @@ snapshots = set()
 for root, dirs, files in os.walk(src):
     rel_root = Path(root).relative_to(src)
     dirs[:] = [d for d in dirs if d not in ("scratch", "backups")]
+    for d in dirs:
+        dir_path = Path(root) / d
+        if dir_path.is_symlink():
+            raise RuntimeError(f"symlinked directory in Wealthfolio source: {dir_path}")
     (data_stage / rel_root).mkdir(parents=True, exist_ok=True)
     for name in files:
         if name.endswith(("-wal", "-shm", "-journal")):
@@ -72,9 +113,8 @@ for root, dirs, files in os.walk(src):
         src_file = Path(root) / name
         dst_file = data_stage / relative
         if relative in expected or name.endswith(".db"):
-            if src_file.resolve().relative_to(src) != relative:
-                raise RuntimeError("database path is not local to its archive location")
-            with src_file.open("rb") as fh:
+            fd, _ = open_regular_file(relative)
+            with os.fdopen(fd, "rb") as fh:
                 if fh.read(16) != MAGIC:
                     raise RuntimeError(
                         f"unsupported non-plaintext SQLite database (SQLCipher?): {src_file}"
@@ -90,13 +130,13 @@ for root, dirs, files in os.walk(src):
                     raise RuntimeError(f"SQLite quick_check failed: {dst_file}")
             snapshots.add(relative)
         else:
-            shutil.copy2(src_file, dst_file)
+            copy_regular_file(relative, dst_file)
 
 if not expected <= snapshots:
     raise RuntimeError("archive is missing a registered Wealthfolio database snapshot")
 
 for relative, contents in metadata.items():
-    if read_optional(src / relative) != contents:
+    if read_optional(relative) != contents:
         raise RuntimeError("Wealthfolio registry or vault changed during export")
     if contents is not None:
         (data_stage / relative).write_bytes(contents)
