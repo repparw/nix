@@ -66,7 +66,6 @@ in
         ...
       }:
       let
-        ndrop = pkgs.callPackage ../../_packages/ndrop.nix { };
         heliumPackage =
           (inputs.helium-nix.packages.${pkgs.stdenv.hostPlatform.system}.helium.override {
             flags = config.programs.helium.flags;
@@ -142,206 +141,8 @@ in
                   --p-spacing: 1rem;
               }
 
-              html {
-                  font-family: var(--sans-font);
-              }
-
-              body#tridactyl-reader {
-                  background-color: var(--bg);
-                  color: var(--text);
-                  font-family: var(--sans-font);
-                  font-size: var(--font-size);
-                  line-height: var(--line-height);
-                  text-align: left;
-                  hyphens: none;
-                  margin: 0;
-                  padding: 0;
-                  -webkit-font-smoothing: antialiased;
-              }
-
-              ::selection {
-                  background-color: var(--selection);
-              }
-
-              body#tridactyl-reader > header {
-                  background-color: transparent;
-                  border-bottom: 0;
-                  text-align: left;
-                  padding: max(4rem, 4vh) 0 0;
-                  width: var(--content-width);
-                  max-width: calc(100% - 2rem);
-                  margin: 0 auto max(2rem, 3vh);
-              }
-
-              body#tridactyl-reader > header h1 {
-                  font-size: 1.6em;
-                  font-weight: 700;
-                  letter-spacing: -0.02em;
-                  line-height: 1.2;
-                  margin: 0 0 0.5em;
-                  max-width: none;
-                  text-wrap: pretty;
-              }
-
-              body#tridactyl-reader > header p {
-                  color: var(--text-muted);
-                  font-size: 0.9em;
-                  line-height: 1.5;
-                  margin: 0 0 0.25em;
-                  max-width: none;
-              }
-
-              body#tridactyl-reader > header p:first-of-type:not(:last-of-type) {
-                  color: var(--text);
-                  font-weight: 500;
-              }
-
-              body#tridactyl-reader > main {
-                  width: var(--content-width);
-                  max-width: calc(100% - 2rem);
-                  margin: 0 auto;
-                  padding: 0 0 4rem;
-              }
-
-              h1, h2, h3, h4, h5, h6 {
-                  color: var(--text);
-                  font-weight: 700;
-                  text-wrap: pretty;
-                  overflow-wrap: break-word;
-              }
-
-              h1 { font-size: 1.6em; letter-spacing: -0.02em; line-height: 1.2; margin: 0 0 0.5em; }
-              h2 { font-size: 1.3em; letter-spacing: -0.015em; line-height: 1.2; margin: 1.8em 0 0.5em; }
-              h3 { font-size: 1.225em; line-height: 1.3; margin: 2em 0 0.5em; }
-              h4 { font-size: 1.15em; line-height: 1.4; margin: 2em 0 0; }
-              h5 { font-size: 1em; line-height: 1.6; margin: 0 0 1em; }
-              h6 { font-size: 1em; line-height: 1.6; text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 1em; }
-
-              h1 + h2, h2 + h2, h2 + h3, h3 + h4 { margin-top: 0; }
-
-              p { margin: 0 0 var(--p-spacing); }
-
-              a, a:visited { color: var(--accent); text-decoration: underline; }
-              a:hover { color: var(--accent-hover); text-decoration: underline; }
-              sup a { color: var(--text-muted); text-decoration: none; }
-
-              ol, ul {
-                  padding: 0.5rem 0 1rem 0;
-                  padding-inline-start: 1em;
-                  margin: 0;
-                  margin-inline-start: 0.5em;
-              }
-
-              ol > li, ul > li { padding: 0.15rem 0; }
-              ol > li::marker, ul > li::marker { color: var(--text-faint); }
-              ul > li { list-style: disc; }
-              ul > li::marker { font-size: 95%; }
-              ol > li p, ul > li p { margin-top: 0; margin-bottom: 0; }
-
-              blockquote {
-                  margin: var(--p-spacing) 0;
-                  padding-inline-start: 1.5rem;
-                  border-left: 2px solid var(--text-faint);
-                  color: inherit;
-                  font-style: normal;
-              }
-
-              hr {
-                  background-color: var(--border);
-                  width: 100%;
-                  border: 0;
-                  height: 1px;
-                  margin: 1.5em 0;
-              }
-
-              code, pre, kbd, samp, tt {
-                  font-family: var(--mono-font);
-                  font-size: 0.8em;
-                  color: var(--text);
-                  background-color: var(--code-bg);
-                  border: 1px solid var(--code-border);
-                  border-radius: 4px;
-              }
-
-              code, kbd, samp, tt { padding: 0.1em 0.25em; }
-
-              pre {
-                  white-space: pre;
-                  max-width: 100%;
-                  overflow-x: auto;
-                  padding: 0.75rem 1rem;
-                  margin: var(--p-spacing) 0;
-              }
-
-              pre code, pre pre, pre kbd, pre samp, pre tt {
-                  font-size: inherit;
-                  border: 0;
-                  background-color: transparent;
-                  padding: 0;
-              }
-
-              table {
-                  font-size: 0.9em;
-                  line-height: calc(var(--line-height) * 0.9);
-                  border-collapse: collapse;
-                  max-width: 100%;
-                  width: auto;
-                  margin: 1.5rem 0;
-              }
-
-              table tr td, table tr th {
-                  padding: 0.25em 0.5em;
-                  border: 1px solid var(--border);
-                  text-align: left;
-              }
-
-              table th { font-weight: 700; background-color: transparent; }
-              table tr:nth-child(even) { background-color: transparent; }
-
-              table caption {
-                  font-weight: 700;
-                  margin-bottom: 0.5rem;
-                  color: var(--text);
-                  text-align: left;
-              }
-
-              img, video { max-width: 100%; height: auto; border-radius: var(--radius); }
-              figure { margin: 1em 0; overflow-x: auto; }
-
-              figcaption, caption {
-                  color: var(--text-muted);
-                  font-size: 85%;
-                  line-height: calc(var(--line-height) * 0.9);
-                  margin-top: 0.5em;
-                  margin-bottom: 1em;
-                  text-align: left;
-              }
-
-              small[class*="caption"] { color: var(--text-muted); font-size: 85%; }
-
-              mark {
-                  color: var(--text);
-                  background-color: transparent;
-                  padding: 0;
-                  border-radius: 0;
-              }
-
-              article, section, fieldset { border: 0; border-radius: 0; padding: 0; margin: 0; }
-
-              aside {
-                  float: none;
-                  width: auto;
-                  margin: var(--p-spacing) 0;
-                  padding: 0;
-                  background-color: transparent;
-                  border: 0;
-                  border-radius: 0;
-                  font-size: inherit;
-              }
-
-              details, summary { background-color: transparent; border: 0; padding: 0; margin: 0; }
-              summary { font-weight: 700; cursor: pointer; }
-            '';
+            ''
+            + builtins.readFile ./tridactyl-reader.css;
       in
       {
         imports = [ inputs.helium-nix.homeModules.default ];
@@ -375,7 +176,7 @@ in
                 host = f"[{host}]"
             app_name = f"{host}_{parsed.path or '/'}".replace("/", "_").replace(" ", "_")
             chrome_id = f"chrome-{app_name}-Default" if host else app_id
-            os.execv("${ndrop}/bin/ndrop", [
+            os.execv("${pkgs.ndrop}/bin/ndrop", [
                 "ndrop", "-F", "-c", chrome_id,
                 "${heliumPackage}/bin/helium", f"--app={url}", *flags,
             ])
@@ -478,139 +279,127 @@ in
               };
             };
 
-            profiles =
-              let
-                commonProfile = {
-                  userChrome = ''
-                    #sidebar-button { display: none !important; }
-                  '';
-                  extensions = with pkgs.firefox-addons; {
-                    force = true;
-                    settings = {
-                      "${ublock-origin.addonId}".settings = {
-                        "selectedFilterLists" = [
-                          "user-filters"
-                          "ublock-filters"
-                          "ublock-badware"
-                          "ublock-privacy"
-                          "ublock-quick-fixes"
-                          "ublock-unbreak"
-                          "easylist"
-                          "easyprivacy"
-                          "urlhaus-1"
-                          "plowe-0"
-                          "adguard-other-annoyances"
-                          "adguard-popup-overlays"
-                          "adguard-widgets"
-                        ];
-                        "whitelist" = [
-                          "chrome-extension-scheme"
-                          "meet.google.com"
-                          "moz-extension-scheme"
-                        ];
-                      };
+            profiles = {
+              default = {
+                id = 0;
+                path = "default";
+                userChrome = ''
+                  #sidebar-button { display: none !important; }
+                '';
+                extensions = with pkgs.firefox-addons; {
+                  force = true;
+                  settings = {
+                    "uBlock0@raymondhill.net".settings = {
+                      "selectedFilterLists" = [
+                        "user-filters"
+                        "ublock-filters"
+                        "ublock-badware"
+                        "ublock-privacy"
+                        "ublock-quick-fixes"
+                        "ublock-unbreak"
+                        "easylist"
+                        "easyprivacy"
+                        "urlhaus-1"
+                        "plowe-0"
+                        "adguard-other-annoyances"
+                        "adguard-popup-overlays"
+                        "adguard-widgets"
+                      ];
+                      "whitelist" = [
+                        "chrome-extension-scheme"
+                        "meet.google.com"
+                        "moz-extension-scheme"
+                      ];
                     };
-                    packages = [
-                      tridactyl-vim
-                      ublock-origin
-                    ];
+                    "addon@darkreader.org".settings = {
+                      schemeVersion = 0;
+                      enabled = true;
+                      fetchNews = true;
+                      theme = {
+                        mode = 1;
+                        brightness = 100;
+                        contrast = 100;
+                        grayscale = 0;
+                        sepia = 0;
+                        useFont = false;
+                        textStroke = 0;
+                        engine = "dynamicTheme";
+                        darkSchemeBackgroundColor = "#181a1b";
+                        darkSchemeTextColor = "#e8e6e3";
+                        lightSchemeBackgroundColor = "#dcdad7";
+                        lightSchemeTextColor = "#181a1b";
+                        scrollbarColor = "";
+                        selectionColor = "auto";
+                        styleSystemControls = false;
+                        lightColorScheme = "Default";
+                        darkColorScheme = "Default";
+                        immediateModify = false;
+                      };
+                      presets = [ ];
+                      customThemes = [ ];
+                      enabledByDefault = true;
+                      enabledFor = [ ];
+                      disabledFor = [ ];
+                      changeBrowserTheme = false;
+                      syncSettings = true;
+                      syncSitesFixes = true;
+                      automation.enabled = false;
+                      previewNewDesign = true;
+                      previewNewestDesign = false;
+                      enableForPDF = true;
+                      enableForProtectedPages = false;
+                      enableContextMenus = false;
+                      detectDarkTheme = true;
+                      notifyOfNews = false;
+                    };
                   };
+                  packages = [
+                    tridactyl-vim
+                    ublock-origin
+                    darkreader
+                    bitwarden-password-manager
+                    refined-github-
+                    raindropio
+                    # ActivityWatch web extension: enrolled only in this
+                    # personal Firefox profile, never by global policy
+                    # (Helium gets no enrollment). Its bucket id is the
+                    # same for every Firefox profile on this host, so
+                    # never enable it in a work profile: bucket filtering
+                    # cannot separate mixed profiles after the fact.
+                    aw-watcher-web
+                  ];
                 };
-              in
-              {
-                default = commonProfile // {
-                  id = 0;
-                  path = "default";
-                  extensions = with pkgs.firefox-addons; {
-                    force = true;
-                    settings = {
-                      "addon@darkreader.org".settings = {
-                        schemeVersion = 0;
-                        enabled = true;
-                        fetchNews = true;
-                        theme = {
-                          mode = 1;
-                          brightness = 100;
-                          contrast = 100;
-                          grayscale = 0;
-                          sepia = 0;
-                          useFont = false;
-                          textStroke = 0;
-                          engine = "dynamicTheme";
-                          darkSchemeBackgroundColor = "#181a1b";
-                          darkSchemeTextColor = "#e8e6e3";
-                          lightSchemeBackgroundColor = "#dcdad7";
-                          lightSchemeTextColor = "#181a1b";
-                          scrollbarColor = "";
-                          selectionColor = "auto";
-                          styleSystemControls = false;
-                          lightColorScheme = "Default";
-                          darkColorScheme = "Default";
-                          immediateModify = false;
-                        };
-                        presets = [ ];
-                        customThemes = [ ];
-                        enabledByDefault = true;
-                        enabledFor = [ ];
-                        disabledFor = [ ];
-                        changeBrowserTheme = false;
-                        syncSettings = true;
-                        syncSitesFixes = true;
-                        automation.enabled = false;
-                        previewNewDesign = true;
-                        previewNewestDesign = false;
-                        enableForPDF = true;
-                        enableForProtectedPages = false;
-                        enableContextMenus = false;
-                        detectDarkTheme = true;
-                        notifyOfNews = false;
-                      };
+                search = {
+                  force = true;
+                  engines = {
+                    "Nix options" = {
+                      urls = [ { template = "https://mynixos.com/search?q={searchTerms}"; } ];
+                      definedAliases = [ "n" ];
                     };
-                    packages = [
-                      darkreader
-                      bitwarden-password-manager
-                      refined-github-
-                      raindropio
-                      # ActivityWatch web extension: enrolled only in this
-                      # personal Firefox profile, never by global policy
-                      # (Helium gets no enrollment). Its bucket id is the
-                      # same for every Firefox profile on this host, so
-                      # never enable it in a work profile: bucket filtering
-                      # cannot separate mixed profiles after the fact.
-                      aw-watcher-web
-                    ];
-                  };
-                  search = {
-                    force = true;
-                    engines = {
-                      "Nix options" = {
-                        urls = [ { template = "https://mynixos.com/search?q={searchTerms}"; } ];
-                        definedAliases = [ "n" ];
-                      };
-                      "Nixpkgs" = {
-                        urls = [ { template = "https://search.nixos.org/packages?channel=unstable&query={searchTerms}"; } ];
-                        definedAliases = [
-                          "np"
-                          ","
-                        ];
-                      };
-                      "IMDb" = {
-                        urls = [ { template = "https://www.imdb.com/find?q={searchTerms}&s=all"; } ];
-                        definedAliases = [ "imdb" ];
-                      };
-                      "youtube" = {
-                        urls = [ { template = "https://www.youtube.com/results?search_query={searchTerms}"; } ];
-                        definedAliases = [ "y" ];
-                      };
-                      "GitHub" = {
-                        urls = [ { template = "https://github.com/search?q={searchTerms}"; } ];
-                        definedAliases = [ "gh" ];
-                      };
+                    "Nixpkgs" = {
+                      urls = [ { template = "https://search.nixos.org/packages?channel=unstable&query={searchTerms}"; } ];
+                      definedAliases = [
+                        "np"
+                        ","
+                      ];
                     };
-                    default = "google";
+                    "IMDb" = {
+                      urls = [ { template = "https://www.imdb.com/find?q={searchTerms}&s=all"; } ];
+                      definedAliases = [ "imdb" ];
+                    };
+                    "youtube" = {
+                      urls = [ { template = "https://www.youtube.com/results?search_query={searchTerms}"; } ];
+                      definedAliases = [ "y" ];
+                    };
+                    "GitHub" = {
+                      urls = [ { template = "https://github.com/search?q={searchTerms}"; } ];
+                      definedAliases = [ "gh" ];
+                    };
                   };
+                  default = "google";
                 };
               };
+            };
           };
 
           helium = {
