@@ -289,7 +289,7 @@ in
                 extensions = with pkgs.firefox-addons; {
                   force = true;
                   settings = {
-                    "${ublock-origin.addonId}".settings = {
+                    "uBlock0@raymondhill.net".settings = {
                       "selectedFilterLists" = [
                         "user-filters"
                         "ublock-filters"
