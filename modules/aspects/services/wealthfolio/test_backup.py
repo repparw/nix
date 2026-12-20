@@ -126,9 +126,7 @@ with tempfile.TemporaryDirectory() as tmp:
         names = set(tar.getnames())
         assert "data/secrets.json" not in names
         assert "data/extra.txt" in names
-        assert not any(
-            n.startswith(("data/scratch", "data/backups")) for n in names
-        )
+        assert not any(n.startswith(("data/scratch", "data/backups")) for n in names)
         assert tar.extractfile("data/extra.txt").read() == b"regular extra payload"
         assert tar.getmember("data/extra.txt").mode == 0o640
 
@@ -170,11 +168,15 @@ def replace_with_fifo(target):
 
 
 # profiles.json symlink and FIFO
-assert_rejected(lambda src, canary, _d, _dbs: replace_with_symlink(src / "profiles.json", canary))
+assert_rejected(
+    lambda src, canary, _d, _dbs: replace_with_symlink(src / "profiles.json", canary)
+)
 assert_rejected(lambda src, _c, _d, _dbs: replace_with_fifo(src / "profiles.json"))
 
 # secrets.json symlink (valid and dangling) and FIFO
-assert_rejected(lambda src, canary, _d, _dbs: replace_with_symlink(src / "secrets.json", canary))
+assert_rejected(
+    lambda src, canary, _d, _dbs: replace_with_symlink(src / "secrets.json", canary)
+)
 assert_rejected(
     lambda src, canary, _d, _dbs: replace_with_symlink(
         src / "secrets.json", canary.with_name("missing-target")
@@ -183,14 +185,18 @@ assert_rejected(
 assert_rejected(lambda src, _c, _d, _dbs: replace_with_fifo(src / "secrets.json"))
 
 # Non-database file symlink and FIFO
-assert_rejected(lambda src, canary, _d, _dbs: replace_with_symlink(src / "extra.txt", canary))
+assert_rejected(
+    lambda src, canary, _d, _dbs: replace_with_symlink(src / "extra.txt", canary)
+)
 assert_rejected(lambda src, _c, _d, _dbs: replace_with_fifo(src / "extra.fifo"))
 
 # Symlinked directory inside WF_SRC
 assert_rejected(lambda src, _c, ext_dir, _dbs: os.symlink(ext_dir, src / "linked-dir"))
 
 # Symlinked and FIFO .db files
-assert_rejected(lambda src, canary, _d, _dbs: replace_with_symlink(src / "extra.db", canary))
+assert_rejected(
+    lambda src, canary, _d, _dbs: replace_with_symlink(src / "extra.db", canary)
+)
 assert_rejected(lambda src, _c, _d, _dbs: replace_with_fifo(src / "extra.db"))
 assert_rejected(lambda _src, canary, _d, dbs: replace_with_symlink(dbs[1], canary))
 assert_rejected(lambda _src, _c, _d, dbs: replace_with_fifo(dbs[1]))
