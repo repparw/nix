@@ -15,6 +15,13 @@ let
       };
       removed = throw "removed compatibility service forced";
     };
+    systemd.services = {
+      worker.path = [
+        pkgs.jq
+        "/bin"
+      ];
+      minimal = { };
+    };
     containers.inner.config = {
       environment.systemPackages = [ pkgs.gnugrep ];
       services = { };
@@ -48,7 +55,18 @@ let
         pi = host "aarch64-linux";
         epsilon = host "aarch64-linux";
       };
-      self.packages.aarch64-linux.free-games-claimer = pkgs.hello;
+      self.packages = {
+        x86_64-linux = {
+          custom = pkgs.gawk;
+          cachix = pkgs.coreutils;
+          nix-fast-build = pkgs.bash;
+        };
+        aarch64-linux = {
+          free-games-claimer = pkgs.hello;
+          cachix = pkgs.coreutils;
+          nix-fast-build = pkgs.bash;
+        };
+      };
     };
   };
   paths = system: map (package: package.drvPath) (lib.attrValues module.flake.ciPackages.${system});
@@ -56,10 +74,13 @@ let
     pkgs.hello
     pkgs.coreutils
     pkgs.bash
+    pkgs.jq
     pkgs.gnugrep
   ];
 in
-assert lib.sort builtins.lessThan (paths "x86_64-linux") == lib.sort builtins.lessThan expected;
+assert
+  lib.sort builtins.lessThan (paths "x86_64-linux")
+  == lib.sort builtins.lessThan (expected ++ [ pkgs.gawk.drvPath ]);
 assert
   lib.sort builtins.lessThan (paths "aarch64-linux")
   == lib.sort builtins.lessThan (expected ++ expected ++ [ pkgs.hello.drvPath ]);

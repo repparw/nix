@@ -14,7 +14,6 @@ let
         preCheck
         ;
       __structuredAttrs = true;
-      sourceRoot = "source/aw-server-rust";
 
       patches = [
         # Fix panics when parsing comma-separated CLI arguments.
