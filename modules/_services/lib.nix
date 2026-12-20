@@ -189,7 +189,7 @@ in
       hostAddress = lib.mkDefault effectiveHost;
       inherit extraFlags;
       config =
-        { pkgs, ... }@args:
+        { ... }@args:
         {
           inherit imports;
           config = lib.mkMerge [

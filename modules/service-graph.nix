@@ -9,7 +9,8 @@ in
     { ... }:
     [
       (pipe.from "service-registry" [
-        (pipe.collectAll ({ host, ... }: true))
+        # Den inspects builtins.functionArgs to match host scopes; reference host to satisfy deadnix.
+        (pipe.collectAll ({ host, ... }: host != null))
         pipe.withProvenance
       ])
     ];
