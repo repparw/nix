@@ -63,9 +63,7 @@
           state_dir="/var/vanta"
           conf_path="/etc/vanta.conf"
           package_path=${lib.escapeShellArg "${cfg.package}"}
-          owner_email=${
-            lib.escapeShellArg (lib.optionalString (cfg.ownerEmail != null) cfg.ownerEmail)
-          }
+          owner_email=${lib.escapeShellArg (lib.optionalString (cfg.ownerEmail != null) cfg.ownerEmail)}
           owner_email_file=${
             lib.escapeShellArg (lib.optionalString (cfg.ownerEmailFile != null) cfg.ownerEmailFile)
           }
