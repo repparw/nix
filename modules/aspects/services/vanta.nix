@@ -60,37 +60,21 @@
             exit 255
           fi
 
-          default_package=${lib.escapeShellArg "${cfg.package}"}
-          default_owner_email=${
+          state_dir="/var/vanta"
+          conf_path="/etc/vanta.conf"
+          package_path=${lib.escapeShellArg "${cfg.package}"}
+          owner_email=${
             lib.escapeShellArg (lib.optionalString (cfg.ownerEmail != null) cfg.ownerEmail)
           }
-          default_owner_email_file=${
+          owner_email_file=${
             lib.escapeShellArg (lib.optionalString (cfg.ownerEmailFile != null) cfg.ownerEmailFile)
           }
-          default_agent_key_file=${
+          agent_key_file=${
             lib.escapeShellArg (lib.optionalString (cfg.agentKeyFile != null) cfg.agentKeyFile)
           }
-          default_region=${lib.escapeShellArg (lib.optionalString (cfg.region != null) cfg.region)}
-
-          state_dir="''${VANTA_STATE_DIR:-/var/vanta}"
-          conf_path="''${VANTA_CONF_PATH:-/etc/vanta.conf}"
-          package_path="''${VANTA_PACKAGE:-$default_package}"
-          owner_email="''${VANTA_OWNER_EMAIL-$default_owner_email}"
-          owner_email_file="''${VANTA_OWNER_EMAIL_FILE-$default_owner_email_file}"
-          agent_key_file="''${VANTA_AGENT_KEY_FILE-$default_agent_key_file}"
-          region="''${VANTA_REGION-$default_region}"
+          region=${lib.escapeShellArg (lib.optionalString (cfg.region != null) cfg.region)}
 
           umask 077
-
-          if [ -n "$owner_email" ] && [ -n "$owner_email_file" ]; then
-            printf 'vanta-prepare: set only one of ownerEmail or ownerEmailFile\n' >&2
-            exit 255
-          fi
-
-          if [ -z "$owner_email" ] && [ -z "$owner_email_file" ]; then
-            printf 'vanta-prepare: ownerEmail or ownerEmailFile must be set\n' >&2
-            exit 1
-          fi
 
           if [ -n "$owner_email_file" ] && [ ! -r "$owner_email_file" ]; then
             printf 'vanta-prepare: ownerEmailFile is missing or unreadable: %s\n' "$owner_email_file" >&2
@@ -110,19 +94,18 @@
             email_jq_args=(--arg email_raw "$owner_email")
           fi
 
-          if ! jq -n -e \
-            --rawfile key_raw "$agent_key_file" \
-            "''${email_jq_args[@]}" \
-            '
-              ($key_raw | gsub("^[[:space:]]+|[[:space:]]+$"; "")) as $key |
-              ($email_raw | gsub("^[[:space:]]+|[[:space:]]+$"; "")) as $owner_email |
-              ($key | length) > 0 and ($owner_email | length) > 0
-            ' >/dev/null; then
-            printf 'vanta-prepare: credentials are empty or whitespace-only; skipping\n' >&2
-            exit 1
-          fi
-
           if [ "$check_only" -eq 1 ]; then
+            if ! jq -n -e \
+              --rawfile key_raw "$agent_key_file" \
+              "''${email_jq_args[@]}" \
+              '
+                ($key_raw | gsub("^[[:space:]]+|[[:space:]]+$"; "")) as $key |
+                ($email_raw | gsub("^[[:space:]]+|[[:space:]]+$"; "")) as $owner_email |
+                ($key | length) > 0 and ($owner_email | length) > 0
+              ' >/dev/null; then
+              printf 'vanta-prepare: credentials are empty or whitespace-only; skipping\n' >&2
+              exit 1
+            fi
             exit 0
           fi
 
@@ -140,10 +123,6 @@
 
           # Keep runtime updates across restarts; reseed when the pinned package changes.
           install -d -m 0700 "$state_dir"
-          chmod 700 "$state_dir"
-          if [ "$(id -u)" -eq 0 ]; then
-            chown root:root "$state_dir"
-          fi
 
           if [ ! -f "$state_dir/.package" ] || [ "$(cat "$state_dir/.package")" != "$package_path" ]; then
             cp -f --remove-destination --no-preserve=mode "$package_path"/share/vanta/* "$state_dir/"
@@ -154,15 +133,8 @@
               "$state_dir/osquery-vanta.ext" \
               "$state_dir/vanta-cli"
             chmod 600 "$state_dir/cert.pem"
-            if [ "$(id -u)" -eq 0 ]; then
-              chown -R root:root "$state_dir"
-            fi
             tmp_pkg="$(mktemp "$state_dir/.package.XXXXXX")"
             printf '%s\n' "$package_path" > "$tmp_pkg"
-            chmod 600 "$tmp_pkg"
-            if [ "$(id -u)" -eq 0 ]; then
-              chown root:root "$tmp_pkg"
-            fi
             mv -f "$tmp_pkg" "$state_dir/.package"
             tmp_pkg=""
           fi
@@ -171,16 +143,13 @@
           # exposing secrets in /nix/store or process argv. Preserve runtime fields
           # written by Vanta when AGENT_KEY and OWNER_EMAIL are unchanged.
           nonce="$(date +%s000)"
-          conf_dir="$(dirname "$conf_path")"
-          tmp_conf="$(mktemp "$conf_dir/.vanta.conf.XXXXXX")"
+          tmp_conf="$(mktemp /etc/.vanta.conf.XXXXXX)"
 
-          if [ -f "$conf_path" ] && [ ! -L "$conf_path" ] && jq -e 'type == "object"' "$conf_path" >/dev/null 2>&1; then
-            exec 3<"$conf_path"
-          else
-            exec 3<<<'{}'
-          fi
-
-          jq \
+          {
+            if [ -f "$conf_path" ] && [ ! -L "$conf_path" ]; then
+              cat "$conf_path"
+            fi
+          } | jq -R -s \
             --rawfile key_raw "$agent_key_file" \
             "''${email_jq_args[@]}" \
             --arg region "$region" \
@@ -193,7 +162,7 @@
               elif ($owner_email | length) == 0 then
                 error("vanta-prepare: ownerEmail is empty")
               else
-                . as $prev |
+                ((fromjson? | if type == "object" then . else {} end) // {}) as $prev |
                 (($prev.AGENT_KEY // "") != $key or ($prev.OWNER_EMAIL // "") != $owner_email) as $identity_changed |
                 $prev
                 + {
@@ -210,21 +179,12 @@
                      {}
                    end)
               end
-            ' <&3 > "$tmp_conf"
-          exec 3<&-
-
-          chmod 600 "$tmp_conf"
-          if [ "$(id -u)" -eq 0 ]; then
-            chown root:root "$tmp_conf"
-          fi
+            ' > "$tmp_conf"
 
           if [ -f "$conf_path" ] && [ ! -L "$conf_path" ] && cmp -s "$tmp_conf" "$conf_path"; then
             rm -f "$tmp_conf"
             tmp_conf=""
             chmod 600 "$conf_path"
-            if [ "$(id -u)" -eq 0 ]; then
-              chown root:root "$conf_path"
-            fi
           else
             mv -f "$tmp_conf" "$conf_path"
             tmp_conf=""
