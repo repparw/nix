@@ -60,6 +60,13 @@
           nix.extraOptions = ''
             !include ${config.sops.secrets.accessTokens.path}
           '';
+
+          sops.secrets.repparwPasswordHash = {
+            sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
+            key = "repparwPasswordHash";
+            neededForUsers = true;
+          };
+          users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
         };
 
       provides.to-users = {

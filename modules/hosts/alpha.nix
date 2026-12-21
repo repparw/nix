@@ -185,13 +185,6 @@
 
         modules.free-model-watch.enable = true;
 
-        sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
-          key = "repparwPasswordHash";
-          neededForUsers = true;
-        };
-        users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
-
         sops.secrets.vanta-owner-email = {
           sopsFile = ../../secrets + "/${config.networking.hostName}/vanta.sops.yaml";
           owner = "root";
