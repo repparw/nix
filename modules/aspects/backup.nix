@@ -328,15 +328,9 @@
     { pkgs, ... }:
     {
       checks.backup-exports =
-        pkgs.runCommand "backup-exports"
-          {
-            nativeBuildInputs = [
-              pkgs.python3
-              pkgs.sqlite
-            ];
-          }
+        pkgs.runCommand "backup-exports" { nativeBuildInputs = [ pkgs.python3 ]; }
           ''
-            PYTHONDONTWRITEBYTECODE=1 python3 ${../_tests/backup-exports.py} ${../scripts/prepare-backup-exports.py} ${../scripts/pi-services-export.py}
+            PYTHONDONTWRITEBYTECODE=1 python3 ${../_tests/backup-exports.py} ${../scripts/prepare-backup-exports.py}
             touch "$out"
           '';
     };

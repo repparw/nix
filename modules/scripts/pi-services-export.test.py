@@ -1,14 +1,18 @@
 """Exercise private exports and rsync's source-error deletion guard."""
 
+import hashlib
 import importlib.util
 import json
 import os
-from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("export", sys.argv.pop(1))
 export = importlib.util.module_from_spec(spec)
@@ -132,6 +136,209 @@ else:
         self.assertEqual(result.returncode, 23, result.stderr)
         self.assertTrue((destination / "retain-on-error").exists())
         self.assertIn("skipping file deletion", result.stdout + result.stderr)
+
+    def _create_jobs_db(self):
+        connection = sqlite3.connect(self.source / "jobs.db")
+        self.addCleanup(connection.close)
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA wal_autocheckpoint=0")
+        connection.execute(
+            "CREATE TABLE companies (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
+        )
+        connection.execute(
+            "CREATE TABLE applications ("
+            "id INTEGER PRIMARY KEY, "
+            "company_id INTEGER NOT NULL REFERENCES companies(id), "
+            "role TEXT NOT NULL, "
+            "status TEXT NOT NULL)"
+        )
+        connection.executemany(
+            "INSERT INTO companies (id, name) VALUES (?, ?)",
+            [(1, "Acme Corp"), (2, "Globex")],
+        )
+        connection.executemany(
+            "INSERT INTO applications (id, company_id, role, status) "
+            "VALUES (?, ?, ?, ?)",
+            [
+                (10, 1, "Platform Engineer", "interview"),
+                (11, 2, "Site Reliability Engineer", "applied"),
+            ],
+        )
+        connection.commit()
+        return connection
+
+    def _sha256(self, path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def _integrity_check(self, path):
+        with closing(
+            sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+        ) as connection:
+            return connection.execute("PRAGMA integrity_check").fetchall()
+
+    def test_wal_export_restores_into_isolated_directory(self):
+        self._create_jobs_db()
+        self.assertTrue((self.source / "hass/home-assistant_v2.db-wal").is_file())
+        self.assertTrue((self.source / "jobs.db-wal").is_file())
+
+        current = self.prepare()
+        self.assertTrue(current.is_symlink())
+        self.assertFalse((current / "hass/home-assistant_v2.db-wal").exists())
+        self.assertFalse((current / "hass/home-assistant_v2.db-shm").exists())
+        self.assertFalse((current / "jobs.db-wal").exists())
+        self.assertFalse((current / "jobs.db-shm").exists())
+        self.assertEqual(
+            json.loads((current / ".pi-services-export.json").read_text())["sqlite"],
+            ["hass/home-assistant_v2.db", "jobs.db"],
+        )
+
+        restore = self.root / "restore"
+        restore.mkdir()
+        restored_hass = restore / "home-assistant_v2.db"
+        restored_jobs = restore / "jobs.db"
+        shutil.copy2(current / "hass/home-assistant_v2.db", restored_hass)
+        shutil.copy2(current / "jobs.db", restored_jobs)
+
+        self.assertEqual(
+            sorted(p.name for p in restore.iterdir()),
+            ["home-assistant_v2.db", "jobs.db"],
+        )
+        self.assertEqual(self._integrity_check(restored_hass), [("ok",)])
+        self.assertEqual(self._integrity_check(restored_jobs), [("ok",)])
+
+        with closing(
+            sqlite3.connect(f"{restored_hass.as_uri()}?mode=ro", uri=True)
+        ) as connection:
+            self.assertEqual(
+                connection.execute("SELECT value FROM messages").fetchall(),
+                [("committed WAL record",)],
+            )
+
+        with closing(
+            sqlite3.connect(f"{restored_jobs.as_uri()}?mode=ro", uri=True)
+        ) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT id, name FROM companies ORDER BY id"
+                ).fetchall(),
+                [(1, "Acme Corp"), (2, "Globex")],
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT id, company_id, role, status FROM applications ORDER BY id"
+                ).fetchall(),
+                [
+                    (10, 1, "Platform Engineer", "interview"),
+                    (11, 2, "Site Reliability Engineer", "applied"),
+                ],
+            )
+
+    def test_failed_snapshot_preserves_last_good_generation_byte_identically(self):
+        jobs_conn = self._create_jobs_db()
+        current = self.prepare()
+        previous = current.resolve()
+        exported_hass = current / "hass/home-assistant_v2.db"
+        exported_jobs = current / "jobs.db"
+        good_hass_sha = self._sha256(exported_hass)
+        good_jobs_sha = self._sha256(exported_jobs)
+
+        self.database.execute("INSERT INTO messages VALUES ('mutated WAL record')")
+        self.database.commit()
+        jobs_conn.execute(
+            "INSERT INTO companies (id, name) VALUES (?, ?)", (3, "Initech")
+        )
+        jobs_conn.execute(
+            "INSERT INTO applications (id, company_id, role, status) "
+            "VALUES (?, ?, ?, ?)",
+            (12, 3, "Staff Engineer", "offer"),
+        )
+        jobs_conn.commit()
+
+        real_snapshot = export.snapshot_database
+        snapshotted = []
+
+        def failing_snapshot(source, destination):
+            if source.name == "jobs.db":
+                raise subprocess.CalledProcessError(1, ["sqlite3", source.name])
+            real_snapshot(source, destination)
+            snapshotted.append(source.name)
+
+        with (
+            patch.object(export, "snapshot_database", side_effect=failing_snapshot),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            self.prepare()
+
+        self.assertIn("home-assistant_v2.db", snapshotted)
+        self.assertEqual((self.state / "current").resolve(), previous)
+        self.assertEqual(list(self.state.glob("snapshot-*")), [previous])
+        self.assertEqual(list(self.state.glob(".current-*")), [])
+        self.assertEqual(self._sha256(exported_hass), good_hass_sha)
+        self.assertEqual(self._sha256(exported_jobs), good_jobs_sha)
+        self.assertEqual(self._integrity_check(exported_hass), [("ok",)])
+        self.assertEqual(self._integrity_check(exported_jobs), [("ok",)])
+
+        with closing(
+            sqlite3.connect(f"{exported_hass.as_uri()}?mode=ro", uri=True)
+        ) as connection:
+            self.assertEqual(
+                connection.execute("SELECT value FROM messages").fetchall(),
+                [("committed WAL record",)],
+            )
+
+        with closing(
+            sqlite3.connect(f"{exported_jobs.as_uri()}?mode=ro", uri=True)
+        ) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT id, name FROM companies ORDER BY id"
+                ).fetchall(),
+                [(1, "Acme Corp"), (2, "Globex")],
+            )
+
+    def test_failed_publish_replace_preserves_last_good_generation_byte_identically(
+        self,
+    ):
+        jobs_conn = self._create_jobs_db()
+        current = self.prepare()
+        previous = current.resolve()
+        exported_hass = current / "hass/home-assistant_v2.db"
+        exported_jobs = current / "jobs.db"
+        good_hass_sha = self._sha256(exported_hass)
+        good_jobs_sha = self._sha256(exported_jobs)
+
+        jobs_conn.execute(
+            "INSERT INTO companies (id, name) VALUES (?, ?)", (3, "Initech")
+        )
+        jobs_conn.commit()
+
+        with (
+            patch.object(
+                export.os,
+                "replace",
+                side_effect=OSError("simulated atomic replace failure"),
+            ),
+            self.assertRaises(OSError),
+        ):
+            self.prepare()
+
+        self.assertEqual((self.state / "current").resolve(), previous)
+        self.assertEqual(list(self.state.glob("snapshot-*")), [previous])
+        self.assertEqual(list(self.state.glob(".current-*")), [])
+        self.assertEqual(self._sha256(exported_hass), good_hass_sha)
+        self.assertEqual(self._sha256(exported_jobs), good_jobs_sha)
+        self.assertEqual(self._integrity_check(exported_hass), [("ok",)])
+        self.assertEqual(self._integrity_check(exported_jobs), [("ok",)])
+
+        with closing(
+            sqlite3.connect(f"{exported_jobs.as_uri()}?mode=ro", uri=True)
+        ) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT id, name FROM companies ORDER BY id"
+                ).fetchall(),
+                [(1, "Acme Corp"), (2, "Globex")],
+            )
 
 
 if __name__ == "__main__":
