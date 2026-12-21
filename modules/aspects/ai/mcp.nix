@@ -1,5 +1,4 @@
 {
-  den,
   inputs,
   lib,
   ...
@@ -70,9 +69,44 @@
     };
 
   perSystem =
-    { pkgs, ... }:
+    { pkgs, system, ... }:
+    let
+      # Inspect the JSON Home Manager actually merges, without building a whole home.
+      checkSettings =
+        host:
+        let
+          home = inputs.self.nixosConfigurations.${host}.config.home-manager.users.repparw;
+          activation = home.home.activation.t3codeSettingsActivation.data;
+          match = builtins.match ".*(${builtins.storeDir}/[a-z0-9]+-t3code-user-settings).*" activation;
+          settings = lib.addContextFrom activation (builtins.head match);
+        in
+        assert lib.assertMsg (
+          home.programs.t3code.enableMcpIntegration && match != null
+        ) "${host} is missing T3 MCP integration or generated settings";
+        ''
+          echo "Checking T3 MCP settings on ${host}"
+          ${lib.getExe pkgs.jq} -e '
+            .mcpServers.instabox.transport |
+            .type == "http" and .url == "https://api.instabox.sh/mcp" and
+            any(.headers[]; .name == "X-API-Key" and .value == "''${INSTABOX_API_KEY}")
+          ' ${settings}
+        '';
+      hosts = {
+        x86_64-linux = [ "alpha" ];
+        aarch64-linux = [
+          "epsilon"
+          "pi"
+        ];
+      };
+    in
     {
-      checks = lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+      checks = {
+        t3code-mcp = pkgs.runCommand "check-t3code-mcp" { } ''
+          ${lib.concatMapStringsSep "\n" checkSettings hosts.${system}}
+          touch "$out"
+        '';
+      }
+      // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
         browse-mcp =
           let
             browse = inputs.self.nixosConfigurations.alpha.pkgs.opencode-browse;

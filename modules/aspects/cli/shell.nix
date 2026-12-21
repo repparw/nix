@@ -1,7 +1,4 @@
 {
-  den,
-  pkgs,
-  lib,
   ...
 }:
 let
@@ -196,9 +193,9 @@ in
           df = "${lib.getExe duf} -hide-mp /home/containers/\\* -only local";
           du = "${lib.getExe dust} -x";
 
-          rpi = "${lib.getExe' mosh "mosh"} -P 60001 pi";
-          pc = "${lib.getExe' mosh "mosh"} -P 60000 alpha";
-          eps = "${lib.getExe' mosh "mosh"} -P 60002 epsilon";
+          rpi = "${lib.getExe' mosh "mosh"} pi";
+          pc = "${lib.getExe' mosh "mosh"} alpha";
+          eps = "${lib.getExe' mosh "mosh"} epsilon";
 
           ns = "${lib.getExe nix-search-tv} print | fzf --preview '${lib.getExe nix-search-tv} preview {}' --scheme history";
         });

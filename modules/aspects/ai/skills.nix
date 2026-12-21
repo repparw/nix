@@ -1,4 +1,4 @@
-{ den, inputs, ... }:
+{ inputs, ... }:
 {
   flake-file.inputs.personal-skills = {
     url = "github:repparw/skills";
@@ -14,13 +14,6 @@
       ) (builtins.readDir skillsDir);
     in
     {
-      programs.codex = {
-        enable = true;
-        package = null;
-        mutableSettings = true;
-        settings.apps."connector_76869538009648d5b282a4bb21c3d157".enabled = false;
-      };
-
       home.file =
         lib.mapAttrs' (
           name: _: lib.nameValuePair ".agents/skills/${name}" { source = "${skillsDir}/${name}"; }

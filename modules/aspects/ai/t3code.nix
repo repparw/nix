@@ -2,7 +2,6 @@
   den,
   inputs,
   lib,
-  pkgs,
   ...
 }:
 {
@@ -186,6 +185,52 @@
             fi
           ''
         );
+
+        # Recover T3 threads and their attachments. A new provider session can
+        # consume that history without restoring native session stores or login files.
+        home.backup.paths = [
+          ".t3/workflows"
+          ".t3/userdata/statev2.sqlite"
+          ".t3/userdata/statev2.sqlite-wal"
+          ".t3/userdata/statev2.sqlite-journal"
+          ".t3/userdata/attachments"
+          ".t3/userdata/environment-id"
+          ".t3/userdata/settings.json"
+          ".t3/userdata/client-settings.json"
+          ".t3/userdata/keybindings.json"
+          ".t3/userdata/themes"
+          ".config/opencode/opencode.jsonc"
+          ".config/opencode/plugins"
+          ".config/codex/config.toml"
+        ];
+        home.backup.excludes = [
+          ".config/opencode/plugins/*.hm-backup"
+          ".config/opencode/plugins/*.hold"
+        ];
+
+        programs.codex = {
+          enable = true;
+          package = null;
+          mutableSettings = true;
+          settings.apps."connector_76869538009648d5b282a4bb21c3d157".enabled = false;
+          settings.features.omit_skill_descriptions = false;
+        };
+
+        programs.opencode = {
+          enable = true;
+          mutableSettings = true;
+          settings = {
+            disabled_providers = [ "opencode-go" ];
+            permission = {
+              "*" = {
+                "*" = "allow";
+              };
+              "browse_*" = {
+                "*" = "ask";
+              };
+            };
+          };
+        };
 
         programs.t3code = {
           enable = true;

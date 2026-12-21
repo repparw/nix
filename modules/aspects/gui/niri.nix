@@ -1,7 +1,5 @@
 {
-  den,
   lib,
-  pkgs,
   ...
 }:
 {
@@ -162,9 +160,9 @@
               "Mod+Shift+D" = {
                 _props = {
                   repeat = false;
-                  hotkey-overlay-title = "Translate Selection";
+                  hotkey-overlay-title = "Meeting Transcripts";
                 };
-                spawn = [ "translate-selection" ];
+                spawn-sh = [ "hex start && hex window show meetings" ];
               };
               "Mod+Shift+V" = titledSpawn "Send Clipboard or Files to Phone" [
                 "kdeconnect-send-clipboard"

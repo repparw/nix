@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.monitoring.provides.health.nixos =
     {
@@ -36,12 +36,6 @@
             address = "https://${config.modules.services.domain}/";
             module = "healthy";
             service = "homepage";
-          }
-          {
-            name = "grafana-cloud";
-            address = "${config.modules.monitoring.cloudUrl}/api/health";
-            module = "healthy";
-            service = "grafana-cloud";
           }
         ]
       );

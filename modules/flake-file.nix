@@ -44,11 +44,22 @@ _: {
               "*.tfvars"
             ];
           };
-          formatter.ruff = {
+          formatter.ruff-format = {
             command = "ruff";
             options = [
               "format"
               "--no-cache"
+            ];
+            includes = [ "*.py" ];
+          };
+          formatter.ruff-check = {
+            command = "ruff";
+            type = "diagnostic";
+            options = [
+              "check"
+              "--no-cache"
+              "--select"
+              "E4,E7,E9,F"
             ];
             includes = [ "*.py" ];
           };

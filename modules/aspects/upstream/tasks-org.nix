@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 let
   tasksOrgPackage = builtins.fetchurl {
     url = "https://raw.githubusercontent.com/NixOS/nixpkgs/68e19592a6d35b03cb050e499d051cff6f8c9539/pkgs/by-name/ta/tasks-org/package.nix";
@@ -7,8 +7,11 @@ let
 in
 {
   den.aspects.gui.provides.guiApps.nixos.nixpkgs.overlays = [
-    (final: _prev: {
-      tasks-org = final.callPackage tasksOrgPackage { };
-    })
+    (
+      final: prev:
+      prev.lib.optionalAttrs (!(prev ? tasks-org)) {
+        tasks-org = final.callPackage tasksOrgPackage { };
+      }
+    )
   ];
 }
