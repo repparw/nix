@@ -20,7 +20,7 @@
 
   den.aspects.style = {
     nixos =
-      { pkgs, config, ... }:
+      { pkgs, ... }:
       {
         imports = [ inputs.stylix.nixosModules.stylix ];
 

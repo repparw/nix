@@ -1,4 +1,4 @@
-{ den, lib, ... }:
+{ lib, ... }:
 {
   # NixOS/nixpkgs#581819: store symlinks keep epoch mtimes, so Chromium
   # can accept an empty policy while activation replaces the directory.

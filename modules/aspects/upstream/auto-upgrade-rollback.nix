@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 let
   # Temporary import of nixos/modules/tasks/auto-upgrade.nix from NixOS/nixpkgs#599560
   # adding `system.autoUpgrade.rollback.{enable,timeout,healthCheck}` for live-switch

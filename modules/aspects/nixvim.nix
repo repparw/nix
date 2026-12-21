@@ -23,7 +23,7 @@
   den.aspects.nixvim = {
     nixos = _: {
       nixpkgs.overlays = [
-        (final: prev: {
+        (_final: prev: {
           repparw-neovim = inputs.nixvim-config.packages.${prev.stdenv.hostPlatform.system}.default;
         })
       ];
