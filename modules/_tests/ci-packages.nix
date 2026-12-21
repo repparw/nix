@@ -60,11 +60,15 @@ let
           custom = pkgs.gawk;
           cachix = pkgs.coreutils;
           nix-fast-build = pkgs.bash;
+          pi-sd-image = throw "system image target must never be a CI package target";
+          vmAlpha = throw "VM image target must never be a CI package target";
         };
         aarch64-linux = {
           free-games-claimer = pkgs.hello;
           cachix = pkgs.coreutils;
           nix-fast-build = pkgs.bash;
+          pi-sd-image = throw "system image target must never be a CI package target";
+          vmAlpha = throw "VM image target must never be a CI package target";
         };
       };
     };
