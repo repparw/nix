@@ -23,27 +23,68 @@ elif [[ ! "$CI_CHECKS" =~ [a-z0-9] ]]; then
   exit 1
 fi
 
+checks=()
+IFS=$' \t\n' read -r -d '' -a checks < <(printf '%s\0' "$CI_CHECKS")
+if [[ ${#checks[@]} -eq 0 ]]; then
+  echo 'CI_CHECKS must name at least one check' >&2
+  exit 1
+fi
+for check in "${checks[@]}"; do
+  if [[ ! "$check" =~ ^[a-z0-9-]+$ ]]; then
+    echo 'Invalid CI check name' >&2
+    exit 1
+  fi
+done
+
 mkdir -p ci-logs
 run_check() {
   nix build ".#checks.x86_64-linux.$1" --no-update-lock-file --no-link --print-build-logs
 }
 
-failed=0
-for check in $CI_CHECKS; do
-  if [[ ! "$check" =~ ^[a-z0-9-]+$ ]]; then
-    echo 'Invalid CI check name' >&2
-    exit 1
-  fi
-  echo "::group::$check"
-  started=$SECONDS
-  if run_check "$check" 2>&1 | tee "ci-logs/$check.log"; then
-    result=success
-  else
-    result=failure
-    failed=1
-    echo "::error title=$check failed::See $check.log in this job's artifacts"
-  fi
-  echo '::endgroup::'
-  printf '%s: %s (%ss)\n' "$check" "$result" "$((SECONDS - started))" >> "$GITHUB_STEP_SUMMARY"
+run_individual_checks() {
+  local failed=0 check started result
+  for check in "${checks[@]}"; do
+    echo "::group::$check"
+    started=$SECONDS
+    if run_check "$check" 2>&1 | tee "ci-logs/$check.log"; then
+      result=success
+    else
+      result=failure
+      failed=1
+      echo "::error title=$check failed::See $check.log in this job's artifacts"
+    fi
+    echo '::endgroup::'
+    printf '%s: %s (%ss)\n' "$check" "$result" "$((SECONDS - started))" >> "$GITHUB_STEP_SUMMARY"
+  done
+  return "$failed"
+}
+
+if [[ ${#checks[@]} -eq 1 ]]; then
+  failed=0
+  run_individual_checks || failed=$?
+  exit "$failed"
+fi
+
+installables=()
+for check in "${checks[@]}"; do
+  installables+=(".#checks.x86_64-linux.$check")
 done
-exit "$failed"
+
+echo "::group::batch (${#checks[@]} checks)"
+started=$SECONDS
+if nix build "${installables[@]}" --no-update-lock-file --no-link --keep-going --print-build-logs 2>&1 | tee ci-logs/batch.log; then
+  echo '::endgroup::'
+  elapsed=$((SECONDS - started))
+  for check in "${checks[@]}"; do
+    printf '%s: success (batch %ss)\n' "$check" "$elapsed" >> "$GITHUB_STEP_SUMMARY"
+  done
+  exit 0
+fi
+echo '::endgroup::'
+
+failed=0
+run_individual_checks || failed=$?
+if [[ "$failed" -eq 0 ]]; then
+  echo "::error title=batch build failed::See batch.log in this job's artifacts"
+fi
+exit 1

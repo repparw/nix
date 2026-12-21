@@ -44,37 +44,77 @@ function runChecks(names) {
   try {
     mkdirSync(join(directory, 'bin'));
     const bash = spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
-    writeFileSync(join(directory, 'bin/nix'), `#!${bash}\necho "$*" >> calls\necho "build output $2"\n[[ "$2" != *broken ]]\n`, { mode: 0o755 });
+    writeFileSync(join(directory, 'bin/nix'), `#!${bash}\necho "$*" >> calls\necho "build output $*"\n[[ "$*" != *broken* ]]\n`, { mode: 0o755 });
     const result = spawnSync('bash', [join(root, '.github/scripts/run-checks.sh')], {
       cwd: directory,
       encoding: 'utf8',
       env: { ...process.env, CI_CHECKS: names, GITHUB_STEP_SUMMARY: join(directory, 'summary'), PATH: `${join(directory, 'bin')}:${process.env.PATH}` },
     });
     const read = name => { try { return readFileSync(join(directory, name), 'utf8'); } catch { return ''; } };
-    return { ...result, summary: read('summary'), calls: read('calls'), firstLog: read('ci-logs/broken.log'), secondLog: read('ci-logs/good.log') };
+    return {
+      ...result,
+      summary: read('summary'),
+      calls: read('calls'),
+      batchLog: read('ci-logs/batch.log'),
+      firstLog: read('ci-logs/broken.log'),
+      secondLog: read('ci-logs/good.log'),
+    };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
-test('a failed build remains failed through tee, records evidence and continues later checks', () => {
-  const result = runChecks('broken good');
-  assert.equal(result.status, 1);
-  assert.match(result.firstLog, /build output .#checks.x86_64-linux.broken/);
-  assert.match(result.secondLog, /build output .#checks.x86_64-linux.good/);
-  assert.match(result.summary, /broken: failure/);
+test('a passing multi-check run batches all checks into one nix build invocation', () => {
+  const result = runChecks('good other');
+  assert.equal(result.status, 0);
+  const calls = result.calls.trim().split('\n');
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /^build \.#checks\.x86_64-linux\.good \.#checks\.x86_64-linux\.other --no-update-lock-file --no-link --keep-going --print-build-logs$/);
+  assert.match(result.batchLog, /build output build \.#checks\.x86_64-linux\.good \.#checks\.x86_64-linux\.other/);
   assert.match(result.summary, /good: success/);
-  assert.match(result.stdout, /::error title=broken failed/);
-  assert.equal(result.calls.trim().split('\n').length, 2);
-  assert.match(result.calls, /--no-update-lock-file --no-link --print-build-logs/);
+  assert.match(result.summary, /other: success/);
 });
 
-test('all successful checks pass and invalid or empty selections cannot pass silently', () => {
-  assert.equal(runChecks('good').status, 0);
-  for (const names of ['', '   ', '../bad']) {
+test('a failed batch falls back to per-check attribution, records evidence and continues later checks', () => {
+  const result = runChecks('broken good');
+  assert.equal(result.status, 1);
+  assert.match(result.batchLog, /build output build \.#checks\.x86_64-linux\.broken \.#checks\.x86_64-linux\.good/);
+  assert.match(result.firstLog, /build output build \.#checks\.x86_64-linux\.broken/);
+  assert.match(result.secondLog, /build output build \.#checks\.x86_64-linux\.good/);
+  assert.match(result.summary, /broken: failure/);
+  assert.match(result.summary, /good: success/);
+  assert.match(result.stdout, /::error title=broken failed::See broken\.log in this job's artifacts/);
+  const calls = result.calls.trim().split('\n');
+  assert.equal(calls.length, 3);
+  assert.match(calls[0], /--no-update-lock-file --no-link --keep-going --print-build-logs/);
+  assert.match(calls[1], /--no-update-lock-file --no-link --print-build-logs/);
+  assert.match(calls[2], /--no-update-lock-file --no-link --print-build-logs/);
+});
+
+test('a single check runs directly without batch or retry overhead', () => {
+  const passing = runChecks('good');
+  assert.equal(passing.status, 0);
+  assert.equal(passing.calls.trim().split('\n').length, 1);
+  assert.doesNotMatch(passing.calls, /--keep-going/);
+  assert.equal(passing.batchLog, '');
+  assert.match(passing.secondLog, /build output build \.#checks\.x86_64-linux\.good/);
+  assert.match(passing.summary, /good: success/);
+
+  const failing = runChecks('broken');
+  assert.equal(failing.status, 1);
+  assert.equal(failing.calls.trim().split('\n').length, 1);
+  assert.doesNotMatch(failing.calls, /--keep-going/);
+  assert.equal(failing.batchLog, '');
+  assert.match(failing.firstLog, /build output build \.#checks\.x86_64-linux\.broken/);
+  assert.match(failing.summary, /broken: failure/);
+  assert.match(failing.stdout, /::error title=broken failed::See broken\.log in this job's artifacts/);
+});
+
+test('invalid or empty selections fail before invoking nix', () => {
+  for (const names of ['', '   ', '../bad', 'good ../bad']) {
     const result = runChecks(names);
-    assert.notEqual(result.status, 0);
-    assert.equal(result.calls, '');
+    assert.notEqual(result.status, 0, JSON.stringify(names));
+    assert.equal(result.calls, '', JSON.stringify(names));
   }
 });
 
