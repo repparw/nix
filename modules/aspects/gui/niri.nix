@@ -159,6 +159,13 @@
                 };
                 spawn = [ "hex-toggle" ];
               };
+              "Mod+Shift+D" = {
+                _props = {
+                  repeat = false;
+                  hotkey-overlay-title = "Meeting Transcripts";
+                };
+                spawn-sh = [ "hex start && hex window show meetings" ];
+              };
               "Mod+Shift+V" = titledSpawn "Send Clipboard or Files to Phone" [
                 "kdeconnect-send-clipboard"
               ];
