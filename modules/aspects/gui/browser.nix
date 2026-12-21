@@ -624,6 +624,11 @@ in
                       log("launcher exit")
 
               def main():
+                  # App mode skips Helium's setup screen. Let the user choose
+                  # extension services in a regular window of this profile.
+                  if sys.argv[1:] == ["--setup"]:
+                      os.execv(HELIUM, [HELIUM, "--user-data-dir=" + profile_dir(),
+                                        "chrome://extensions"])
                   url = None
                   for arg in sys.argv[1:]:
                       if arg.startswith("--app="):
@@ -840,6 +845,10 @@ in
           # The launcher always creates the window with --app=https://www.youtube.com,
           # so Chromium derives this app-id for it.
           settings.StartupWMClass = "chrome-www.youtube.com__-Default";
+          actions.setup = {
+            name = "Set up Helium and manage YouTube extensions";
+            exec = "helium-youtube --setup";
+          };
         };
 
         xdg.desktopEntries.url-router = {
