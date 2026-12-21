@@ -13,7 +13,7 @@
       den.aspects.persistence
       den.aspects.repparw._.interactive
       den.aspects.backup
-      den.aspects.pi-services-backup
+      den.aspects.backup._.services
       den.aspects.nixos-services._.free-games-claimer
       den.aspects.nixos-services._.homeassistant
       den.aspects.nixos-services._.reddit-proxy

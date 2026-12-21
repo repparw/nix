@@ -26,7 +26,9 @@ findmnt
 ```
 
 All three hosts use [backup](../../modules/aspects/backup.nix).
-Pi and Epsilon select files from the live home. Alpha selects files from a
+Pi and Epsilon select files from the live home and stage `~/services`
+separately. Restore that tree from the [service export](restore-service-backups.md).
+Alpha selects files from a
 read-only snapshot of `/home`. Check `dynamicFilesFrom` as well as `paths`
 and inspect the archive with `restic ls` before relying on it.
 

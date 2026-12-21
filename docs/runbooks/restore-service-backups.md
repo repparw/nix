@@ -18,6 +18,13 @@ Service data and native exports live under `/home/containers/config/<service>`
 Stop, restore, and restart operations change live state. Get explicit
 authorization for the selected service before proceeding.
 
+For services under `/home/repparw/services` on Pi and Epsilon, restore the
+whole `/var/lib/services-backup` directory into an empty scratch location.
+The relative `current` symlink selects the generation. Check its
+`manifest.json` and use `current/services/<directory>` as the source.
+Older snapshots can contain the live home path or Pi's earlier
+`/var/lib/pi-services-backup/current` export.
+
 1. Find the backup source and stop the affected service:
 
    ```sh
@@ -30,8 +37,10 @@ authorization for the selected service before proceeding.
    For native host services, use the service unit directly, for example
    `sudo systemctl stop miniflux.service`.
 
-2. Restore into the live config path under `/home/containers/config/<service>`.
-   Keep the owners, modes, and existing path layout. For database dumps, such as
+2. Restore the directory to the service's original bind mount with numeric
+   owners, permissions and symlinks intact. For a staged SQLite database,
+   move the existing database and its WAL, SHM and journal files aside
+   together before installing the standalone snapshot. For database dumps, such as
    Miniflux's, restore through the database tooling. Do not copy the dump over
    the live data directory.
 

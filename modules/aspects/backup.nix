@@ -164,6 +164,47 @@
         );
       };
 
+    provides.services.nixos =
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
+      let
+        source = "${config.users.users.repparw.home}/services";
+        state = "/var/lib/services-backup";
+      in
+      {
+        modules.backup = {
+          paths = [ state ];
+          exports.services = {
+            unit = "services-backup.service";
+            statusFile = "${state}/current/manifest.json";
+          };
+        };
+        systemd.services.services-backup = {
+          description = "Stage service files and consistent SQLite snapshots for Restic";
+          path = [ pkgs.sqlite ];
+          serviceConfig = {
+            Type = "oneshot";
+            StateDirectory = "services-backup";
+            StateDirectoryMode = "0700";
+            UMask = "0077";
+          };
+          script = ''
+            exec ${lib.getExe pkgs.python3} ${../scripts/backup}/backup_tree.py \
+              ${lib.escapeShellArgs (
+                [
+                  source
+                  state
+                ]
+                ++ config.modules.backup.requiredServiceDatabases
+              )}
+          '';
+        };
+      };
+
     provides.restic = {
       nixos =
         {
@@ -394,6 +435,20 @@
   perSystem =
     { pkgs, ... }:
     {
+      checks.service-backup =
+        pkgs.runCommand "service-backup"
+          {
+            nativeBuildInputs = [
+              pkgs.python3
+              pkgs.sqlite
+            ];
+          }
+          ''
+            export PYTHONPATH=${../scripts/backup}
+            python3 -B ${../_tests/service-backup.py}
+            touch "$out"
+          '';
+
       checks.backup-exports =
         pkgs.runCommand "backup-exports" { nativeBuildInputs = [ pkgs.python3 ]; }
           ''

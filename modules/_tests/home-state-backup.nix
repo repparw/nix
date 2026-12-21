@@ -17,6 +17,7 @@ let
       excludes = pkgs.writeText "excludes-${job}" (lib.concatLines backup.exclude);
     in
     ''
+      rm -rf restored "$TMPDIR${root}/repparw"
       home="$TMPDIR${root}/repparw"
       mkdir -p "$home/Pictures" "$home/Documents/Memorias" "$home/.t3/userdata" "$TMPDIR${root}/containers/config"
       mkdir -p "$home/Projects/nixpkgs" "$home/services" "$home/.ssh"
@@ -42,10 +43,10 @@ let
           ''
         else
           ''
-            test -f "$restored/services/state"
+            test ! -e "$restored/services"
             test -f "$restored/.ssh/id_ecdsa"
-            mv "$home/services" "$home/other"
-            ln -s other "$home/services"
+            mv "$home/.ssh" "$home/other"
+            ln -s other "$home/.ssh"
             if bash ${filesFrom}; then exit 1; fi
           ''
       }
@@ -75,5 +76,6 @@ pkgs.runCommand "check-home-state-backup"
     ${checkJob "alpha" "offsite"}
     ${checkJob "alpha" "claro"}
     ${checkJob "epsilon" "offsite"}
+    ${checkJob "pi" "claro"}
     touch "$out"
   ''

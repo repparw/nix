@@ -29,7 +29,6 @@
       { pkgs, ... }:
       {
         home.backup.requiredDirectories = [
-          "services"
           ".ssh"
         ];
         home.backup.paths = [
