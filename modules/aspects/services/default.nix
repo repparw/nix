@@ -50,9 +50,7 @@
       configDir = toString svc.configDir;
       localExternalBackupPaths = lib.filter (path: !(lib.hasPrefix "${configDir}/" path)) (
         lib.mapAttrsToList (_: service: service.backup.path) (
-          lib.filterAttrs (
-            _: service: service.host == svc.hostName && service.backup != null
-          ) svc.definitions
+          lib.filterAttrs (_: service: service.host == svc.hostName && service.backup != null) svc.definitions
         )
       );
       domain = svc.domain;

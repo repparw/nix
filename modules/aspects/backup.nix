@@ -174,8 +174,7 @@
               bcfg.repository
             else
               "rclone:gd-crypt:restic/${config.networking.hostName}";
-          hasHomeBackup =
-            bcfg.liveHome && (options ? home-manager) && (config.home-manager.users ? repparw);
+          hasHomeBackup = bcfg.liveHome && (options ? home-manager) && (config.home-manager.users ? repparw);
           home = config.users.users.repparw.home;
           homeBackup = config.home-manager.users.repparw.home.backup;
           liveHomeFilesFrom = import ../_home-backup.nix {
