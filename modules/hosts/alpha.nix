@@ -146,6 +146,7 @@
               "Projects/work/*/sandbox/tickets/**"
               "Projects/work/**/*.raw.*"
               "Projects/work/**/*vault*.json"
+              "Projects/work/**/.env*"
               "**/*-shm"
             ]
           );

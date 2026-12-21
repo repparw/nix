@@ -20,9 +20,10 @@ let
     ''
       snapshot="$TMPDIR${snapshotRoot}/${job}"
       home="$snapshot/repparw"
-      mkdir -p "$home/Pictures" "$home/Documents/Memorias" "$home/.t3/userdata" "$snapshot/containers/config"
+      mkdir -p "$home/Pictures" "$home/Documents/Memorias" "$home/.t3/userdata" "$home/Projects/work/ecoportal/notes" "$home/Projects/work/ecoportal/sandbox/tickets" "$snapshot/containers/config"
       cp statev2.sqlite* "$home/.t3/userdata/"
       touch "$home/Documents/keep" "$home/Documents/Memorias/private" "$home/Documents/db-shm"
+      touch "$home/Projects/work/ecoportal/notes/keep.md" "$home/Projects/work/ecoportal/sandbox/tickets/t1" "$home/Projects/work/ecoportal/.env" "$home/Projects/work/ecoportal/.env.local"
       echo photo > "$home/Pictures/a photo"
 
       bash ${filesFrom} > includes
@@ -35,6 +36,10 @@ let
       test -f "$restored/Documents/keep"
       test ! -e "$restored/Documents/Memorias/private"
       test ! -e "$restored/Documents/db-shm"
+      test -f "$restored/Projects/work/ecoportal/notes/keep.md"
+      test ! -e "$restored/Projects/work/ecoportal/sandbox/tickets/t1"
+      test ! -e "$restored/Projects/work/ecoportal/.env"
+      test ! -e "$restored/Projects/work/ecoportal/.env.local"
       db="$restored/.t3/userdata/statev2.sqlite"
       test "$(sqlite3 -list -noheader "$db" 'SELECT value FROM sample')" = committed
     '';
