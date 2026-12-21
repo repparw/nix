@@ -7,33 +7,26 @@
 {
   perSystem =
     {
-      config,
       pkgs,
       system,
       ...
     }:
+    let
+      vm = inputs.self.nixosConfigurations.alpha.config.system.build.vm;
+    in
     {
-      packages =
-        den.lib.nh.denPackages { fromFlake = true; } pkgs
-        // lib.optionalAttrs (system == "x86_64-linux") {
-          vmAlpha = pkgs.writeShellApplication {
-            name = "vm-alpha";
-            text =
-              let
-                host = inputs.self.nixosConfigurations.alpha.config;
-              in
-              ''
-                ${host.system.build.vm}/bin/run-${host.networking.hostName}-vm "$@"
-              '';
+      config = lib.mkMerge [
+        {
+          packages = den.lib.nh.denPackages { fromFlake = true; } pkgs;
+        }
+        (lib.optionalAttrs (system == "x86_64-linux") {
+          packages.vmAlpha = vm;
+          apps.vmAlpha = {
+            type = "app";
+            program = lib.getExe vm;
+            meta.description = "Run the alpha NixOS VM";
           };
-        };
-
-      apps = lib.optionalAttrs (system == "x86_64-linux") {
-        vmAlpha = {
-          type = "app";
-          program = "${config.packages.vmAlpha}/bin/vm-alpha";
-          meta.description = "Run the alpha NixOS VM";
-        };
-      };
+        })
+      ];
     };
 }
