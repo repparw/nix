@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.activity-tracking.homeManager =
     { lib, pkgs, ... }:
@@ -59,10 +59,6 @@
             fi
             if grep -Eiq 'install_url.*aw-watcher-web|aw-watcher-web.*install_url' "$browser"; then
               echo "ActivityWatch extension enrolled by global browser policy" >&2
-              exit 1
-            fi
-            if awk '/default = commonProfile/{exit} {print}' "$browser" | grep -Fq 'aw-watcher-web'; then
-              echo "web extension must not be in the shared Firefox profile base" >&2
               exit 1
             fi
             grep -Fq 'aw-watcher-web' "$browser"

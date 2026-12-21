@@ -137,6 +137,88 @@ else:
         self.assertTrue((destination / "retain-on-error").exists())
         self.assertIn("skipping file deletion", result.stdout + result.stderr)
 
+    def test_prepare_reuses_dir_fd_and_opens_regular_files_once(self):
+        nested = self.source / "app" / "level1" / "level2"
+        nested.mkdir(parents=True)
+        (nested / "empty.txt").write_bytes(b"")
+        (nested / "short.txt").write_bytes(b"short")
+        (nested / "regular.txt").write_bytes(b"0123456789abcdef-rest")
+        executable = nested / "run.sh"
+        executable.write_bytes(b"#!/bin/sh\necho ok\n")
+        executable.chmod(0o755)
+
+        child_opens = []
+        original_open = os.open
+
+        def counting_open(path, flags, *args, **kwargs):
+            if kwargs.get("dir_fd") is not None:
+                child_opens.append(path)
+            return original_open(path, flags, *args, **kwargs)
+
+        export.os.open = counting_open
+        try:
+            current = self.prepare()
+        finally:
+            export.os.open = original_open
+
+        for name in ("empty.txt", "short.txt", "regular.txt", "run.sh"):
+            self.assertEqual(child_opens.count(name), 1)
+        self.assertEqual((current / "app/level1/level2/empty.txt").read_bytes(), b"")
+        self.assertEqual(
+            (current / "app/level1/level2/short.txt").read_bytes(), b"short"
+        )
+        self.assertEqual(
+            (current / "app/level1/level2/regular.txt").read_bytes(),
+            b"0123456789abcdef-rest",
+        )
+        self.assertEqual(
+            (current / "app/level1/level2/run.sh").stat().st_mode & 0o777, 0o700
+        )
+
+    def test_regular_wal_beside_symlinked_database_is_not_published(self):
+        linked = self.source / "linked"
+        linked.mkdir()
+        (linked / "home-assistant_v2.db").symlink_to(
+            self.source / "hass/home-assistant_v2.db"
+        )
+        (linked / "home-assistant_v2.db-wal").write_bytes(
+            (self.source / "hass/home-assistant_v2.db-wal").read_bytes()
+        )
+
+        current = self.prepare()
+        self.assertFalse((current / "linked/home-assistant_v2.db-wal").exists())
+        with sqlite3.connect(current / "linked/home-assistant_v2.db") as restored:
+            self.assertEqual(
+                restored.execute("SELECT value FROM messages").fetchall(),
+                [("committed WAL record",)],
+            )
+            self.assertEqual(
+                restored.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
+            )
+        self.assertIn(
+            "linked/home-assistant_v2.db",
+            json.loads((current / ".pi-services-export.json").read_text())["sqlite"],
+        )
+
+    def test_permitted_symlink_and_directory_cycle(self):
+        (self.source / "shared").mkdir()
+        (self.source / "shared/config.ini").write_text("shared-value")
+        (self.source / "link.ini").symlink_to(self.source / "shared/config.ini")
+        (self.source / "dns").mkdir()
+        if Path("/etc/hosts").is_file():
+            (self.source / "dns/hosts").symlink_to("/etc/hosts")
+
+        current = self.prepare()
+        self.assertEqual((current / "link.ini").read_text(), "shared-value")
+        if Path("/etc/hosts").is_file():
+            self.assertEqual(
+                (current / "dns/hosts").read_bytes(), Path("/etc/hosts").read_bytes()
+            )
+
+        (self.source / "shared/loop").symlink_to(self.source / "shared")
+        with self.assertRaisesRegex(ValueError, "directory link cycle"):
+            self.prepare()
+
     def _create_jobs_db(self):
         connection = sqlite3.connect(self.source / "jobs.db")
         self.addCleanup(connection.close)

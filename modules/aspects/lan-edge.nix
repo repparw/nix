@@ -1,4 +1,4 @@
-{ den, lib, ... }:
+{ lib, ... }:
 {
   den.aspects.lan-edge.nixos =
     { config, pkgs, ... }:
