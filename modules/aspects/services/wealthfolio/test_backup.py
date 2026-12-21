@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -200,3 +201,73 @@ assert_rejected(
 assert_rejected(lambda src, _c, _d, _dbs: replace_with_fifo(src / "extra.db"))
 assert_rejected(lambda _src, canary, _d, dbs: replace_with_symlink(dbs[1], canary))
 assert_rejected(lambda _src, _c, _d, dbs: replace_with_fifo(dbs[1]))
+
+# Symlinked profile directory containing a valid SQLite database
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    src, key, _, dbs = build_fixture(root)
+    external_profile = root / "external-profile"
+    create_database(external_profile / "app.db", 99).close()
+    profile_dir = dbs[1].parent
+    dbs[1].unlink()
+    profile_dir.rmdir()
+    os.symlink(external_profile, profile_dir)
+    stage = root / "stage"
+    stage.mkdir()
+    env = dict(os.environ, WF_SRC=str(src), WF_KEY=str(key), WF_STAGE=str(stage))
+    result = subprocess.run(
+        [sys.executable, exporter],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode != 0
+    assert not (stage / "wealthfolio.tar").exists()
+
+# Simulated TOCTOU swap: even if a .db file is replaced with a symlink to a valid
+# external SQLite database right after the header check, sqlite3 -nofollow rejects it.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    src, key, _, _ = build_fixture(root)
+    external_db = root / "external.db"
+    create_database(external_db, 42).close()
+    real_sqlite3 = shutil.which("sqlite3")
+    assert real_sqlite3 is not None
+    shim_dir = root / "bin"
+    shim_dir.mkdir()
+    shim = shim_dir / "sqlite3"
+    shim.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys\n"
+        'assert "-nofollow" in sys.argv, sys.argv\n'
+        'assert "-readonly" in sys.argv, sys.argv\n'
+        "target = os.environ['SWAP_TARGET']\n"
+        "external = os.environ['EXTERNAL_DB']\n"
+        "if os.path.exists(target) and not os.path.islink(target):\n"
+        "    os.unlink(target)\n"
+        "    os.symlink(external, target)\n"
+        f"os.execv({real_sqlite3!r}, [{real_sqlite3!r}, *sys.argv[1:]])\n"
+    )
+    os.chmod(shim, 0o700)
+    stage = root / "stage"
+    stage.mkdir()
+    env = dict(
+        os.environ,
+        PATH=f"{shim_dir}:{os.environ['PATH']}",
+        WF_SRC=str(src),
+        WF_KEY=str(key),
+        WF_STAGE=str(stage),
+        SWAP_TARGET=str(src / "wealthfolio.db"),
+        EXTERNAL_DB=str(external_db),
+    )
+    result = subprocess.run(
+        [sys.executable, exporter],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode != 0, f"expected -nofollow failure, got 0: {result.stdout}"
+    assert "unable to open database" in result.stderr, result.stderr
+    assert not (stage / "wealthfolio.tar").exists()

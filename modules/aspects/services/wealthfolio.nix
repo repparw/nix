@@ -74,6 +74,7 @@
           path = with pkgs; [
             coreutils
             python3
+            sqlite
             systemd
           ];
           serviceConfig = {
@@ -107,7 +108,13 @@
 
   perSystem = { pkgs, ... }: {
     checks.wealthfolio-backup =
-      pkgs.runCommand "wealthfolio-backup" { nativeBuildInputs = [ pkgs.python3 ]; }
+      pkgs.runCommand "wealthfolio-backup"
+        {
+          nativeBuildInputs = [
+            pkgs.python3
+            pkgs.sqlite
+          ];
+        }
         ''
           PYTHONDONTWRITEBYTECODE=1 python3 ${./wealthfolio/test_backup.py} ${./wealthfolio/backup.py}
           touch "$out"
