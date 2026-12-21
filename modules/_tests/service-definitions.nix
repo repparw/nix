@@ -218,10 +218,11 @@ let
     && acme.keyType == "EC256"
     && acme.email == "ubritos@gmail.com"
     && acme.dnsChallenge.provider == "cloudflare"
-    && acme.dnsChallenge.resolvers == [
-      "1.1.1.1:53"
-      "1.0.0.1:53"
-    ]
+    &&
+      acme.dnsChallenge.resolvers == [
+        "1.1.1.1:53"
+        "1.0.0.1:53"
+      ]
     && traefik.dynamicConfigOptions.tls.options.default.sniStrict == true;
 
   epsilonTraefik = epsilon.services.traefik.staticConfigOptions;
@@ -234,7 +235,7 @@ let
     && epsilonTraefik.api.dashboard == false
     && epsilonTraefik.api.debug == false
     && !(epsilonTraefik.certificatesResolvers.cloudflare.acme ? storage)
-    && pi.sops.secrets.cloudflare.owner == "root"
+    && pi.sops.secrets.cloudflare.owner == null
     && !(piTraefik.entryPoints.websecure ? asDefault)
     && !(piTraefik ? api)
     && piTraefik.certificatesResolvers.cloudflare.acme.storage == "/var/lib/traefik/acme.json";

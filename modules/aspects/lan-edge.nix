@@ -20,8 +20,7 @@
       };
 
       services.traefik = {
-        staticConfigOptions.certificatesResolvers.cloudflare.acme.storage =
-          "/var/lib/traefik/acme.json";
+        staticConfigOptions.certificatesResolvers.cloudflare.acme.storage = "/var/lib/traefik/acme.json";
         dynamicConfigOptions.http = {
           routers.jellyfin = {
             rule = jellyfinHost;
