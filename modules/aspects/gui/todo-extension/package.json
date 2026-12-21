@@ -1,0 +1,34 @@
+{
+  "$schema": "https://raw.githubusercontent.com/vicinaehq/vicinae/refs/heads/main/extra/schemas/extension.json",
+  "name": "todo",
+  "title": "Todo",
+  "description": "Create tasks in the personal Nextcloud list",
+  "categories": ["Productivity"],
+  "license": "MIT",
+  "author": "repparw",
+  "dependencies": {
+    "@vicinae/api": "0.16.8"
+  },
+  "commands": [
+    {
+      "name": "add",
+      "title": "Add Todo",
+      "description": "Create a todo item",
+      "mode": "no-view",
+      "arguments": [
+        {
+          "name": "task",
+          "placeholder": "Task",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "due",
+          "placeholder": "Due, e.g. tomorrow 9am",
+          "type": "text",
+          "required": false
+        }
+      ]
+    }
+  ]
+}
