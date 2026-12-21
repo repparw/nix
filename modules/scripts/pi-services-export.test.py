@@ -4,11 +4,14 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("export", sys.argv.pop(1))
 export = importlib.util.module_from_spec(spec)
@@ -224,6 +227,64 @@ else:
         (self.source / "shared/loop").symlink_to(self.source / "shared")
         with self.assertRaisesRegex(ValueError, "directory link cycle"):
             self.prepare()
+
+    def test_restore_wal_databases_without_source_sidecars(self):
+        with closing(sqlite3.connect(self.source / "jobs.db")) as jobs:
+            jobs.execute("PRAGMA journal_mode=WAL")
+            jobs.execute("CREATE TABLE jobs(id INTEGER PRIMARY KEY)")
+            jobs.execute("INSERT INTO jobs VALUES (42)")
+            jobs.commit()
+            self.assertGreater((self.source / "jobs.db-wal").stat().st_size, 0)
+            current = self.prepare()
+
+        databases = json.loads((current / ".pi-services-export.json").read_text())[
+            "sqlite"
+        ]
+        self.assertCountEqual(databases, ["hass/home-assistant_v2.db", "jobs.db"])
+        restore = self.root / "restore"
+        restore.mkdir()
+        for name, query, expected in [
+            ("jobs.db", "SELECT id FROM jobs", 42),
+            (
+                "hass/home-assistant_v2.db",
+                "SELECT value FROM messages",
+                "committed WAL record",
+            ),
+        ]:
+            for suffix in ("-wal", "-shm"):
+                self.assertFalse((current / (name + suffix)).exists())
+            target = shutil.copyfile(current / name, restore / Path(name).name)
+            with closing(sqlite3.connect(target)) as db:
+                self.assertEqual(
+                    db.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
+                )
+                self.assertEqual(db.execute(query).fetchall(), [(expected,)])
+
+    def test_snapshot_and_publish_failures_preserve_last_good_bytes(self):
+        previous = self.prepare().resolve()
+        saved = previous / "hass/home-assistant_v2.db"
+        original = saved.read_bytes()
+        self.database.execute("INSERT INTO messages VALUES ('new record')")
+        self.database.commit()
+
+        # Sorted after hass, so the new Home Assistant snapshot is already staged.
+        broken = self.source / "jobs.db"
+        broken.write_bytes(export.SQLITE_HEADER + b"invalid database" * 20)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.prepare()
+        self.assert_preserved(previous, saved, original)
+
+        broken.unlink()
+        with patch.object(export.os, "replace", side_effect=OSError("publish failed")):
+            with self.assertRaisesRegex(OSError, "publish failed"):
+                self.prepare()
+        self.assert_preserved(previous, saved, original)
+
+    def assert_preserved(self, previous, saved, original):
+        self.assertEqual((self.state / "current").resolve(), previous)
+        self.assertEqual(list(self.state.glob("snapshot-*")), [previous])
+        self.assertEqual(list(self.state.glob(".current-*")), [])
+        self.assertEqual(saved.read_bytes(), original)
 
 
 if __name__ == "__main__":
