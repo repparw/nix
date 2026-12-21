@@ -461,58 +461,6 @@
         "url": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst"
       }
     },
-    "nixvim": {
-      "inputs": {
-        "flake-parts": [
-          "flake-parts"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "systems": [
-          "systems"
-        ]
-      },
-      "locked": {
-        "lastModified": 1796767873,
-        "narHash": "sha256-x3cu6AZKei3BG8NfQTQ0jX06tDyxgHGB1hl9WzNx1ug=",
-        "owner": "nix-community",
-        "repo": "nixvim",
-        "rev": "7a670a66c735f4d27b61975625582d535ae85644",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-community",
-        "repo": "nixvim",
-        "type": "github"
-      }
-    },
-    "nixvim-config": {
-      "inputs": {
-        "flake-parts": [
-          "flake-parts"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "nixvim": [
-          "nixvim"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797737198,
-        "narHash": "sha256-+8fiNirv7A/wcdotxmjzfEiYqeUG4Y61aidtJ5i2EOg=",
-        "owner": "repparw",
-        "repo": "nixvim-config",
-        "rev": "558bdcd7fdd0b49c30dd1b60a9db424ea1a26afa",
-        "type": "github"
-      },
-      "original": {
-        "owner": "repparw",
-        "repo": "nixvim-config",
-        "type": "github"
-      }
-    },
     "nur": {
       "inputs": {
         "flake-parts": [
@@ -626,8 +574,6 @@
         "import-tree": "import-tree",
         "nix-index-database": "nix-index-database",
         "nixpkgs": "nixpkgs",
-        "nixvim": "nixvim",
-        "nixvim-config": "nixvim-config",
         "personal-skills": "personal-skills",
         "sops-nix": "sops-nix",
         "stylix": "stylix",

@@ -6,7 +6,7 @@
       den.aspects.gaming
       den.aspects.networking._.wireless
       den.aspects.nix-index
-      den.aspects.nixvim
+      den.aspects.neovim
       den.aspects.repparw._.interactive
       den.aspects.streaming
     ];

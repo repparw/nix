@@ -96,7 +96,7 @@
                 x11.enable = false;
                 sxiv.enable = false;
                 gtk.flatpakSupport.enable = false;
-                nixvim = {
+                neovim = {
                   transparentBackground = {
                     main = true;
                     numberLine = true;
