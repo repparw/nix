@@ -4,12 +4,7 @@
 {
   den.aspects.editors = {
     homeManager =
-      {
-        pkgs,
-        config,
-        lib,
-        ...
-      }:
+      { pkgs, ... }:
       {
         home.backup.paths = [
           ".local/state/nvim/undo"
