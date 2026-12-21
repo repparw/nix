@@ -89,34 +89,10 @@ def snapshot_database(source, destination):
             raise ValueError(f"SQLite snapshot failed validation: {source.name}")
 
 
-def validate_manifest(manifest_path):
-    """Verify the staged Pi export manifest and every listed SQLite snapshot."""
-    if not manifest_path.is_file() or not manifest_path.stat().st_size:
-        raise ValueError(f"missing or empty export manifest: {manifest_path}")
-    manifest = json.loads(manifest_path.read_text())
-    if not isinstance(manifest, dict):
-        raise ValueError(f"invalid export manifest: {manifest_path}")
-    databases = manifest.get("sqlite")
-    if not isinstance(databases, list) or not databases:
-        raise ValueError(f"invalid export manifest sqlite list: {manifest_path}")
-    base_dir = manifest_path.parent.resolve()
-    for db_name in databases:
-        if not isinstance(db_name, str) or not db_name:
-            raise ValueError(f"invalid export manifest database path: {db_name!r}")
-        db_rel = Path(db_name)
-        if db_rel.is_absolute():
-            raise ValueError(f"invalid export manifest database path: {db_name}")
-        db_path = (base_dir / db_rel).resolve()
-        if db_path == base_dir or not db_path.is_relative_to(base_dir):
-            raise ValueError(f"invalid export manifest database path: {db_name}")
-        if not db_path.is_file() or not db_path.stat().st_size:
-            raise ValueError(f"export manifest database missing or empty: {db_name}")
-    return manifest
-
-
 def prepare(source, state, uid, gid):
     source = source.resolve(strict=True)
-    if not (source / "hass/home-assistant_v2.db").is_file():
+    required = "hass/home-assistant_v2.db"
+    if not (source / required).is_file():
         raise ValueError("required Home Assistant database is missing")
     state.mkdir(mode=0o711, parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix="snapshot-", dir=state))
@@ -210,9 +186,10 @@ def prepare(source, state, uid, gid):
                         shutil.copyfileobj(reader, writer)
             if is_database:
                 snapshot_database(resolved, output)
+                if not output.is_file() or not output.stat().st_size:
+                    raise ValueError(f"missing or empty SQLite snapshot: {relative}")
                 databases.append(relative.as_posix())
-            if output.exists():
-                os.chmod(output, 0o600 | (attributes.st_mode & 0o100))
+            os.chmod(output, 0o600 | (attributes.st_mode & 0o100))
             files += 1
         else:
             raise ValueError(f"unsupported backup file: {relative}")
@@ -224,12 +201,13 @@ def prepare(source, state, uid, gid):
                 copy(source / name, Path(name), {source}, source_fd)
         finally:
             os.close(source_fd)
+        if required not in databases:
+            raise ValueError("required Home Assistant database was not snapshotted")
         manifest = temporary / ".pi-services-export.json"
         manifest.write_text(
             json.dumps(dict(sqlite=databases, excluded=sorted(EXCLUDED))) + "\n"
         )
         os.chmod(manifest, 0o600)
-        validate_manifest(manifest)
         for directory, directories, names in os.walk(temporary):
             for name in directories + names:
                 os.chown(Path(directory) / name, uid, gid)

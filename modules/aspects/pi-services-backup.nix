@@ -61,7 +61,7 @@
           ];
         }
         ''
-          PYTHONDONTWRITEBYTECODE=1 python3 ${../scripts/pi-services-export.test.py} ${../scripts/pi-services-export.py} ${../scripts/prepare-backup-exports.py}
+          PYTHONDONTWRITEBYTECODE=1 python3 ${../scripts/pi-services-export.test.py} ${../scripts/pi-services-export.py}
           touch "$out"
         '';
   };

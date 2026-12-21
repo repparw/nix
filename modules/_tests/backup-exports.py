@@ -64,89 +64,40 @@ class ExportsTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             exports.check(self.report)
 
-    def write_manifest(self, sqlite_paths=None):
+    def test_manifest_and_database_must_be_usable_before_retention(self):
         manifest = self.source / ".pi-services-export.json"
-        manifest.write_text(
-            json.dumps(
-                {
-                    "sqlite": (
-                        sqlite_paths
-                        if sqlite_paths is not None
-                        else ["hass/home-assistant_v2.db"]
-                    ),
-                    "excluded": [],
-                }
-            )
-            + "\n"
-        )
-        return manifest, self.spec | {"statusFile": str(manifest)}
-
-    def write_db(self, relative="hass/home-assistant_v2.db", content=b"sqlite-data"):
-        db = self.source / relative
-        db.parent.mkdir(parents=True, exist_ok=True)
-        db.write_bytes(content)
-        return db
-
-    def test_stale_manifest_fails_export(self):
-        self.write_db()
-        manifest, pi_services = self.write_manifest()
-        stale = time.time() - exports.MAX_STATUS_AGE_SECONDS - 60
-        os.utime(manifest, (stale, stale))
-        with patch.object(exports.subprocess, "run"):
-            report = self.run_exports({"pi-services": pi_services})
-        self.assertEqual(report["status"], "incomplete")
-        self.assertEqual(report["exports"]["pi-services"]["status"], "failed")
-        with self.assertRaises(SystemExit):
-            exports.check(self.report)
-
-    def test_missing_manifest_database_fails_export(self):
-        _, pi_services = self.write_manifest(["hass/home-assistant_v2.db"])
-        with patch.object(exports.subprocess, "run"):
-            report = self.run_exports({"pi-services": pi_services})
-        self.assertEqual(report["status"], "incomplete")
-        self.assertEqual(report["exports"]["pi-services"]["status"], "failed")
-        with self.assertRaises(SystemExit):
-            exports.check(self.report)
-
-        db = self.write_db("hass/home-assistant_v2.db", b"sqlite-data")
-        old_mtime = time.time() - exports.MAX_STATUS_AGE_SECONDS * 10
-        os.utime(db, (old_mtime, old_mtime))
-        with patch.object(exports.subprocess, "run"):
-            report = self.run_exports({"pi-services": pi_services})
-        self.assertEqual(report["status"], "complete")
-        exports.check(self.report)
-
-    def test_empty_manifest_database_fails_export(self):
-        self.write_db("hass/home-assistant_v2.db", b"")
-        _, pi_services = self.write_manifest(["hass/home-assistant_v2.db"])
-        with patch.object(exports.subprocess, "run"):
-            report = self.run_exports({"pi-services": pi_services})
-        self.assertEqual(report["status"], "incomplete")
-        self.assertEqual(report["exports"]["pi-services"]["status"], "failed")
-        with self.assertRaises(SystemExit):
-            exports.check(self.report)
-
-    def test_empty_sqlite_list_fails_export(self):
-        _, pi_services = self.write_manifest([])
-        with patch.object(exports.subprocess, "run"):
-            report = self.run_exports({"pi-services": pi_services})
-        self.assertEqual(report["status"], "incomplete")
-        self.assertEqual(report["exports"]["pi-services"]["status"], "failed")
-        with self.assertRaises(SystemExit):
-            exports.check(self.report)
-
-    def test_manifest_database_path_traversal_fails_export(self):
+        self.spec["statusFile"] = str(manifest)
+        database = self.source / "app.db"
         outside = self.root / "outside.db"
-        outside.write_bytes(b"secret")
-        for bad_path in ("../outside.db", str(outside), ""):
-            with self.subTest(bad_path=bad_path):
-                _, pi_services = self.write_manifest([bad_path])
-                with patch.object(exports.subprocess, "run"):
-                    report = self.run_exports({"pi-services": pi_services})
-                self.assertEqual(report["status"], "incomplete")
-                self.assertEqual(report["exports"]["pi-services"]["status"], "failed")
-                with self.assertRaises(SystemExit):
-                    exports.check(self.report)
+        outside.write_bytes(b"other")
+        (self.source / "escape").symlink_to(outside)
+
+        def incomplete():
+            self.assertEqual(self.run_exports()["status"], "incomplete")
+            with self.assertRaises(SystemExit):
+                exports.check(self.report)
+
+        with patch.object(exports.subprocess, "run"):
+            incomplete()
+            for paths in (
+                [],
+                ["../outside.db"],
+                [str(outside)],
+                ["escape"],
+            ):
+                with self.subTest(paths=paths):
+                    manifest.write_text(json.dumps({"sqlite": paths}))
+                    incomplete()
+            manifest.write_text(json.dumps({"sqlite": ["app.db"]}))
+            incomplete()
+            database.touch()
+            incomplete()
+            database.write_bytes(b"snapshot")
+            os.utime(manifest, (1, 1))
+            incomplete()
+            os.utime(manifest, None)
+            self.assertEqual(self.run_exports()["status"], "complete")
+            exports.check(self.report)
 
     def test_runs_exports_in_parallel_with_deterministic_order(self):
         declarations = {

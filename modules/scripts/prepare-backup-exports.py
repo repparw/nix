@@ -11,11 +11,11 @@ MAX_WORKERS = 4
 MAX_STATUS_AGE_SECONDS = 900
 
 
-def export_quality(spec):
+def verify_export(spec):
     """Optional producer export manifest; stale or incomplete artifacts fail."""
     path = spec.get("statusFile")
     if path is None:
-        return {"status": "complete"}
+        return
     manifest_path = Path(path)
     if not manifest_path.is_file():
         raise ValueError(f"missing native export manifest: {path}")
@@ -43,7 +43,6 @@ def export_quality(spec):
             raise ValueError(f"invalid native export database path: {db_name}")
         if not db_path.is_file() or not db_path.stat().st_size:
             raise ValueError(f"native export database missing or empty: {db_name}")
-    return {"status": "complete"}
 
 
 def run_export(name, spec):
@@ -54,10 +53,9 @@ def run_export(name, spec):
         command += ["start", spec["unit"]]
         print(f"Preparing backup export: {name}", flush=True)
         subprocess.run(command, check=True)
-        quality = export_quality(spec)
-        result = {"status": quality["status"]}
-        print(f"Verified {quality['status']} backup export: {name}", flush=True)
-        return result
+        verify_export(spec)
+        print(f"Verified complete backup export: {name}", flush=True)
+        return {"status": "complete"}
     except (
         OSError,
         ValueError,
