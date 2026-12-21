@@ -2,7 +2,6 @@
   lib,
   fetchurl,
   upstream,
-  version ? "0.0.0",
   extraPythonPackages ? (_: [ ]),
 }:
 let
@@ -29,7 +28,6 @@ let
     });
 in
 upstream.override (previous: {
-  inherit version;
   extraPythonPackages = extraPythonPackages upstream.passthru.python.pkgs;
   # Upstream v0.23.1 requires Node >=26. Preserve its pinned Node tool.
   pmPackages = lib.mapAttrs (_: fixPmArtifact) previous.pmPackages;

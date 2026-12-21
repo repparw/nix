@@ -21,28 +21,8 @@
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         hermesPackages = import ./hermes/_packages.nix { inherit pkgs; };
         hermesNodejs = pkgs.nodejs_24;
-        hermesWebappPort = 9120;
-        hermesPublicUrl = "https://epsilon.tail7f236c.ts.net";
-        # Upstream's flake leaves its install stamp at 0.0.0. Read the
-        # package metadata from the pinned source, not the release tag.
-        hermesPackageVersion =
-          let
-            inherit ((lib.importTOML "${inputs.hermes-agent.outPath}/pyproject.toml").project) version;
-          in
-          if lib.versionAtLeast version "0.23.6" then
-            version
-          else
-            throw "The pinned Hermes source needs a package version >= 0.23.6 for Hermes Mobile";
-        hermesOfficialPlugins = pkgs.fetchFromGitHub {
-          owner = "NousResearch";
-          repo = "hermes-official-plugins";
-          rev = "b9edfe2e231aa896917703dc7c968cf51a7ac322";
-          hash = "sha256-ZLeG7vCARJj4WED2fgToGDdSEQ38zdMjXG7BaJ1vnAg=";
-        };
-        hermesMobileConnector = pkgs.runCommand "hermes-mobile-app-connector" { } ''
-          mkdir -p "$out"
-          cp -r ${hermesOfficialPlugins}/hermes-mobile-app-connector/. "$out"/
-        '';
+        inherit (config.containers.hermes) hostAddress localAddress;
+        webappPort = 9120;
       in
       {
         environment.systemPackages = [
@@ -145,16 +125,13 @@
                 settings = {
                   webapp = {
                     enabled = true;
-                    host = config.containers.hermes.localAddress;
-                    port = hermesWebappPort;
-                    public_url = hermesPublicUrl;
+                    host = localAddress;
+                    port = webappPort;
+                    public_url = "https://epsilon.tail7f236c.ts.net";
                   };
-                  dashboard.trusted_proxies = [ config.containers.hermes.hostAddress ];
-                  plugins.enabled = [ "hermes-mobile-app-connector" ];
+                  dashboard.trusted_proxies = [ hostAddress ];
                 };
-                extraPlugins = [ hermesMobileConnector ];
                 package = pkgs.callPackage ../../_packages/hermes-agent.nix {
-                  version = hermesPackageVersion;
                   upstream = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.messaging;
                   # Agent-authored scripts run under HERMES_PYTHON, upstream's
                   # sealed uv2nix venv. The `.messaging` variant excludes
@@ -181,7 +158,7 @@
               };
 
               networking.firewall.extraCommands = ''
-                iptables -w -A nixos-fw -s ${config.containers.hermes.hostAddress} -p tcp --dport ${toString hermesWebappPort} -j nixos-fw-accept
+                iptables -w -A nixos-fw -s ${hostAddress} -p tcp --dport ${toString webappPort} -j nixos-fw-accept
               '';
 
               users.users.hermes.uid = 345;
@@ -195,39 +172,15 @@
           TasksMax = 512;
         };
 
-        # services.tailscale.serve uses set-config --all, whose Services-only
-        # format ignores the node-level HTTPS route needed here. Apply the
-        # node-level route with the CLI; it stays tailnet-only and persists
-        # in tailscaled state. tailscaled notifies systemd readiness before
-        # its backend has a Self node, so wait for the backend to be running
-        # before applying the route.
+        # Use the node URL. The NixOS Serve module configures separate Tailscale Services.
         systemd.services.tailscale-serve-hermes-webapp = {
-          description = "Serve the Hermes Webapp on the tailnet with Tailscale Serve";
           wantedBy = [ "multi-user.target" ];
           wants = [ "tailscaled.service" ];
           after = [ "tailscaled.service" ];
           serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-            TimeoutStartSec = "180s";
-            ExecStart = pkgs.writeShellScript "tailscale-serve-hermes-webapp" ''
-              set -euo pipefail
-              attempts=0
-              while true; do
-                attempts=$((attempts + 1))
-                if ${pkgs.tailscale}/bin/tailscale status --json 2>/dev/null \
-                  | ${pkgs.jq}/bin/jq -e '.BackendState == "Running" and .Self != null' >/dev/null 2>&1; then
-                  if ${pkgs.tailscale}/bin/tailscale serve --bg --yes --https=443 http://${config.containers.hermes.localAddress}:${toString hermesWebappPort}; then
-                    exit 0
-                  fi
-                fi
-                if [ "$attempts" -ge 60 ]; then
-                  echo "tailscale-serve-hermes-webapp: tailscaled did not become ready" >&2
-                  exit 1
-                fi
-                ${pkgs.coreutils}/bin/sleep 2
-              done
-            '';
+            ExecStart = "${lib.getExe config.services.tailscale.package} serve --https=443 http://${localAddress}:${toString webappPort}";
+            Restart = "always";
+            RestartSec = "10s";
           };
         };
 
