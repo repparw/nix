@@ -9,6 +9,7 @@ const isolated = 'host-persistence-vm';
 const full = reason => ({
   runPersistenceVm: true,
   runUpstreamTests: true,
+  runTofu: true,
   checkMatrix: { include: [
     { group: 'lightweight', checks: lightweight },
     { group: 'configuration', checks: ['@rest', ...`${lightweight} ${isolated}`.split(' ').map(c => `!${c}`)].join(' ') },
@@ -44,6 +45,12 @@ const affectsUpstream = path =>
   path.startsWith('.github/scripts/upstream') ||
   path.startsWith('modules/aspects/upstream/');
 
+// OpenTofu validation is relevant when infra modules or CI gating/workflows change.
+const affectsTofu = path =>
+  path.startsWith('infra/') ||
+  path.startsWith('.github/workflows/') ||
+  path.startsWith('.github/scripts/ci-impact');
+
 // A rename can remove a persistence input even when the new name is unrelated.
 export const changedPaths = files =>
   files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean));
@@ -60,6 +67,7 @@ export function classifyChanges(paths, eventName = 'pull_request') {
     return {
       runPersistenceVm: false,
       runUpstreamTests: false,
+      runTofu: false,
       checkMatrix: { include: [{ group: 'documentation', checks: documentation }] },
       reason: 'documentation-only change',
     };
@@ -67,6 +75,7 @@ export function classifyChanges(paths, eventName = 'pull_request') {
   return {
     runPersistenceVm: paths.some(affectsPersistence),
     runUpstreamTests: paths.some(affectsUpstream),
+    runTofu: paths.some(affectsTofu),
     checkMatrix: full().checkMatrix,
     reason: 'selected by changed paths',
   };
@@ -110,6 +119,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const outputs = [
     `run_persistence_vm=${impact.runPersistenceVm}`,
     `run_upstream_tests=${impact.runUpstreamTests}`,
+    `run_tofu=${impact.runTofu}`,
     `check_matrix=${JSON.stringify(impact.checkMatrix)}`,
   ].join('\n') + '\n';
   appendFileSync(process.env.GITHUB_OUTPUT, outputs);

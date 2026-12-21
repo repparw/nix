@@ -107,6 +107,21 @@ def validate(name):
         )
     elif name == "ardia-bin":
         build("alpha.pkgs.ardia-bin")
+    elif name == "vanta-agent":
+        package = build("alpha.config.modules.vanta.package")
+        for file in (
+            "launcher",
+            "metalauncher",
+            "osqueryd",
+            "osquery-vanta.ext",
+            "vanta-cli",
+            "cert.pem",
+        ):
+            require(
+                (package / "share/vanta" / file).is_file(),
+                f"Missing Vanta file: {file}",
+            )
+        command(str(package / "bin/vanta-cli"), "--version")
     elif name == "chromium-policy-mode":
         for filename in ("extra.json", "helium-nixos.json"):
             path = f"chromium/policies/managed/{filename}"

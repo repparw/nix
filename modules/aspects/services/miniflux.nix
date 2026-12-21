@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 let
   # Stylix has no Miniflux target and Miniflux's built-in themes are embedded
   # in the binary, so the Stylix palette is applied through the per-user

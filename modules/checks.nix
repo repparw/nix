@@ -108,11 +108,14 @@
           ci-workflow =
             pkgs.runCommand "check-ci-workflow"
               {
-                nativeBuildInputs = [ pkgs.actionlint ];
+                nativeBuildInputs = [
+                  pkgs.actionlint
+                  pkgs.shellcheck
+                ];
               }
               ''
                 cd ${inputs.self}
-                actionlint -shellcheck= .github/workflows/*.yml
+                actionlint -shellcheck=${pkgs.shellcheck}/bin/shellcheck .github/workflows/*.yml
                 touch $out
               '';
 

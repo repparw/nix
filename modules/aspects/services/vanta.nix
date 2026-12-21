@@ -1,5 +1,4 @@
 {
-  den,
   inputs,
   lib,
   ...
@@ -7,15 +6,9 @@
 {
   perSystem =
     { system, ... }:
-    let
-      unfreePkgs = import inputs.nixpkgs {
-        inherit system;
-        config.allowUnfreePredicate = pkg: lib.getName pkg == "vanta-agent";
-      };
-    in
     {
       packages = lib.optionalAttrs (system == "x86_64-linux") {
-        vanta-agent = unfreePkgs.callPackage ../../_packages/vanta-agent.nix { };
+        inherit (inputs.self.nixosConfigurations.alpha.pkgs) vanta-agent;
       };
     };
 
@@ -197,12 +190,7 @@
       options.modules.vanta = {
         enable = lib.mkEnableOption "Vanta Device Monitor compliance agent";
 
-        package = lib.mkOption {
-          type = lib.types.package;
-          default = pkgs.callPackage ../../_packages/vanta-agent.nix { };
-          defaultText = lib.literalExpression "pkgs.callPackage ../../_packages/vanta-agent.nix { }";
-          description = "Vanta Device Monitor package extracted from the vendor amd64 .deb.";
-        };
+        package = lib.mkPackageOption pkgs "vanta-agent" { };
 
         ownerEmail = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
