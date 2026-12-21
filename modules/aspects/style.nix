@@ -28,6 +28,10 @@
           let
             style = import ./_style.nix;
             theme = style.schemeYamlFor pkgs;
+            sansFont = {
+              name = style.sansFontName;
+              package = pkgs.nerd-fonts.googlesanscode;
+            };
 
             # Original generated image from the repparw/wallpapers input.
             inputImage = "${inputs.wallpapers}/wallpapers/sci-fi/violet-monolith.png";
@@ -48,14 +52,8 @@
             image = wallpaper;
 
             fonts = {
-              sansSerif = {
-                name = style.sansFontName;
-                package = pkgs.nerd-fonts.googlesanscode;
-              };
-              serif = {
-                name = style.sansFontName;
-                package = pkgs.nerd-fonts.googlesanscode;
-              };
+              sansSerif = sansFont;
+              serif = sansFont;
               monospace = {
                 name = "GoogleSansCode Nerd Font Mono";
                 package = pkgs.nerd-fonts.googlesanscode;
