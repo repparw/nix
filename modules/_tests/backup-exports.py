@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -106,6 +107,42 @@ class ExportsTest(unittest.TestCase):
             (self.source / ".export-complete").write_text("verified\n")
             self.assertEqual(self.run_exports({"home": home})["status"], "complete")
         exports.check(self.report)
+
+    def test_runs_exports_in_parallel_with_deterministic_order(self):
+        declarations = {
+            name: {"unit": f"{name}.service", "machine": None, "statusFile": None}
+            for name in ("grafana", "miniflux", "paperless", "wealthfolio")
+        }
+        start = time.monotonic()
+        with patch.object(
+            exports.subprocess, "run", side_effect=lambda *_, **__: time.sleep(0.2)
+        ):
+            report = self.run_exports(declarations)
+        self.assertLess(time.monotonic() - start, 0.4)
+        self.assertEqual(report["status"], "complete")
+        self.assertEqual(list(report["exports"]), list(declarations))
+        exports.check(self.report)
+
+    def test_parallel_failure_does_not_block_siblings(self):
+        declarations = {
+            name: {"unit": f"{name}.service", "machine": None, "statusFile": None}
+            for name in ("alpha", "broken", "omega")
+        }
+
+        def fake_run(cmd, check=True):
+            if cmd[-1] == "broken.service":
+                raise subprocess.CalledProcessError(1, cmd)
+            time.sleep(0.1)
+
+        with patch.object(exports.subprocess, "run", side_effect=fake_run):
+            report = self.run_exports(declarations)
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(
+            {k: v["status"] for k, v in report["exports"].items()},
+            {"alpha": "complete", "broken": "failed", "omega": "complete"},
+        )
+        with self.assertRaises(SystemExit):
+            exports.check(self.report)
 
 
 unittest.main()
