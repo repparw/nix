@@ -99,6 +99,17 @@ def prepare(source, state, uid, gid):
     databases = []
     files = 0
 
+    def resolve_link(path, relative):
+        resolved = path.resolve(strict=True)
+        if not (
+            resolved.is_relative_to(source)
+            or resolved.is_relative_to("/nix/store")
+            or relative.as_posix() == "dns/hosts"
+            and resolved == Path("/etc/hosts")
+        ):
+            raise ValueError(f"backup link escapes permitted source: {relative}")
+        return resolved, resolved.stat()
+
     def copy(path, relative, ancestors, parent_fd):
         nonlocal files
         if relative.as_posix() in EXCLUDED:
@@ -106,15 +117,7 @@ def prepare(source, state, uid, gid):
         entry = os.lstat(path.name, dir_fd=parent_fd)
         is_symlink = stat.S_ISLNK(entry.st_mode)
         if is_symlink:
-            resolved = path.resolve(strict=True)
-            if not (
-                resolved.is_relative_to(source)
-                or resolved.is_relative_to("/nix/store")
-                or relative.as_posix() == "dns/hosts"
-                and resolved == Path("/etc/hosts")
-            ):
-                raise ValueError(f"backup link escapes permitted source: {relative}")
-            attributes = resolved.stat()
+            resolved, attributes = resolve_link(path, relative)
         else:
             resolved = path
             attributes = entry
@@ -142,21 +145,31 @@ def prepare(source, state, uid, gid):
             for suffix in ("-wal", "-shm", "-journal"):
                 if path.name.endswith(suffix):
                     base_name = path.name.removesuffix(suffix)
-                    if not is_symlink:
-                        try:
-                            base_stat = os.lstat(base_name, dir_fd=parent_fd)
-                        except FileNotFoundError:
-                            base_stat = None
-                        if base_stat is not None and stat.S_ISREG(base_stat.st_mode):
+                    if not base_name:
+                        break
+                    base_relative = relative.with_name(base_name)
+                    if base_relative.as_posix() in EXCLUDED:
+                        break
+                    try:
+                        base_stat = os.lstat(base_name, dir_fd=parent_fd)
+                    except FileNotFoundError:
+                        base_stat = None
+                    if base_stat is not None:
+                        if stat.S_ISREG(base_stat.st_mode):
                             with os.fdopen(
                                 open_child(parent_fd, base_name, os.O_RDONLY), "rb"
                             ) as base_stream:
                                 if base_stream.read(16) == SQLITE_HEADER:
                                     return
-                    else:
-                        base = path.with_name(base_name)
-                        if base.is_file() and is_sqlite(base):
-                            return
+                        elif stat.S_ISLNK(base_stat.st_mode):
+                            base_resolved, base_attrs = resolve_link(
+                                path.with_name(base_name), base_relative
+                            )
+                            if stat.S_ISREG(base_attrs.st_mode) and is_sqlite(
+                                base_resolved
+                            ):
+                                return
+                    break
             descriptor = (
                 secure_open(resolved, os.O_RDONLY)
                 if is_symlink

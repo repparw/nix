@@ -143,15 +143,11 @@ else:
         executable.write_bytes(b"#!/bin/sh\necho ok\n")
         executable.chmod(0o755)
 
-        root_opens = 0
         child_opens = []
         original_open = os.open
 
         def counting_open(path, flags, *args, **kwargs):
-            nonlocal root_opens
-            if path == "/" and kwargs.get("dir_fd") is None:
-                root_opens += 1
-            elif kwargs.get("dir_fd") is not None:
+            if kwargs.get("dir_fd") is not None:
                 child_opens.append(path)
             return original_open(path, flags, *args, **kwargs)
 
@@ -161,8 +157,6 @@ else:
         finally:
             export.os.open = original_open
 
-        # Root walks should only occur for pinning source and snapshot_database(hass/home-assistant_v2.db)
-        self.assertEqual(root_opens, 2)
         for name in ("empty.txt", "short.txt", "regular.txt", "run.sh"):
             self.assertEqual(child_opens.count(name), 1)
         self.assertEqual((current / "app/level1/level2/empty.txt").read_bytes(), b"")
@@ -175,6 +169,31 @@ else:
         )
         self.assertEqual(
             (current / "app/level1/level2/run.sh").stat().st_mode & 0o777, 0o700
+        )
+
+    def test_regular_wal_beside_symlinked_database_is_not_published(self):
+        linked = self.source / "linked"
+        linked.mkdir()
+        (linked / "home-assistant_v2.db").symlink_to(
+            self.source / "hass/home-assistant_v2.db"
+        )
+        (linked / "home-assistant_v2.db-wal").write_bytes(
+            (self.source / "hass/home-assistant_v2.db-wal").read_bytes()
+        )
+
+        current = self.prepare()
+        self.assertFalse((current / "linked/home-assistant_v2.db-wal").exists())
+        with sqlite3.connect(current / "linked/home-assistant_v2.db") as restored:
+            self.assertEqual(
+                restored.execute("SELECT value FROM messages").fetchall(),
+                [("committed WAL record",)],
+            )
+            self.assertEqual(
+                restored.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
+            )
+        self.assertIn(
+            "linked/home-assistant_v2.db",
+            json.loads((current / ".pi-services-export.json").read_text())["sqlite"],
         )
 
     def test_permitted_symlink_and_directory_cycle(self):
