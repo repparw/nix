@@ -51,8 +51,11 @@ let
 in
 {
   den.aspects.nixos-services.provides.vanta.nixos.nixpkgs.overlays = [
-    (final: _prev: {
-      vanta-agent = final.callPackage vantaAgent { };
-    })
+    (
+      final: prev:
+      prev.lib.optionalAttrs (!(prev ? vanta-agent)) {
+        vanta-agent = final.callPackage vantaAgent { };
+      }
+    )
   ];
 }

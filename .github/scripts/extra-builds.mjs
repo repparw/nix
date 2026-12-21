@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -24,19 +24,37 @@ const hermesBuilds = [
   },
 ];
 
-export function upstreamBuilds(list) {
-  const watchers = String(list ?? '').split(',').map(watcher => watcher.trim()).filter(Boolean);
-  if (watchers.length === 0) throw new Error('Missing upstream watcher; refusing to skip validation.');
-  const builds = [];
-  for (const watcher of watchers) {
-    if (!/^[a-z0-9-]+$/.test(watcher)) throw new Error(`Invalid upstream watcher '${watcher}'.`);
-    builds.push({
-      name: `upstream-${watcher}-x86`,
-      runner: 'ubuntu-24.04',
-      command: `python3 .github/scripts/upstream-validate.py ${watcher}`,
-    });
+// A pin can supersede a fallback before its file is removed. Build the
+// selected packages on both changes, then stop once the file is gone.
+function upstreamBuilds(inputChanged, paths, exists) {
+  const desktop = [];
+  const arm = [];
+  const nixpkgs = inputChanged('nixpkgs');
+  const affected = name => {
+    const path = `modules/aspects/upstream/${name}.nix`;
+    return paths.includes(path) || (nixpkgs && exists(path));
+  };
+  if (affected('tasks-org')) desktop.push('.#nixosConfigurations.alpha.pkgs.tasks-org');
+  if (affected('ardia-bin')) desktop.push('.#nixosConfigurations.alpha.pkgs.ardia-bin');
+  if (affected('vanta-agent')) desktop.push('.#nixosConfigurations.alpha.config.modules.vanta.package');
+  if (affected('aw-sync')) desktop.push('.#nixosConfigurations.alpha.pkgs.aw-sync');
+  if (affected('wpaperd-fix')) desktop.push('.#nixosConfigurations.alpha.pkgs.wpaperd');
+  if (affected('glance-reddit-proxy')) {
+    arm.push('.#nixosConfigurations.epsilon.config.containers.glance.config.services.glance.package');
   }
-  return builds;
+  // Regular x86 checks cover Browse, rollback, Chromium and Alpha's MCP settings.
+  if (nixpkgs || inputChanged('home-manager') || paths.some(path =>
+    path.startsWith('modules/aspects/ai/') || path === 'modules/aspects/upstream/t3code-mcp-integration.nix'
+  )) arm.push('.#checks.aarch64-linux.t3code-mcp');
+
+  return [
+    ['ubuntu-24.04', desktop],
+    ['ubuntu-24.04-arm', arm],
+  ].filter(([, targets]) => targets.length).map(([runner, targets]) => ({
+    name: `upstream-${runner}`,
+    runner,
+    command: `nix build --no-link --print-build-logs --no-update-lock-file ${targets.join(' ')}`,
+  }));
 }
 
 export function parseExtraBuilds(raw) {
@@ -69,7 +87,7 @@ export function parseExtraBuilds(raw) {
   });
 }
 
-export function extraBuildsForEvent({ eventName, headRef = '', extraBuilds = '', inputChanged = () => false, paths = [] } = {}) {
+export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged = () => false, paths = [], exists = existsSync } = {}) {
   if (eventName === 'workflow_dispatch') return parseExtraBuilds(extraBuilds);
   if (eventName !== 'pull_request') return [];
   const builds = inputChanged('hermes-agent') ? [...hermesBuilds] : [];
@@ -86,10 +104,7 @@ export function extraBuildsForEvent({ eventName, headRef = '', extraBuilds = '',
       });
     }
   }
-  if (headRef.startsWith('automation/upstream-')) {
-    builds.push(...upstreamBuilds(headRef.slice('automation/upstream-'.length)));
-  }
-  return builds;
+  return [...builds, ...upstreamBuilds(inputChanged, paths, exists)];
 }
 
 function changesInMerge(headRef) {
@@ -109,7 +124,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const builds = extraBuildsForEvent({
       eventName: process.env.EVENT_NAME,
-      headRef: process.env.HEAD_REF ?? '',
       ...(process.env.EVENT_NAME === 'pull_request' && changesInMerge(process.env.HEAD_REF)),
       extraBuilds: process.env.EXTRA_BUILDS_INPUT ?? '',
     });

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { extraBuildsForEvent, parseExtraBuilds, upstreamBuilds } from './extra-builds.mjs';
+import { extraBuildsForEvent, parseExtraBuilds } from './extra-builds.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const gateScript = join(root, '.github/scripts/ci-gate.sh');
@@ -78,20 +78,31 @@ test('all successful checks pass and invalid or empty selections cannot pass sil
   }
 });
 
-test('upstream automation branches expand to native x86 builds', () => {
-  assert.deepEqual(extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-tasks-org' }), [
-    {
-      name: 'upstream-tasks-org-x86',
-      runner: 'ubuntu-24.04',
-      command: 'python3 .github/scripts/upstream-validate.py tasks-org',
-    },
-  ]);
-  assert.deepEqual(
-    upstreamBuilds('ardia-bin,tasks-org').map(build => build.name),
-    ['upstream-ardia-bin-x86', 'upstream-tasks-org-x86'],
-  );
-  assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-' }), /Missing upstream watcher/);
-  assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-bad_name' }), /Invalid upstream watcher/);
+test('a nixpkgs update builds active replacements on their native runners', () => {
+  const event = {
+    eventName: 'pull_request', paths: ['flake.lock'], inputChanged: name => name === 'nixpkgs',
+    exists: path => !path.endsWith('/ardia-bin.nix'),
+  };
+  const [desktop, arm] = extraBuildsForEvent(event);
+  assert.equal(desktop.runner, 'ubuntu-24.04');
+  assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
+  assert.match(desktop.command, /alpha\.config\.modules\.vanta\.package/);
+  assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
+  assert.doesNotMatch(desktop.command, /ardia-bin/);
+  assert.equal(arm.runner, 'ubuntu-24.04-arm');
+  assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
+  assert.match(arm.command, /checks\.aarch64-linux\.t3code-mcp/);
+});
+
+test('cleanup builds the replacement even after the fallback file is gone', () => {
+  const event = { eventName: 'pull_request', exists: () => false };
+  const [desktop] = extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/ardia-bin.nix'] });
+  assert.match(desktop.command, /alpha\.pkgs\.ardia-bin/);
+  assert.doesNotMatch(desktop.command, /tasks-org/);
+  const hm = extraBuildsForEvent({ ...event, inputChanged: name => name === 'home-manager' });
+  assert.deepEqual(hm.map(b => b.runner), ['ubuntu-24.04-arm']);
+  assert.match(hm[0].command, /checks\.aarch64-linux\.t3code-mcp/);
+  assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/t3code-mcp-integration.nix'] }), hm);
 });
 
 test('Hermes input changes select native ARM and x86 builds on PRs', () => {
