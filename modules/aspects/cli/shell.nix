@@ -1,7 +1,4 @@
 {
-  den,
-  pkgs,
-  lib,
   ...
 }:
 let

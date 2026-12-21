@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.ai.provides.t3code.provides.to-users.homeManager =
     {
