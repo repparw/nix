@@ -203,6 +203,42 @@ let
     && epsilon.services.traefik.staticConfigOptions.entryPoints.tunnel.address == "127.0.0.1:8443"
     && !epsilon.services.ddclient.enable;
 
+  sharedTraefikEdge =
+    host:
+    let
+      traefik = host.services.traefik;
+      websecure = traefik.staticConfigOptions.entryPoints.websecure;
+      acme = traefik.staticConfigOptions.certificatesResolvers.cloudflare.acme;
+    in
+    traefik.enable
+    && toString host.sops.secrets.cloudflare.sopsFile == toString ../../secrets/proxy.sops.yaml
+    && traefik.environmentFiles == [ host.sops.secrets.cloudflare.path ]
+    && websecure.address == ":443"
+    && websecure.http.tls.certResolver == "cloudflare"
+    && acme.keyType == "EC256"
+    && acme.email == "ubritos@gmail.com"
+    && acme.dnsChallenge.provider == "cloudflare"
+    && acme.dnsChallenge.resolvers == [
+      "1.1.1.1:53"
+      "1.0.0.1:53"
+    ]
+    && traefik.dynamicConfigOptions.tls.options.default.sniStrict == true;
+
+  epsilonTraefik = epsilon.services.traefik.staticConfigOptions;
+  piTraefik = pi.services.traefik.staticConfigOptions;
+  traefikEdgeMatches =
+    sharedTraefikEdge epsilon
+    && sharedTraefikEdge pi
+    && epsilon.sops.secrets.cloudflare.owner == epsilon.users.users.repparw.name
+    && epsilonTraefik.entryPoints.websecure.asDefault == true
+    && epsilonTraefik.api.dashboard == false
+    && epsilonTraefik.api.debug == false
+    && !(epsilonTraefik.certificatesResolvers.cloudflare.acme ? storage)
+    && pi.sops.secrets.cloudflare.owner == "root"
+    && !(piTraefik.entryPoints.websecure ? asDefault)
+    && !(piTraefik ? api)
+    && piTraefik.certificatesResolvers.cloudflare.acme.storage == "/var/lib/traefik/acme.json";
+
   hardeningMatches =
     epsilon.services.traefik.staticConfigOptions.api.dashboard == false
     && epsilon.services.traefik.staticConfigOptions.api.debug == false
@@ -213,12 +249,14 @@ let
     && validationMatches
     && ingressPolicyMatches
     && tunnelRoutingMatches
+    && traefikEdgeMatches
     && hardeningMatches;
   matcherReport = builtins.toJSON {
     r = fleetRegistryMatches;
     v = validationMatches;
     i = ingressPolicyMatches;
     t = tunnelRoutingMatches;
+    e = traefikEdgeMatches;
     h = hardeningMatches;
   };
 in

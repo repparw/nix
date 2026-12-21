@@ -66,4 +66,5 @@ Only LAN-edge vhosts have static `/etc/hosts` entries on fleet hosts. Public
 HTTPS names use regular DNS, and SSH still uses direct machine addresses.
 
 Touches: `modules/aspects/services/default.nix`,
-`modules/_services/proxy.nix`, and `modules/aspects/lan-edge.nix`.
+`modules/_services/traefik-edge.nix`, `modules/_services/proxy.nix`, and
+`modules/aspects/lan-edge.nix`.
