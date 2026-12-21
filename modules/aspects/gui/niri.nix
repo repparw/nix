@@ -159,16 +159,6 @@
                 };
                 spawn = [ "hex-toggle" ];
               };
-              "Mod+Shift+D" = {
-                _props = {
-                  repeat = false;
-                  hotkey-overlay-title = "Paste Last Dictation";
-                };
-                spawn = [
-                  "hex"
-                  "paste-last"
-                ];
-              };
               "Mod+Shift+V" = titledSpawn "Send Clipboard or Files to Phone" [
                 "kdeconnect-send-clipboard"
               ];
