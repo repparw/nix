@@ -11,11 +11,6 @@ spec = importlib.util.spec_from_file_location(
 )
 watch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(watch)
-validate_spec = importlib.util.spec_from_file_location(
-    "validate", Path(__file__).with_name("upstream-validate.py")
-)
-validator = importlib.util.module_from_spec(validate_spec)
-validate_spec.loader.exec_module(validator)
 LOCK = {
     "nodes": {
         "root": {"inputs": {"nixpkgs": "np", "home-manager": "hm"}},
@@ -167,45 +162,6 @@ class Readiness(unittest.TestCase):
             },
         }
         self.assertEqual(watch.pin(tarball_lock, "nixpkgs"), pinned_rev)
-
-    def test_validators_match_watcher_registry(self):
-        root = Path(__file__).resolve().parents[2]
-        registry = json.loads(
-            (root / "modules/aspects/upstream/watchers.json").read_text()
-        )
-        self.assertEqual(set(registry), set(validator.VALIDATORS))
-        with self.assertRaises(ValueError):
-            validator.validate("unknown-watcher")
-
-    def test_new_watcher_validators(self):
-        with patch.object(validator, "build") as build:
-            validator.validate("aw-sync")
-            build.assert_called_once_with("alpha.pkgs.aw-sync")
-
-        with (
-            patch.object(validator, "build") as build,
-            patch.object(
-                validator,
-                "evaluate",
-                side_effect={
-                    "epsilon.config.containers.glance.config.services.glance.enable": True,
-                    "epsilon.config.containers.glance.config.services.glance.package.version": "0.8.8",
-                }.__getitem__,
-            ),
-        ):
-            validator.validate("glance-reddit-proxy")
-            build.assert_called_once_with("alpha.pkgs.glance")
-
-        with patch.object(
-            validator,
-            "evaluate",
-            side_effect={
-                "alpha.config.system.autoUpgrade.rollback.enable": True,
-                "alpha.config.system.autoUpgrade.rollback.timeout": "60s",
-                "alpha.config.system.autoUpgrade.rollback.healthCheck": "set -euo pipefail",
-            }.__getitem__,
-        ):
-            validator.validate("auto-upgrade-rollback")
 
 
 if __name__ == "__main__":

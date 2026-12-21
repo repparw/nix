@@ -1,5 +1,4 @@
 {
-  den,
   inputs,
   lib,
   ...
@@ -24,6 +23,24 @@ in
   flake-file.inputs.helium-nix = {
     url = "github:oxcl/nix-flake-helium-browser";
     inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  perSystem = { pkgs, ... }: {
+    checks.chromium-policy-mode =
+      let
+        etc = inputs.self.nixosConfigurations.alpha.config.environment.etc;
+        copied =
+          name:
+          let
+            path = "chromium/policies/managed/${name}.json";
+          in
+          lib.assertMsg (etc.${path}.mode == "0644") "Alpha must copy /etc/${path} for policy reloads";
+      in
+      assert lib.all copied [
+        "extra"
+        "helium-nixos"
+      ];
+      pkgs.runCommand "check-chromium-policy-mode" { } "touch $out";
   };
 
   den.aspects.gui.provides.browser = {
