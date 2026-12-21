@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import json
 import os
 import subprocess
@@ -74,7 +73,11 @@ def run_sonyctl(cmd: list[str]) -> bool:
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         msg = (res.stderr or res.stdout).strip()
-        print(f"command {cmd} failed ({res.returncode}): {msg}", file=sys.stderr, flush=True)
+        print(
+            f"command {cmd} failed ({res.returncode}): {msg}",
+            file=sys.stderr,
+            flush=True,
+        )
         return False
     return True
 

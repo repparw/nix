@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.audio = {
     nixos =
@@ -91,7 +91,7 @@
                   {
                     matches = [ { "node.name" = "~alsa_input.usb-EMEET_*"; } ];
                     actions.update-props = {
-                      "device.disabled" = true;
+                      "node.disabled" = true;
                     };
                   }
                 ];
@@ -159,7 +159,13 @@
             Service = {
               ExecStart = "${xm4MicAmbient}/bin/xm4-mic-ambient";
               Environment = [
-                "PATH=${lib.makeBinPath [ pkgs.pulseaudio sonyDeviceCenter ]}"
+                "PATH=${
+                  lib.makeBinPath [
+                    pkgs.pulseaudio
+                    sonyDeviceCenter
+                  ]
+                }"
+                "LC_ALL=C"
                 "MIC_SOURCE="
                 "AMBIENT_LEVEL=15"
                 "ACTIVATE_DELAY_SECS=2.0"

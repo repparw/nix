@@ -250,7 +250,7 @@
     { config, lib, ... }:
     {
       sops.secrets.grafana-cloud-write-token = {
-        sopsFile = ../../secrets + "/grafana-cloud-${config.networking.hostName}.sops.yaml";
+        sopsFile = ../../secrets + "/${config.networking.hostName}/grafana-cloud.sops.yaml";
         key = "token";
         restartUnits = [ "alloy.service" ];
       };

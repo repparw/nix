@@ -1,4 +1,5 @@
 """Regression checks for Browse MCP lazy startup."""
+
 import importlib.util
 import json
 import os
@@ -88,16 +89,29 @@ class StdioTest(unittest.TestCase):
             )
             fake_helium.chmod(0o755)
             completed = subprocess.run(
-                [sys.executable, str(SCRIPT), str(fake), str(fake_helium), str(root / "profile")],
-                input=request_line("initialize", {}, 1) + request_line("tools/list", {}, 2),
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(fake),
+                    str(fake_helium),
+                    str(root / "profile"),
+                    "/missing-systemd-run",
+                ],
+                input=request_line("initialize", {}, 1)
+                + request_line("tools/list", {}, 2),
                 capture_output=True,
                 timeout=10,
             )
             self.assertEqual(completed.returncode, 0, completed.stderr.decode())
             self.assertFalse(marker.exists())
-            responses = [json.loads(line) for line in completed.stdout.decode().splitlines()]
+            responses = [
+                json.loads(line) for line in completed.stdout.decode().splitlines()
+            ]
             self.assertEqual(len(responses), 2)
-            self.assertEqual(responses[0]["result"]["serverInfo"], {"name": "browse", "version": "0.3.1"})
+            self.assertEqual(
+                responses[0]["result"]["serverInfo"],
+                {"name": "browse", "version": "0.3.1"},
+            )
 
     @unittest.skipUnless(os.environ.get("BROWSE_BIN"), "BROWSE_BIN not set")
     def test_real_browse_binary_handshake(self):
@@ -106,7 +120,14 @@ class StdioTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             env = {**os.environ, "HOME": directory}
             completed = subprocess.run(
-                [sys.executable, str(SCRIPT), browse_bin, "/missing-helium", f"{directory}/.config/net.imput.helium"],
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    browse_bin,
+                    "/missing-helium",
+                    f"{directory}/.config/net.imput.helium",
+                    "/missing-systemd-run",
+                ],
                 input=(
                     request_line(
                         "initialize",
@@ -156,11 +177,46 @@ class EnsureBrowserTest(unittest.TestCase):
             real_sleep(0.02)
 
         with (
-            mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": directory}),
+            mock.patch.dict(
+                os.environ, {"XDG_RUNTIME_DIR": directory, "DISPLAY": ":1"}
+            ),
             mock.patch.object(browse.time, "monotonic", side_effect=fake_monotonic),
             mock.patch.object(browse.time, "sleep", side_effect=fake_sleep),
         ):
-            browse.ensure_browser(str(browse_script), str(helium_script), str(profile_dir))
+            browse.ensure_browser(
+                str(browse_script),
+                str(helium_script),
+                str(profile_dir),
+                "/missing-systemd-run",
+            )
+
+    def test_filtered_mcp_environment_launches_in_desktop_session(self):
+        with (
+            mock.patch.dict(os.environ, {"HOME": "/home/test"}, clear=True),
+            mock.patch.object(browse.subprocess, "run") as run,
+            mock.patch.object(browse.subprocess, "Popen") as popen,
+        ):
+            browse.launch_helium("/helium", "/systemd-run")
+            popen.assert_not_called()
+            run.assert_called_once()
+            args = run.call_args.args[0]
+            self.assertEqual(args[0], "/systemd-run")
+            self.assertIn("--user", args)
+            self.assertEqual(args[-1], "/helium")
+            self.assertEqual(
+                run.call_args.kwargs["env"]["XDG_RUNTIME_DIR"],
+                f"/run/user/{os.getuid()}",
+            )
+
+    def test_wayland_environment_launches_directly(self):
+        with (
+            mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-2"}, clear=True),
+            mock.patch.object(browse.subprocess, "run") as run,
+            mock.patch.object(browse.subprocess, "Popen") as popen,
+        ):
+            browse.launch_helium("/helium", "/systemd-run")
+            run.assert_not_called()
+            self.assertEqual(popen.call_args.args[0], ["/helium"])
 
     def start_dummy_helium(self):
         return subprocess.Popen(
@@ -205,7 +261,9 @@ with pathlib.Path({str(log)!r}).open("a") as f:
             )
             dummy = self.start_dummy_helium()
             try:
-                (profile_dir / "SingletonLock").symlink_to(f"{socket.gethostname()}-{dummy.pid}")
+                (profile_dir / "SingletonLock").symlink_to(
+                    f"{socket.gethostname()}-{dummy.pid}"
+                )
                 self.run_ensure(directory, fake_browse, fake_helium, profile_dir)
             finally:
                 dummy.terminate()
@@ -277,7 +335,9 @@ with pathlib.Path({str(log)!r}).open("a") as f:
             )
             dummy = self.start_dummy_helium()
             try:
-                (work_profile / "SingletonLock").symlink_to(f"{socket.gethostname()}-{dummy.pid}")
+                (work_profile / "SingletonLock").symlink_to(
+                    f"{socket.gethostname()}-{dummy.pid}"
+                )
                 self.run_ensure(directory, fake_browse, fake_helium, browse_profile)
             finally:
                 dummy.terminate()
@@ -291,11 +351,15 @@ with pathlib.Path({str(log)!r}).open("a") as f:
             browse_profile = root / "browse-profile"
             browse_profile.mkdir()
             # Current test runner is python without "helium" in cmdline.
-            (browse_profile / "SingletonLock").symlink_to(f"{socket.gethostname()}-{os.getpid()}")
+            (browse_profile / "SingletonLock").symlink_to(
+                f"{socket.gethostname()}-{os.getpid()}"
+            )
             self.assertFalse(browse.profile_running(browse_profile))
             # Non-existent PID should also be treated as stale.
             (browse_profile / "SingletonLock").unlink()
-            (browse_profile / "SingletonLock").symlink_to(f"{socket.gethostname()}-99999999")
+            (browse_profile / "SingletonLock").symlink_to(
+                f"{socket.gethostname()}-99999999"
+            )
             self.assertFalse(browse.profile_running(browse_profile))
 
 

@@ -1,7 +1,4 @@
 {
-  den,
-  pkgs,
-  config,
   ...
 }:
 {
@@ -14,6 +11,12 @@
         ...
       }:
       {
+        home.backup.paths = [
+          ".local/state/nvim/undo"
+          ".local/state/nvim/shada"
+          ".local/state/nvim/file_frecency.bin"
+        ];
+
         home.sessionVariables = {
           MANPAGER = "nvim +Man!";
           EDITOR = "nvim";

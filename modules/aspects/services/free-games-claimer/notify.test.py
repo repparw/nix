@@ -34,28 +34,36 @@ class NotifyTest(unittest.TestCase):
 
     def run_notify(self, fail=False, service_result="success"):
         env = os.environ.copy()
-        env.update({
-            "PATH": str(self.bin) + os.pathsep + env["PATH"],
-            "FGC_STATE_DIR": str(self.state),
-            "FGC_CLAIM_DIFF": str(ROOT / "claim-diff.jq"),
-            "NOTIFY_OUTPUT": str(self.log),
-            "NOTIFY_FAIL": "1" if fail else "0",
-            "SERVICE_RESULT": service_result,
-        })
+        env.update(
+            {
+                "PATH": str(self.bin) + os.pathsep + env["PATH"],
+                "FGC_STATE_DIR": str(self.state),
+                "FGC_CLAIM_DIFF": str(ROOT / "claim-diff.jq"),
+                "NOTIFY_OUTPUT": str(self.log),
+                "NOTIFY_FAIL": "1" if fail else "0",
+                "SERVICE_RESULT": service_result,
+            }
+        )
         return subprocess.run(
             ["bash", str(ROOT / "notify.sh")],
-            env=env, text=True, capture_output=True,
+            env=env,
+            text=True,
+            capture_output=True,
         )
 
     def messages(self):
-        return [
-            chunk.decode() for chunk in self.log.read_bytes().split(b"\0") if chunk
-        ] if self.log.exists() else []
+        return (
+            [chunk.decode() for chunk in self.log.read_bytes().split(b"\0") if chunk]
+            if self.log.exists()
+            else []
+        )
 
     def test_many_claims_are_batched_without_losing_state(self):
         games = {
             f"game-{i}": {
-                "title": f"Game {i}", "url": "https://example.com/game", "status": "claimed"
+                "title": f"Game {i}",
+                "url": "https://example.com/game",
+                "status": "claimed",
             }
             for i in range(75)
         }
@@ -74,9 +82,9 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual(msgs, self.messages())
 
     def test_failed_delivery_is_replayed(self):
-        (self.state / "data" / "gog.json").write_text(json.dumps(
-            {"me": {"game": {"title": "Game", "status": "claimed"}}}
-        ))
+        (self.state / "data" / "gog.json").write_text(
+            json.dumps({"me": {"game": {"title": "Game", "status": "claimed"}}})
+        )
         self.assertNotEqual(self.run_notify(fail=True).returncode, 0)
         self.assertFalse((self.state / "notify-state.json").exists())
         self.assertEqual(self.run_notify().returncode, 0)

@@ -1,11 +1,10 @@
 {
   den,
-  lib,
   ...
 }:
 {
   flake-file.inputs.hermes-agent = {
-    url = "github:NousResearch/hermes-agent/v1.0.3";
+    url = "github:NousResearch/hermes-agent";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
@@ -20,12 +19,10 @@
       den.aspects.persistence
       den.aspects.repparw._.interactive
       den.aspects.host-backup
-      den.aspects.monitoring._.backup
       den.aspects.nixos-services._.edge
       den.aspects.nixos-services._.market-desk
       den.aspects.nixos-services._.hermes
       den.aspects.nixos-services._.grafana-alert-triage
-      den.aspects.nixos-services._.bna-bills
       den.aspects.nixos-services._.automations
       den.aspects.nixos-services._.archisteamfarm
       den.aspects.nixos-services._.paperless
@@ -35,40 +32,25 @@
       {
         config,
         lib,
-        pkgs,
         ...
       }:
       {
         imports = [ ../_services/glance.nix ];
 
         sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets/users-epsilon.sops.yaml;
+          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
           key = "repparwPasswordHash";
           neededForUsers = true;
         };
         users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
 
         sops.secrets.grafana-alert-triage-token = {
-          sopsFile = ../../secrets/grafana-alert-triage-epsilon.sops.yaml;
+          sopsFile = ../../secrets + "/${config.networking.hostName}/grafana-alert-triage.sops.yaml";
           restartUnits = [ "grafana-alert-triage.service" ];
         };
         modules.grafana-alert-triage = {
           enable = true;
           tokenFile = config.sops.secrets.grafana-alert-triage-token.path;
-        };
-
-        sops.secrets.bnaBillsEnv = {
-          sopsFile = ../../secrets/bna-bills-epsilon.sops.yaml;
-          restartUnits = [ "bna-bills.service" ];
-        };
-        modules.bna-bills = {
-          enable = true;
-          environmentFile = config.sops.secrets.bnaBillsEnv.path;
-          paperlessMail = {
-            afterUid = 75995;
-            uidValidity = 2;
-            deliver = false;
-          };
         };
 
         modules.services.bridgePrefix = "10.231.137";
@@ -80,9 +62,14 @@
           }
         ];
 
-        modules.backup.paths = [ "/home/containers/config" ];
+        modules.backup.paths = [
+          "/home/repparw"
+          "/home/containers/config"
+        ];
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
+
+        services.journald.settings.Journal.SystemMaxUse = "512M";
 
         environment.persistence."/persist".directories = [
           {

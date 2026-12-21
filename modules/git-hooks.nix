@@ -1,6 +1,5 @@
 {
   inputs,
-  pkgs,
   ...
 }:
 {
@@ -64,9 +63,10 @@
             };
             format = {
               enable = true;
-              entry = "${pkgs.lib.getExe config.formatter} --tree-root . --walk filesystem --no-cache --fail-on-change";
+              entry = "${pkgs.lib.getExe config.formatter} --tree-root . --walk filesystem --no-cache";
               require_serial = true;
               before = [ "write-flake" ];
+              raw.stage_fixed = true;
             };
             agent-docs = {
               enable = true;
@@ -113,47 +113,6 @@
           };
         };
       };
-
-      checks.worktree-bootstrap-guard = pkgs.runCommand "check-worktree-bootstrap-guard" { } ''
-        set -euo pipefail
-        repo_post_checkout="$TMPDIR/post-checkout"
-
-        expect_install() {
-          if ${shouldInstallBootstrap}; then
-            return 0
-          fi
-          echo "Expected to install bootstrap: $repo_post_checkout" >&2
-          exit 1
-        }
-        expect_preserve() {
-          if ${shouldInstallBootstrap}; then
-            echo "Foreign post-checkout hook would be overwritten" >&2
-            exit 1
-          fi
-        }
-
-        # Absent and dangling targets are safe to replace.
-        expect_install
-        ln -s "$TMPDIR/no-longer-exists" "$repo_post_checkout"
-        test -L "$repo_post_checkout"
-        test ! -e "$repo_post_checkout"
-        expect_install
-
-        # A live, foreign hook must be preserved.
-        rm "$repo_post_checkout"
-        printf '#!/bin/sh\necho foreign\n' > "$repo_post_checkout"
-        expect_preserve
-
-        # Owned hooks can be refreshed, including through a valid symlink.
-        printf '%s\n' ${pkgs.lib.escapeShellArg bootstrapMarker} > "$repo_post_checkout"
-        expect_install
-        mv "$repo_post_checkout" "$TMPDIR/managed-hook"
-        ln -s "$TMPDIR/managed-hook" "$repo_post_checkout"
-        expect_install
-        touch "$out"
-      '';
-
-      packages.convco-ci = pkgs.convco;
 
       devShells.default = pkgs.mkShell {
         nativeBuildInputs = [

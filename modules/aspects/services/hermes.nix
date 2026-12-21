@@ -44,13 +44,12 @@
         };
 
         sops.secrets."arr-api-keys" = {
-          sopsFile = ../../../secrets/hermes-arr.sops.yaml;
+          sopsFile = ../../../secrets + "/${config.networking.hostName}/hermes-arr.sops.yaml";
           uid = 327680 + 345;
         };
 
         containers.hermes = servicesLib.mkContainer {
           inherit cfg;
-          name = "hermes";
           imports = [ inputs.hermes-agent.nixosModules.default ];
 
           privateUsers = 327680;

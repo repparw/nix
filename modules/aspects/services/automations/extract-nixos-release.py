@@ -14,14 +14,16 @@ SECTIONS = (
 
 def extract(body: str) -> str:
     release = RELEASE.search(body)
-    if not release or '<h3 id="sec-release-' in body[:release.start()]:
+    if not release or '<h3 id="sec-release-' in body[: release.start()]:
         raise ValueError("Could not find NixOS release section")
     version = release[1]
-    content = body[release.end():].split("<h2", 1)[0]
+    content = body[release.end() :].split("<h2", 1)[0]
     lines = [f"NixOS {version} release notes"]
     for label, suffix in SECTIONS:
         marker = f'id="sec-release-{version}-{suffix}"'
-        blocks = [part for part in content.split("<h3")[1:] if marker in part.split(">", 1)[0]]
+        blocks = [
+            part for part in content.split("<h3")[1:] if marker in part.split(">", 1)[0]
+        ]
         if len(blocks) != 1:
             raise ValueError(f"Missing or ambiguous {label} section")
         fragment = "<h3" + blocks[0]

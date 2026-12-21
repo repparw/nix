@@ -64,12 +64,12 @@
 
       provides.to-users = {
         includes = [
+          den.aspects.backup._.home
           den.aspects.shell
           den.aspects.fish
           den.aspects.editors
           den.aspects.tmux
           den.aspects.git
-          den.aspects.git-updater
           den.aspects.secrets
           den.aspects.ai
           den.aspects.xdg

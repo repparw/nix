@@ -1,20 +1,13 @@
 name: upstream-watch
 on:
-  push:
-    branches: [main]
-    paths:
-      - flake.lock
-
-  workflow_run:
-    workflows: [lock-update]
-    types: [completed]
-
+  # Nix selects fallbacks during evaluation. Collect obsolete files weekly.
+  schedule:
+    - cron: '17 11 * * 3'
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
+  pull-requests: read
 
 concurrency:
   group: upstream-watch
@@ -22,9 +15,6 @@ concurrency:
 
 jobs:
   watch:
-    # A failed lock-update has published nothing; only a successful update or
-    # an explicit/main-branch event can require cleanup publication.
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -33,24 +23,15 @@ jobs:
           ref: main
           # Read-only checkout. PR publishing configures Git with the App token.
           persist-credentials: false
-      - uses: ./.github/actions/nix-setup
       - name: Inspect upstream readiness
         id: readiness
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/upstream-readiness.py --json > "$RUNNER_TEMP/upstream-readiness.json"
-      # Notify-only readiness doesn't need App credentials. Mint a token only
-      # if an independently mergeable cleanup PR must be created or refreshed.
       - name: Detect publishable cleanup candidates
         id: publication
-        if: steps.readiness.outcome == 'success'
-        shell: bash
         run: |
-          if jq -e --slurpfile registry modules/aspects/upstream/watchers.json '
-            to_entries | any(.[];
-              .value == "PINNED-READY"
-              and $registry[0][.key].mode == "post-lock"
-            )' "$RUNNER_TEMP/upstream-readiness.json" >/dev/null; then
+          if jq -e 'any(.[]; . == "PINNED-READY")' "$RUNNER_TEMP/upstream-readiness.json" >/dev/null; then
             echo 'needs_app=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Create GitHub App installation token for PRs
@@ -62,24 +43,14 @@ jobs:
           private-key: ${{ secrets.GH_AUTOMATION_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Publish independent cleanup candidates and readiness notifications
-        if: always() && !cancelled() && steps.readiness.outcome == 'success' && (steps.publication.outputs.needs_app != 'true' || steps.app-token.outcome == 'success')
+      - name: Publish cleanup PRs and summarize readiness
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
-          GH_APP_TOKEN: ${{ steps.app-token.outputs.token }}
-          PR_TOKEN_REQUIRED: ${{ steps.publication.outputs.needs_app }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          DISCORD_CHANNEL_ID: ${{ secrets.DISCORD_CHANNEL_ID }}
-        shell: bash
+          NEEDS_APP: ${{ steps.publication.outputs.needs_app }}
         run: |
-          if [ "$PR_TOKEN_REQUIRED" = true ]; then
-            if [ -z "$GH_APP_TOKEN" ]; then
-              echo 'GitHub App token required to publish cleanup PRs; refusing GITHUB_TOKEN fallback.' >&2
-              exit 1
-            fi
+          if [ "$NEEDS_APP" = true ]; then
+            : "${GH_TOKEN:?GitHub App token required for cleanup PRs}"
+            gh auth setup-git
           fi
-          # Notifications also push a delivery-state ref; they may use the
-          # built-in token, whereas cleanup PRs require the App token.
-          gh auth setup-git
           python3 .github/scripts/upstream-publish.py --readiness "$RUNNER_TEMP/upstream-readiness.json"

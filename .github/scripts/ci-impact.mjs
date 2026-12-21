@@ -3,13 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const documentation = 'formatting agent-docs';
-const lightweight = 'formatting sops-files automations agent-docs worktree-bootstrap-guard check-flake-file ci-workflow tofu home-state-backup';
-const isolated = 'alpha pi epsilon host-persistence-vm pre-commit';
+const lightweight = 'formatting automations agent-docs check-flake-file ci-workflow cloudflare-ingress-drift home-state-backup';
+const isolated = 'host-persistence-vm';
 
 const full = reason => ({
-  runHosts: true,
   runPersistenceVm: true,
   runUpstreamTests: true,
+  runTofu: true,
   checkMatrix: { include: [
     { group: 'lightweight', checks: lightweight },
     { group: 'configuration', checks: ['@rest', ...`${lightweight} ${isolated}`.split(' ').map(c => `!${c}`)].join(' ') },
@@ -24,27 +24,32 @@ const documentationOnly = path =>
 
 // Match the inputs actually used by the persistence/recovery VM, plus host
 // boot/storage changes and tooling that could affect how it is evaluated.
+// Prefix rules cover future hosts, backup aspects and workflows without
+// enumerating every file in those trees.
 const affectsPersistence = path =>
   ['flake.nix', 'flake.lock', 'modules/checks.nix', 'modules/entities.nix',
-    'modules/pi-image.nix', 'modules/aspects/persistence.nix', 'modules/aspects/backup.nix', 'modules/aspects/host-backup.nix',
-    'modules/scripts/prepare-backup-exports.py', 'modules/aspects/pi-services-backup.nix',
-    'modules/_tests/backup-exports.py',
-    'modules/aspects/nix.nix', 'modules/aspects/nixpkgs.nix',
-    'modules/hosts/pi.nix', 'modules/hosts/epsilon.nix',
-    '.github/workflows/ci.yml', '.github/workflows/revision-validation.yml'].includes(path) ||
+    'modules/pi-image.nix', 'modules/aspects/nix.nix',
+    'modules/aspects/nixpkgs.nix'].includes(path) ||
+  path.startsWith('modules/hosts/') ||
+  path.startsWith('modules/aspects/persistence') ||
   path.startsWith('modules/_tests/host-persistence') ||
-  path.startsWith('.github/scripts/ci-impact');
+  path.startsWith('.github/workflows/') ||
+  path.startsWith('.github/scripts/ci-impact') ||
+  (!documentationOnly(path) && /(^|\/)[^/]*backup/.test(path));
 
 // Watcher fixtures are relevant when their own code or the pinned inputs move.
 const affectsUpstream = path =>
-  ['flake.lock', 'flake.nix', 'modules/checks.nix',
-    '.github/workflows/ci.yml', '.github/workflows/revision-validation.yml',
-    '.github/workflows/lock-update.yml', '.github/workflows/upstream-watch.yml',
-    '.github/scripts/ci-impact.mjs', '.github/scripts/ci-impact.test.mjs',
-    'modules/scripts/lock-update.test.py'].includes(path) ||
-  path.startsWith('.github/upstream/') ||
-  path.startsWith('.github/scripts/upstream-') ||
+  ['flake.lock', 'flake.nix', 'modules/checks.nix', '.github/scripts/extra-builds.mjs'].includes(path) ||
+  path.startsWith('.github/workflows/') ||
+  path.startsWith('.github/scripts/ci-impact') ||
+  path.startsWith('.github/scripts/upstream') ||
   path.startsWith('modules/aspects/upstream/');
+
+// OpenTofu validation is relevant when infra modules or CI gating/workflows change.
+const affectsTofu = path =>
+  path.startsWith('infra/') ||
+  path.startsWith('.github/workflows/') ||
+  path.startsWith('.github/scripts/ci-impact');
 
 // A rename can remove a persistence input even when the new name is unrelated.
 export const changedPaths = files =>
@@ -60,17 +65,17 @@ export function classifyChanges(paths, eventName = 'pull_request') {
   if (!knownPaths) return full('unknown or truncated comparison');
   if (paths.every(documentationOnly)) {
     return {
-      runHosts: false,
       runPersistenceVm: false,
       runUpstreamTests: false,
+      runTofu: false,
       checkMatrix: { include: [{ group: 'documentation', checks: documentation }] },
       reason: 'documentation-only change',
     };
   }
   return {
-    runHosts: true,
     runPersistenceVm: paths.some(affectsPersistence),
     runUpstreamTests: paths.some(affectsUpstream),
+    runTofu: paths.some(affectsTofu),
     checkMatrix: full().checkMatrix,
     reason: 'selected by changed paths',
   };
@@ -112,13 +117,13 @@ export function detect({
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const impact = detect();
   const outputs = [
-    `run_hosts=${impact.runHosts}`,
     `run_persistence_vm=${impact.runPersistenceVm}`,
     `run_upstream_tests=${impact.runUpstreamTests}`,
+    `run_tofu=${impact.runTofu}`,
     `check_matrix=${JSON.stringify(impact.checkMatrix)}`,
   ].join('\n') + '\n';
   appendFileSync(process.env.GITHUB_OUTPUT, outputs);
   appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-    `CI impact: ${impact.reason}; host evaluations: ${impact.runHosts}; persistence VM: ${impact.runPersistenceVm}.\n`);
+    `CI impact: ${impact.reason}; persistence VM: ${impact.runPersistenceVm}.\n`);
   console.log(outputs.trim());
 }

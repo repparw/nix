@@ -23,18 +23,18 @@ release root-owned and readable by the service in its private mount
 namespace. Keep previous releases for rollback. Build each revision in a
 fresh directory and publish it with a rename on the same filesystem.
 
-The canonical address is <https://market.repparw.com/>. Authelia protects
+The canonical address is <https://market.repparw.com/>. Cloudflare Access protects
 the entire hostname, and Glance probes the same ingress.
 
-Use the fleet controller's normal Epsilon transaction. Verify that an
-anonymous request to the desk and a POST to the desk both stop at
-Authelia. Then sign in with two factors and open Chart desk from the
+After Epsilon activates the release, verify that Cloudflare Access blocks
+anonymous GET and POST requests before they reach the desk.
+Sign in with an allowed account and open Chart desk from the
 scanner. Save a disposable thesis note and verify it after a restart.
 
 The offsite job backs up server thesis notes. The browser keeps its own
 watchlist. Restore thesis notes into an isolated cache first and verify the
 contents before replacing any live files.
 
-To roll back, revert the fleet PR and use the normal controller
-transaction. A later release rollback can select the preceding local
+To roll back, revert the fleet PR and activate the validated revision
+on Epsilon. A later release rollback can select the preceding local
 release. Keep persistent notes in place.
