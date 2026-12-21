@@ -20,7 +20,8 @@
           ];
           text = ''
             exec python3 ${../scripts/pi-services-export.py} \
-              ${lib.escapeShellArg source} ${state} 0 0
+              ${lib.escapeShellArg source} ${state} 0 0 \
+              ${lib.escapeShellArgs config.modules.backup.requiredServiceDatabases}
           '';
         };
       in
@@ -41,6 +42,7 @@
           (lib.optionalAttrs (options ? modules.backup.exports) {
             modules.backup.exports.pi-services = {
               unit = "pi-services-backup.service";
+              statusFile = "${state}/current/.pi-services-export.json";
             };
           })
           (lib.optionalAttrs (options ? modules.backup.paths) {

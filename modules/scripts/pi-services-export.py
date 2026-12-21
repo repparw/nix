@@ -89,10 +89,8 @@ def snapshot_database(source, destination):
             raise ValueError(f"SQLite snapshot failed validation: {source.name}")
 
 
-def prepare(source, state, uid, gid):
+def prepare(source, state, uid, gid, required):
     source = source.resolve(strict=True)
-    if not (source / "hass/home-assistant_v2.db").is_file():
-        raise ValueError("required Home Assistant database is missing")
     state.mkdir(mode=0o711, parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix="snapshot-", dir=state))
     pending = state / f".current-{temporary.name}"
@@ -185,6 +183,8 @@ def prepare(source, state, uid, gid):
                         shutil.copyfileobj(reader, writer)
             if is_database:
                 snapshot_database(resolved, output)
+                if not output.is_file() or not output.stat().st_size:
+                    raise ValueError(f"missing or empty SQLite snapshot: {relative}")
                 databases.append(relative.as_posix())
             os.chmod(output, 0o600 | (attributes.st_mode & 0o100))
             files += 1
@@ -198,6 +198,9 @@ def prepare(source, state, uid, gid):
                 copy(source / name, Path(name), {source}, source_fd)
         finally:
             os.close(source_fd)
+        missing = set(required).difference(databases)
+        if missing:
+            raise ValueError(f"missing required SQLite snapshots: {sorted(missing)}")
         manifest = temporary / ".pi-services-export.json"
         manifest.write_text(
             json.dumps(dict(sqlite=databases, excluded=sorted(EXCLUDED))) + "\n"
@@ -227,4 +230,10 @@ def prepare(source, state, uid, gid):
 
 
 if __name__ == "__main__":
-    prepare(Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]))
+    prepare(
+        Path(sys.argv[1]),
+        Path(sys.argv[2]),
+        int(sys.argv[3]),
+        int(sys.argv[4]),
+        sys.argv[5:],
+    )
