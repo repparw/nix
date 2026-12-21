@@ -189,7 +189,6 @@ in
       hostAddress = lib.mkDefault effectiveHost;
       inherit extraFlags;
       config =
-        # Keep `pkgs` in the pattern so NixOS's applyModuleArgs supplies it to `extraConfig`.
         { pkgs, ... }@args:
         {
           inherit imports;
@@ -200,7 +199,7 @@ in
               networking.nameservers = lib.mkDefault [ effectiveHost ];
               system.stateVersion = "26.05";
             }
-            (if builtins.isFunction extraConfig then extraConfig (args // { inherit pkgs; }) else extraConfig)
+            (if builtins.isFunction extraConfig then extraConfig args else extraConfig)
           ];
         };
     }

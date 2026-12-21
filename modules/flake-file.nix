@@ -22,6 +22,7 @@ _: {
             options = [
               "--edit"
               "--no-lambda-arg"
+              "--no-lambda-pattern-names"
             ];
             includes = [ "*.nix" ];
           };
