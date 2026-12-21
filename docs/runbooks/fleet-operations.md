@@ -21,8 +21,6 @@ historical failure tracking across reboots lives in Grafana. A missing backup
 success stamp (`/var/lib/fleet-unit-state/.success/restic-backups-offsite.service`)
 means the job has never been observed succeeding, not that it is healthy.
 
-`fleet health probe --strict` measures deployment readiness; it does not
-require Grafana Cloud availability or unrelated scheduled jobs to pass.
 Missing telemetry and unreachable hosts are _unknown_, not green. Consult
 [monitoring](monitoring.md) before deciding an alert has been resolved.
 
@@ -45,8 +43,8 @@ Use [host recovery](host-recovery.md) and
 
 Hosts trust the `deploy` branch. Only CI should advance it to a validated
 commit on `main`. Promotion does not wait for Cachix because `main-packages`
-filters pushes by path and starts after lock updates finish. A cache miss
-can make a host build locally.
+runs asynchronously on path-filtered pushes to `main`. A cache miss can make
+a host build locally.
 
 A failed activation or `sshd`/`tailscaled` health check triggers live-switch
 rollback. Investigate application failures separately.
@@ -55,7 +53,6 @@ Inspect a host's upgrade log after a failure:
 
 ```sh
 journalctl -u nixos-upgrade -b --no-pager
-fleet debug alpha
 ```
 
 The [verification skill](../../.agents/skills/verify-fleet-change/SKILL.md)

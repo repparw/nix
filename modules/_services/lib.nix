@@ -12,10 +12,18 @@ let
 
     # shellcheck disable=SC1091
     source /run/secrets/hermes-env
-    if [ -z "''${DISCORD_BOT_TOKEN:-}" ]; then
+    token="''${DISCORD_BOT_TOKEN:-}"
+    token="''${token%$'\r'}"
+    if [ -z "$token" ]; then
       echo "discord-notify: DISCORD_BOT_TOKEN missing (hermes-env unreadable?)" >&2
       exit 1
     fi
+    case "$token" in
+      *$'\n'* | *$'\r'*)
+        echo "discord-notify: DISCORD_BOT_TOKEN contains invalid control characters" >&2
+        exit 1
+        ;;
+    esac
     if [ -z "''${DISCORD_CHANNEL_ID:-}" ]; then
       echo "discord-notify: DISCORD_CHANNEL_ID not set" >&2
       exit 1
@@ -26,9 +34,10 @@ let
       post)
         content="''${1:-}"
         resp=$(curl -s -m 15 -w '\n%{http_code}' -X POST \
-          -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
+          --header @- \
           -H "Content-Type: application/json" \
-          -d "$(jq -n --arg c "$content" '{content: $c}')" "$api" || true)
+          -d "$(jq -n --arg c "$content" '{content: $c}')" "$api" \
+          <<< "Authorization: Bot $token" || true)
         code=$(printf '%s' "$resp" | tail -n 1)
         mid=$(printf '%s' "$resp" | sed '$d' | jq -r '.id // empty' 2>/dev/null || true)
         if [ -n "$mid" ]; then
@@ -42,7 +51,9 @@ let
       delete)
         id="''${1:-}"
         code=$(curl -s -m 15 -o /dev/null -w '%{http_code}' -X DELETE \
-          -H "Authorization: Bot $DISCORD_BOT_TOKEN" "$api/messages/$id" || echo curl-fail)
+          --header @- \
+          "$api/messages/$id" \
+          <<< "Authorization: Bot $token" || echo curl-fail)
         case "$code" in
           200 | 204)
             echo "discord-notify: deleted msg $id (http $code)" >&2
@@ -68,9 +79,7 @@ let
       service = cfg.definitions.${name};
       target =
         if service.host != cfg.hostName then
-          "${cfg.hostAddresses.${service.host}}:${
-            toString (if service.publishedPort != null then service.publishedPort else service.port)
-          }"
+          "${cfg.hostAddresses.${service.host}}:${toString service.port}"
         else if
           lib.hasAttr name hostConfig.containers && hostConfig.containers.${name}.localAddress != null
         then

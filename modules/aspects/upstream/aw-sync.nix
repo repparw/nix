@@ -14,7 +14,6 @@ let
         preCheck
         ;
       __structuredAttrs = true;
-      sourceRoot = "source/aw-server-rust";
 
       patches = [
         # Fix panics when parsing comma-separated CLI arguments.
@@ -56,5 +55,4 @@ let
 in
 {
   den.aspects.desktop.nixos.nixpkgs.overlays = [ overlay ];
-  den.aspects.activity-tracking.provides.server.nixos.nixpkgs.overlays = [ overlay ];
 }
