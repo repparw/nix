@@ -1,13 +1,10 @@
 {
-  den,
-  pkgs,
-  lib,
   ...
 }:
 {
   den.aspects.tmux = {
     homeManager =
-      { pkgs, lib, ... }:
+      { pkgs, ... }:
       {
         programs.tmux = {
           enable = true;

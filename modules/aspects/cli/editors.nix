@@ -1,7 +1,4 @@
 {
-  den,
-  pkgs,
-  config,
   ...
 }:
 {

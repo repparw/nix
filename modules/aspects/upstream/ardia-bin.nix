@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 let
   # Vendored verbatim from NixOS/nixpkgs#602369
   # (29b68c65ef58eac03f4eba271aa0da821005307d) rather than importing from a

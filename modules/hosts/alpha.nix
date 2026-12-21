@@ -1,6 +1,5 @@
 {
   den,
-  lib,
   ...
 }:
 {
@@ -121,12 +120,6 @@
       {
         imports = [ (modulesPath + "/installer/scan/not-detected.nix") ];
 
-        modules.fleet-unit-state.retainedJobs = [
-          "btrfs-health-root"
-          "btrfs-scrub@"
-          "jellyfin-backup"
-        ];
-
         nix.settings = {
           max-jobs = 2;
           cores = 3;
@@ -190,6 +183,13 @@
         ];
 
         modules.free-model-watch.enable = true;
+
+        sops.secrets.repparwPasswordHash = {
+          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
+          key = "repparwPasswordHash";
+          neededForUsers = true;
+        };
+        users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
 
         sops.secrets.vanta-owner-email = {
           sopsFile = ../../secrets + "/${config.networking.hostName}/vanta.sops.yaml";

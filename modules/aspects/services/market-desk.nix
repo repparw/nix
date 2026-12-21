@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.nixos-services.provides.market-desk = {
     service-registry = {
