@@ -12,7 +12,7 @@ tags: [runbook, recovery, services, backups]
 Service data and native exports live under `/home/containers/config/<service>`
 (or the service's declared `modules.backup.paths`, such as
 `/var/lib/wealthfolio-backup/current`). Pi and Epsilon back up
-`/home/containers/config` directly; Alpha backs up the sibling
+`/home/containers/config` directly. Alpha backs up the sibling
 `containers/config` directory inside its read-only `/home` Btrfs snapshot.
 
 Stop, restore, and restart operations change live state. Get explicit

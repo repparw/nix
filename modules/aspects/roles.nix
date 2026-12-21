@@ -1,6 +1,10 @@
 { den, ... }:
 {
   den.aspects.workstation = {
+    provides.to-users.homeManager.home.backup.requiredDirectories = [
+      "Documents"
+      "Pictures"
+    ];
     includes = [
       den.aspects.desktop
       den.aspects.gaming
@@ -24,7 +28,14 @@
     provides.to-users.homeManager =
       { pkgs, ... }:
       {
-        home.backup.paths = [ "services" ];
+        home.backup.requiredDirectories = [
+          "services"
+          ".ssh"
+        ];
+        home.backup.paths = [
+          "Documents"
+          "Pictures"
+        ];
         programs.t3code.package = if pkgs ? t3code-cli then pkgs.t3code-cli else pkgs.t3code-server;
       };
   };

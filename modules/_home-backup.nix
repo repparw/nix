@@ -3,6 +3,7 @@
   pkgs,
   home,
   paths,
+  requiredDirectories,
   extraPaths ? [ ],
 }:
 ''
@@ -14,7 +15,9 @@
     exit 1
   fi
   found=0
-  for path in ${lib.escapeShellArgs extraPaths}; do
+  for path in ${
+    lib.escapeShellArgs (extraPaths ++ map (relative: "${home}/${relative}") requiredDirectories)
+  }; do
     if [[ ! -d "$path" || "$(realpath -e -- "$path")" != "$path" ]]; then
       echo "Expected a backup directory: $path" >&2
       exit 1

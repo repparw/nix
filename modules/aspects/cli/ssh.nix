@@ -26,26 +26,22 @@ in
       openssh.authorizedKeys.keys = authorizedKeys;
     };
 
-    homeManager =
-      { config, ... }:
-      {
-        home.backup.paths = [ ".ssh" ];
+    homeManager = { config, ... }: {
+      programs.ssh = {
+        enable = true;
+        enableDefaultConfig = false;
 
-        programs.ssh = {
-          enable = true;
-          enableDefaultConfig = false;
-
-          settings =
-            lib.genAttrs hostNames (_: {
-              User = config.home.username;
-            })
-            // {
-              tv = {
-                HostName = "192.168.0.48";
-                User = "root";
-              };
+        settings =
+          lib.genAttrs hostNames (_: {
+            User = config.home.username;
+          })
+          // {
+            tv = {
+              HostName = "192.168.0.48";
+              User = "root";
             };
-        };
+          };
       };
+    };
   };
 }

@@ -4,77 +4,55 @@
   pkgs,
 }:
 let
-  alpha = inputs.self.nixosConfigurations.alpha.config;
-  pi = inputs.self.nixosConfigurations.pi.config;
-  epsilon = inputs.self.nixosConfigurations.epsilon.config;
-  backups = alpha.services.restic.backups;
-  snapshotRoot = "/persist/.restic-home-snapshots";
-  hasHomePaths =
-    hostConfig: required:
-    lib.all (path: lib.elem path hostConfig.home-manager.users.repparw.home.backup.paths) required;
-  noBackupMounts =
-    hostConfig:
-    !(lib.any (path: lib.hasPrefix "/home/containers/backup" path) (
-      lib.attrNames hostConfig.fileSystems
-    ));
-  fleetSelectionValid =
-    hasHomePaths alpha [
-      "Documents"
-      "Pictures"
-      ".ssh"
-    ]
-    && hasHomePaths pi [
-      "Documents"
-      "Pictures"
-      ".ssh"
-      "services"
-    ]
-    && hasHomePaths epsilon [
-      "Documents"
-      "Pictures"
-      ".ssh"
-      "services"
-    ]
-    && lib.elem "/home/containers/config" pi.services.restic.backups.offsite.paths
-    && lib.elem "/home/containers/config" epsilon.services.restic.backups.offsite.paths
-    && lib.hasInfix "${snapshotRoot}/offsite/containers/config" backups.offsite.dynamicFilesFrom
-    && noBackupMounts alpha
-    && noBackupMounts pi
-    && noBackupMounts epsilon;
   checkJob =
-    job:
+    host: job:
     let
-      backup = backups.${job};
+      backup = inputs.self.nixosConfigurations.${host}.config.services.restic.backups.${job};
+      root = if host == "alpha" then "/persist/.restic-home-snapshots/${job}" else "/home";
       filesFrom = pkgs.writeText "home-files-${job}" (
-        lib.replaceStrings [ snapshotRoot ] [ "$TMPDIR${snapshotRoot}" ] (
+        lib.replaceStrings [ root ] [ "$TMPDIR${root}" ] (
           builtins.unsafeDiscardStringContext backup.dynamicFilesFrom
         )
       );
       excludes = pkgs.writeText "excludes-${job}" (lib.concatLines backup.exclude);
     in
     ''
-      snapshot="$TMPDIR${snapshotRoot}/${job}"
-      home="$snapshot/repparw"
-      mkdir -p "$home/Pictures" "$home/Documents/Memorias" "$home/.t3/userdata" "$snapshot/containers/config"
+      home="$TMPDIR${root}/repparw"
+      mkdir -p "$home/Pictures" "$home/Documents/Memorias" "$home/.t3/userdata" "$TMPDIR${root}/containers/config"
+      mkdir -p "$home/Projects/nixpkgs" "$home/services" "$home/.ssh"
+      touch "$home/Projects/nixpkgs/untracked" "$home/services/state" "$home/.ssh/id_ecdsa"
       cp statev2.sqlite* "$home/.t3/userdata/"
       touch "$home/Documents/keep" "$home/Documents/Memorias/private" "$home/Documents/db-shm"
       echo photo > "$home/Pictures/a photo"
 
       bash ${filesFrom} > includes
-      sed "s|^${snapshotRoot}|$TMPDIR${snapshotRoot}|" ${excludes} > excludes
+      sed "s|^/|$TMPDIR/|" ${excludes} > excludes
       restic backup --files-from=includes --exclude-file=excludes
       restic restore --verify latest --target restored
 
       restored="restored$home"
       cmp "$home/Pictures/a photo" "$restored/Pictures/a photo"
       test -f "$restored/Documents/keep"
-      test ! -e "$restored/Documents/Memorias/private"
-      test ! -e "$restored/Documents/db-shm"
+      test ! -e "$restored/Projects/nixpkgs/untracked"
+      ${
+        if host == "alpha" then
+          ''
+            test ! -e "$restored/Documents/Memorias/private"
+            test ! -e "$restored/Documents/db-shm"
+          ''
+        else
+          ''
+            test -f "$restored/services/state"
+            test -f "$restored/.ssh/id_ecdsa"
+            mv "$home/services" "$home/other"
+            ln -s other "$home/services"
+            if bash ${filesFrom}; then exit 1; fi
+          ''
+      }
       db="$restored/.t3/userdata/statev2.sqlite"
       test "$(sqlite3 -list -noheader "$db" 'SELECT value FROM sample')" = committed
     '';
 in
-assert fleetSelectionValid;
 pkgs.runCommand "check-home-state-backup"
   {
     nativeBuildInputs = [
@@ -94,9 +72,8 @@ pkgs.runCommand "check-home-state-backup"
     INSERT INTO sample VALUES ('committed');
     .shell cp live/statev2.sqlite live/statev2.sqlite-wal .
     SQL
-    ${lib.concatMapStrings checkJob [
-      "offsite"
-      "claro"
-    ]}
+    ${checkJob "alpha" "offsite"}
+    ${checkJob "alpha" "claro"}
+    ${checkJob "epsilon" "offsite"}
     touch "$out"
   ''

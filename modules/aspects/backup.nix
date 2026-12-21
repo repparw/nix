@@ -22,6 +22,7 @@
       in
       {
         options.home.backup = {
+          requiredDirectories = homePaths "Home-relative directories that must exist and must not be symlinks.";
           paths = homePaths "Files and directories relative to the user's home for hosts with selective backups.";
           excludes = homePaths "Home-relative Restic exclusion patterns for hosts with selective backups.";
         };
@@ -179,7 +180,7 @@
           homeBackup = config.home-manager.users.repparw.home.backup;
           liveHomeFilesFrom = import ../_home-backup.nix {
             inherit lib pkgs home;
-            paths = homeBackup.paths;
+            inherit (homeBackup) paths requiredDirectories;
           };
         in
         {
