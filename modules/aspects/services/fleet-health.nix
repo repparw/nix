@@ -97,7 +97,6 @@ _: {
             jq
             coreutils
             util-linux
-            gnugrep
             gnused
             (servicesLib.mkDiscordNotify config.modules.services.discordChannelId)
           ];
@@ -136,54 +135,41 @@ _: {
               exit 0
             fi
 
+            lines() {
+              if [ -n "$1" ]; then
+                printf '%s\n' "$1"
+              fi
+            }
+
             compact() {
-              sed '/^[[:space:]]*$/d' | sed -n '1,8p' | tr '\n' ' ' |
+              sed -n '1,8p' | tr '\n' ' ' |
                 sed 's/[[:space:]]*$//; s/[[:space:]]\{1,\}/, /g' | cut -c 1-400
             }
 
-            parts=""
-            changed=0
+            state_file="$state_dir/instance-free.list"
+            if [ ! -f "$state_file" ]; then
+              lines "$current" > "$state_file"
+              echo "free-model-watch: instance-free baseline recorded ($(wc -l < "$state_file") models)"
+              exit 0
+            fi
 
-            stage=$(mktemp -d "$state_dir/.stage.XXXXXX")
-            trap 'rm -rf "$stage"' EXIT
-
-            record_source() {
-              local name="$1" current="$2"
-              local state_file previous added removed part
-              state_file="$state_dir/$name.list"
-              if [ ! -f "$state_file" ]; then
-                printf '%s\n' "$current" | sed '/^[[:space:]]*$/d' > "$state_file"
-                echo "free-model-watch: $name baseline recorded ($(printf '%s\n' "$current" | grep -c .) models)"
-                return 0
-              fi
-              previous=$(sed '/^[[:space:]]*$/d' "$state_file" | LC_ALL=C sort -u)
-              added=$(LC_ALL=C comm -13 <(printf '%s\n' "$previous") <(printf '%s\n' "$current") | sed '/^[[:space:]]*$/d')
-              removed=$(LC_ALL=C comm -23 <(printf '%s\n' "$previous") <(printf '%s\n' "$current") | sed '/^[[:space:]]*$/d')
-              if [ -z "$added" ] && [ -z "$removed" ]; then
-                echo "free-model-watch: $name unchanged"
-                return 0
-              fi
-              printf '%s\n' "$current" | sed '/^[[:space:]]*$/d' > "$stage/$name.list"
-              part="• $name:"
-              if [ -n "$added" ]; then
-                part="$part new: $(printf '%s\n' "$added" | compact)"
-              fi
-              if [ -n "$removed" ]; then
-                if [ -n "$added" ]; then
-                  part="$part;"
-                fi
-                part="$part gone: $(printf '%s\n' "$removed" | compact)"
-              fi
-              parts="$parts
-            $part"
-              changed=1
-            }
-
-            record_source "instance-free" "$current"
-
-            if [ "$changed" = 0 ]; then
+            previous=$(sed '/^[[:space:]]*$/d' "$state_file" | sort -u)
+            added=$(comm -13 <(lines "$previous") <(lines "$current"))
+            removed=$(comm -23 <(lines "$previous") <(lines "$current"))
+            if [ -z "$added" ] && [ -z "$removed" ]; then
               echo "free-model-watch: no free-model catalog change"
               exit 0
+            fi
+
+            summary="• instance-free:"
+            if [ -n "$added" ]; then
+              summary="$summary new: $(printf '%s\n' "$added" | compact)"
+            fi
+            if [ -n "$removed" ]; then
+              if [ -n "$added" ]; then
+                summary="$summary;"
+              fi
+              summary="$summary gone: $(printf '%s\n' "$removed" | compact)"
             fi
 
             if [ -f "$state_dir/.free-models.msgid" ]; then
@@ -193,15 +179,12 @@ _: {
               fi
             fi
 
-            if ! mid=$(discord-notify post ":eyes: free-model catalog changed on $HOSTNAME$parts") || [ -z "$mid" ]; then
+            if ! mid=$(discord-notify post ":eyes: free-model catalog changed on $HOSTNAME"$'\n'"$summary") || [ -z "$mid" ]; then
               echo "free-model-watch: announcing the catalog change failed; snapshots kept" >&2
               exit 1
             fi
 
-            for staged in "$stage"/*.list; do
-              [ -f "$staged" ] || continue
-              mv "$staged" "$state_dir/"
-            done
+            lines "$current" > "$state_file"
             printf '%s\n' "$mid" > "$state_dir/.free-models.msgid"
             echo "free-model-watch: catalog change posted ($mid)"
 
@@ -235,7 +218,6 @@ _: {
             wants = [ "network-online.target" ];
             environment = {
               HOSTNAME = config.networking.hostName;
-              DISCORD_CHANNEL_ID = config.modules.services.discordChannelId;
             };
             serviceConfig = {
               Type = "oneshot";
