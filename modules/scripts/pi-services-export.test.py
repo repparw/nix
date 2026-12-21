@@ -34,7 +34,13 @@ class ServicesExport(unittest.TestCase):
         self.database.commit()
 
     def prepare(self):
-        export.prepare(self.source, self.state, os.getuid(), os.getgid())
+        export.prepare(
+            self.source,
+            self.state,
+            os.getuid(),
+            os.getgid(),
+            ["hass/home-assistant_v2.db"],
+        )
         return self.state / "current"
 
     def test_private_readable_export_includes_wal_and_historical_data(self):
@@ -90,7 +96,7 @@ class ServicesExport(unittest.TestCase):
         previous = self.prepare().resolve()
         self.database.close()
         (self.source / "hass/home-assistant_v2.db").unlink()
-        with self.assertRaisesRegex(ValueError, "required Home Assistant database"):
+        with self.assertRaisesRegex(ValueError, "missing required SQLite snapshots"):
             self.prepare()
         self.assertEqual((self.state / "current").resolve(), previous)
 
@@ -99,7 +105,7 @@ class ServicesExport(unittest.TestCase):
         self.database.close()
         (self.source / "hass/home-assistant_v2.db").rename(self.source / "other.db")
         (self.source / "hass/home-assistant_v2.db").write_bytes(b"")
-        with self.assertRaisesRegex(ValueError, "required Home Assistant database"):
+        with self.assertRaisesRegex(ValueError, "missing required SQLite snapshots"):
             self.prepare()
         self.assertEqual((self.state / "current").resolve(), previous)
         self.assertEqual(list(self.state.glob("snapshot-*")), [previous])

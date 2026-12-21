@@ -99,6 +99,11 @@
             ];
             description = "Restic forget arguments, applied only after a complete export and successful upload.";
           };
+          requiredServiceDatabases = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            description = "SQLite files relative to ~/services that must be snapshotted before publishing.";
+          };
           exports = lib.mkOption {
             description = "Native export units run before the scheduled or manual offsite backup.";
             default = { };
@@ -117,7 +122,7 @@
                   statusFile = lib.mkOption {
                     type = lib.types.nullOr lib.types.str;
                     default = null;
-                    description = "Optional producer export manifest validated after the unit finishes.";
+                    description = "Optional SQLite snapshot manifest validated after the unit finishes.";
                   };
                 };
               }
