@@ -2,20 +2,13 @@
 
 cd "$HOME/Documents/obsidian" || exit
 
-note=""
-while IFS= read -r line; do
-    if [ -z "$note" ]; then
-        note="${line#* }"
-    fi
-done < <(
+IFS= read -r -d '' line < <(
     find . -type f -name '*.md' \
         -not -path './.git/*' \
         -not -path './.obsidian/*' \
         -not -path './.trash/*' \
-        -printf '%T@ %p\n' |
-        sort -nr
-)
+        -printf '%T@ %p\0' |
+        sort -zrn
+) || exit 0
 
-[ -n "$note" ] || exit 0
-
-exec nvim -- "$note"
+exec nvim -- "${line#* }"
