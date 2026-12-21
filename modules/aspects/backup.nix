@@ -117,7 +117,7 @@
                   statusFile = lib.mkOption {
                     type = lib.types.nullOr lib.types.str;
                     default = null;
-                    description = "Optional producer quality report; degraded exports must not count as complete.";
+                    description = "Optional producer export manifest validated after the unit finishes.";
                   };
                 };
               }

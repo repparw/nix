@@ -41,6 +41,7 @@
           (lib.optionalAttrs (options ? modules.backup.exports) {
             modules.backup.exports.pi-services = {
               unit = "pi-services-backup.service";
+              statusFile = "${state}/current/.pi-services-export.json";
             };
           })
           (lib.optionalAttrs (options ? modules.backup.paths) {
@@ -60,7 +61,7 @@
           ];
         }
         ''
-          PYTHONDONTWRITEBYTECODE=1 python3 ${../scripts/pi-services-export.test.py} ${../scripts/pi-services-export.py}
+          PYTHONDONTWRITEBYTECODE=1 python3 ${../scripts/pi-services-export.test.py} ${../scripts/pi-services-export.py} ${../scripts/prepare-backup-exports.py}
           touch "$out"
         '';
   };

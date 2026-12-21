@@ -9,10 +9,22 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("export", sys.argv.pop(1))
 export = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(export)
+
+backup_exports_path = (
+    sys.argv.pop(1)
+    if len(sys.argv) > 1 and not sys.argv[1].startswith("-")
+    else str(Path(export.__file__).with_name("prepare-backup-exports.py"))
+)
+backup_spec = importlib.util.spec_from_file_location(
+    "backup_exports", backup_exports_path
+)
+backup_exports = importlib.util.module_from_spec(backup_spec)
+backup_spec.loader.exec_module(backup_exports)
 
 
 class ServicesExport(unittest.TestCase):
@@ -90,6 +102,76 @@ class ServicesExport(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "required Home Assistant database"):
             self.prepare()
         self.assertEqual((self.state / "current").resolve(), previous)
+
+    def run_pi_backup_export(self, run_exporter):
+        report_path = self.root / "offsite.json"
+        declarations = {
+            "pi-services": {
+                "unit": "pi-services-backup.service",
+                "machine": None,
+                "statusFile": str(self.state / "current/.pi-services-export.json"),
+            }
+        }
+        caught = []
+        real_run = subprocess.run
+
+        def fake_systemctl(cmd, *args, **kwargs):
+            if cmd[0] != "systemctl":
+                return real_run(cmd, *args, **kwargs)
+            try:
+                run_exporter()
+            except Exception as error:
+                caught.append(error)
+                raise subprocess.CalledProcessError(1, cmd) from error
+
+        with patch.object(backup_exports.subprocess, "run", side_effect=fake_systemctl):
+            backup_exports.prepare(declarations, report_path)
+        return json.loads(report_path.read_text()), report_path, caught
+
+    def test_real_exporter_and_backup_check_accept_valid_manifest(self):
+        report, report_path, caught = self.run_pi_backup_export(self.prepare)
+        self.assertEqual(caught, [])
+        self.assertEqual(report["status"], "complete")
+        self.assertEqual(report["exports"]["pi-services"]["status"], "complete")
+        backup_exports.check(report_path)
+
+    def test_missing_listed_database_preserves_previous_generation_and_blocks_retention(
+        self,
+    ):
+        previous = self.prepare().resolve()
+        with patch.object(
+            export, "snapshot_database", side_effect=lambda source, dest: None
+        ):
+            report, report_path, caught = self.run_pi_backup_export(self.prepare)
+        self.assertEqual(len(caught), 1)
+        self.assertIsInstance(caught[0], ValueError)
+        self.assertIn("export manifest database missing or empty", str(caught[0]))
+        self.assertEqual((self.state / "current").resolve(), previous)
+        self.assertEqual(list(self.state.glob("snapshot-*")), [previous])
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["exports"]["pi-services"]["status"], "failed")
+        with self.assertRaises(SystemExit):
+            backup_exports.check(report_path)
+
+    def test_empty_listed_database_preserves_previous_generation_and_blocks_retention(
+        self,
+    ):
+        previous = self.prepare().resolve()
+        with patch.object(
+            export,
+            "snapshot_database",
+            side_effect=lambda source, dest: dest.write_bytes(b""),
+        ):
+            report, report_path, caught = self.run_pi_backup_export(self.prepare)
+        self.assertEqual(len(caught), 1)
+        self.assertIsInstance(caught[0], ValueError)
+        self.assertIn("export manifest database missing or empty", str(caught[0]))
+        self.assertEqual((self.state / "current").resolve(), previous)
+        self.assertEqual(list(self.state.glob("snapshot-*")), [previous])
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["exports"]["pi-services"]["status"], "failed")
+        with self.assertRaises(SystemExit):
+            backup_exports.check(report_path)
 
     def test_nonregular_replacement_does_not_block_reader(self):
         fifo = self.source / "replacement"
