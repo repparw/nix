@@ -8,63 +8,39 @@
     homeManager =
       { lib, pkgs, ... }:
       let
+        sortPair =
+          key: by:
+          let
+            suffix = lib.optionalString (lib.elem by [
+              "mtime"
+              "btime"
+              "size"
+            ]) " linemode ${by}";
+          in
+          [
+            {
+              on = [
+                "z"
+                key
+              ];
+              run = "sort ${by} --reverse=no${suffix}";
+            }
+            {
+              on = [
+                "z"
+                (lib.toUpper key)
+              ];
+              run = "sort ${by} --reverse${suffix}";
+            }
+          ];
+
         sortKeymaps =
-          lib.concatMap
-            (
-              {
-                key,
-                by,
-                linemode ? false,
-              }:
-              let
-                suffix = lib.optionalString linemode " linemode ${by}";
-              in
-              [
-                {
-                  on = [
-                    "z"
-                    key
-                  ];
-                  run = "sort ${by} --reverse=no${suffix}";
-                }
-                {
-                  on = [
-                    "z"
-                    (lib.toUpper key)
-                  ];
-                  run = "sort ${by} --reverse${suffix}";
-                }
-              ]
-            )
-            [
-              {
-                key = "m";
-                by = "mtime";
-                linemode = true;
-              }
-              {
-                key = "b";
-                by = "btime";
-                linemode = true;
-              }
-              {
-                key = "e";
-                by = "extension";
-              }
-              {
-                key = "a";
-                by = "alphabetical";
-              }
-              {
-                key = "n";
-                by = "natural";
-              }
-              {
-                key = "s";
-                by = "size";
-                linemode = true;
-              }
-            ];
+          sortPair "m" "mtime"
+          ++ sortPair "b" "btime"
+          ++ sortPair "e" "extension"
+          ++ sortPair "a" "alphabetical"
+          ++ sortPair "n" "natural"
+          ++ sortPair "s" "size";
       in
       {
         services.udiskie = {
