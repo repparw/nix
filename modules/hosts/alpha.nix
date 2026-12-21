@@ -132,7 +132,6 @@
             "/home/containers/backup"
             "/var/lib/bluetooth"
             "/var/lib/fail2ban"
-            "/var/lib/fleet-health"
             "/var/lib/fleet-unit-state"
             "/var/lib/home-state-backup"
             "/var/lib/iwd"
