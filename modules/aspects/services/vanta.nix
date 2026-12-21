@@ -120,7 +120,7 @@
           trap cleanup EXIT
 
           # Keep runtime updates across restarts; reseed when the pinned package changes.
-          install -d -m 0700 "$state_dir"
+          install -d -m 0700 -o root -g root "$state_dir"
 
           if [ ! -f "$state_dir/.package" ] || [ "$(cat "$state_dir/.package")" != "$package_path" ]; then
             cp -f --remove-destination --no-preserve=mode "$package_path"/share/vanta/* "$state_dir/"
@@ -131,6 +131,7 @@
               "$state_dir/osquery-vanta.ext" \
               "$state_dir/vanta-cli"
             chmod 600 "$state_dir/cert.pem"
+            chown -R root:root "$state_dir"
             tmp_pkg="$(mktemp "$state_dir/.package.XXXXXX")"
             printf '%s\n' "$package_path" > "$tmp_pkg"
             mv -f "$tmp_pkg" "$state_dir/.package"
@@ -182,6 +183,7 @@
           if [ -f "$conf_path" ] && [ ! -L "$conf_path" ] && cmp -s "$tmp_conf" "$conf_path"; then
             rm -f "$tmp_conf"
             tmp_conf=""
+            chown root:root "$conf_path"
             chmod 600 "$conf_path"
           else
             mv -f "$tmp_conf" "$conf_path"
