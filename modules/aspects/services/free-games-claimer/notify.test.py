@@ -97,6 +97,31 @@ class NotifyTest(unittest.TestCase):
         self.assertIn("Store gog run failed", self.messages()[0])
         self.assertIn("exit-code", self.messages()[0])
 
+    def test_epic_login_and_captcha_hints_require_vnc_opt_in(self):
+        (self.state / "logs" / "epic-games.status").write_text("1\n")
+        (self.state / "logs" / "epic-games.log").write_text(
+            "Not signed in anymore\nCAPTCHA challenge\n"
+        )
+        self.assertEqual(self.run_notify(service_result="exit-code").returncode, 0)
+        msg = self.messages()[0]
+        self.assertIn("epic-games needs login: rerun with FGC_ENABLE_VNC=1,", msg)
+        self.assertIn(
+            "epic-games encountered a captcha: rerun with FGC_ENABLE_VNC=1,", msg
+        )
+        self.assertNotIn("SHOW=1", msg)
+
+    def test_gog_expired_session_and_captcha_hints_include_show(self):
+        (self.state / "logs" / "gog.status").write_text("1\n")
+        (self.state / "logs" / "gog.log").write_text(
+            "GOG: saved session expired; headed login required.\nCAPTCHA challenge\n"
+        )
+        self.assertEqual(self.run_notify(service_result="exit-code").returncode, 0)
+        msg = self.messages()[0]
+        self.assertIn("gog needs login: rerun with FGC_ENABLE_VNC=1 and SHOW=1,", msg)
+        self.assertIn(
+            "gog encountered a captcha: rerun with FGC_ENABLE_VNC=1 and SHOW=1,", msg
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
