@@ -36,7 +36,7 @@
             fillColor = "black";
 
             wallpaper = pkgs.runCommand "dimmed-wallpaper.jpg" { } ''
-              ${lib.getExe' pkgs.imagemagick "convert"} "${inputImage}" -brightness-contrast ${toString brightness},${toString contrast} -fill ${fillColor} $out
+              ${lib.getExe pkgs.imagemagick} "${inputImage}" -brightness-contrast ${toString brightness},${toString contrast} -fill ${fillColor} $out
             '';
           in
           {
