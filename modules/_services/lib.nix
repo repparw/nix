@@ -90,8 +90,6 @@ let
     "http://${target}";
 
   backupServices = cfg: lib.filterAttrs (_: service: service.backup != null) cfg.definitions;
-
-  backupMountUnit = name: "home-containers-backup-${name}.mount";
 in
 {
   inherit serviceUrl;
@@ -163,13 +161,15 @@ in
   containerBackupAfters =
     cfg:
     lib.mapAttrs' (
-      name: _: lib.nameValuePair "container@${name}" { after = [ (backupMountUnit name) ]; }
+      name: _:
+      lib.nameValuePair "container@${name}" {
+        after = [ "home-containers-backup-${name}.mount" ];
+      }
     ) (backupServices cfg);
 
   mkContainer =
     {
       cfg,
-      hostAddress ? null,
       privateUsers ? null,
       bindMounts ? { },
       allowedDevices ? [ ],
@@ -180,14 +180,16 @@ in
       extraOptions ? { },
       imports ? [ ],
     }:
-    let
-      effectiveHost = if hostAddress != null then hostAddress else "${cfg.bridgePrefix}.1";
-    in
     {
       autoStart = true;
       privateNetwork = true;
-      hostAddress = lib.mkDefault effectiveHost;
-      inherit extraFlags;
+      hostAddress = lib.mkDefault "${cfg.bridgePrefix}.1";
+      inherit
+        bindMounts
+        allowedDevices
+        extraFlags
+        forwardPorts
+        ;
       config =
         { pkgs, ... }@args:
         {
@@ -196,7 +198,7 @@ in
             {
               services = serviceConfig;
               networking.useHostResolvConf = false;
-              networking.nameservers = lib.mkDefault [ effectiveHost ];
+              networking.nameservers = lib.mkDefault [ "${cfg.bridgePrefix}.1" ];
               system.stateVersion = "26.05";
             }
             (if builtins.isFunction extraConfig then extraConfig args else extraConfig)
@@ -204,9 +206,6 @@ in
         };
     }
     // lib.optionalAttrs (privateUsers != null) { inherit privateUsers; }
-    // lib.optionalAttrs (bindMounts != { }) { inherit bindMounts; }
-    // lib.optionalAttrs (allowedDevices != [ ]) { inherit allowedDevices; }
-    // lib.optionalAttrs (forwardPorts != [ ]) { inherit forwardPorts; }
     // extraOptions;
 
   mkBackupJob =
@@ -217,10 +216,6 @@ in
       filePattern,
       createBackup,
       owner ? null,
-      group ? owner,
-      retention ? 7,
-      onCalendar ? null,
-      randomizedDelaySec ? "30min",
       serviceConfig ? { },
     }:
     let
@@ -235,14 +230,14 @@ in
           cd "${backupDir}"
           find . -maxdepth 1 -type f -name '${filePattern}' -printf '%T@ %p\0' \
             | sort -z -rn \
-            | tail -z -n +${toString (retention + 1)} \
+            | tail -z -n +8 \
             | cut -z -d ' ' -f 2- \
             | xargs -0 -r rm -v
         '';
       };
 
       installBackupDir = lib.optionalAttrs (owner != null) {
-        ExecStartPre = "+${lib.getExe' pkgs.coreutils "install"} -d -m 0750 -o ${owner} -g ${group} ${backupDir}";
+        ExecStartPre = "+${lib.getExe' pkgs.coreutils "install"} -d -m 0750 -o ${owner} -g ${owner} ${backupDir}";
       };
     in
     {
@@ -255,19 +250,6 @@ in
         }
         // installBackupDir
         // serviceConfig;
-        wantedBy = [ ];
-      };
-
-      systemd.timers = lib.optionalAttrs (onCalendar != null) {
-        "${name}-backup" = {
-          description = "Run ${description} backup";
-          wantedBy = [ "timers.target" ];
-          timerConfig = {
-            OnCalendar = onCalendar;
-            Persistent = true;
-            RandomizedDelaySec = randomizedDelaySec;
-          };
-        };
       };
     };
 }
