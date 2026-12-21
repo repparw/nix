@@ -3,6 +3,8 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
+import subprocess
 import tarfile
 from pathlib import Path
 from uuid import UUID
@@ -10,21 +12,138 @@ from uuid import UUID
 MAGIC = b"SQLite format 3\0"
 src = Path(os.environ["WF_SRC"]).resolve(strict=True)
 key = Path(os.environ["WF_KEY"])
-stage = Path(os.environ["WF_STAGE"])
+stage = Path(os.environ["WF_STAGE"]).resolve()
 data_stage = stage / "data"
 data_stage.mkdir(mode=0o700)
 
 
-def read_optional(path):
+def open_relative_dir(relative_dir):
+    """Pin each directory under WF_SRC without following symlinks."""
+    if relative_dir.is_absolute():
+        raise RuntimeError(f"path escapes Wealthfolio source directory: {relative_dir}")
+    descriptor = os.open(src, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        return path.read_bytes()
+        for component in relative_dir.parts:
+            if component in ("", "."):
+                continue
+            if component == "..":
+                raise RuntimeError(
+                    f"path escapes Wealthfolio source directory: {relative_dir}"
+                )
+            child = os.open(
+                component,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                dir_fd=descriptor,
+            )
+            os.close(descriptor)
+            descriptor = child
+        return descriptor
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def open_regular_file(relative):
+    if relative.is_absolute() or not relative.name or relative.name in (".", ".."):
+        raise RuntimeError(f"invalid relative path in Wealthfolio source: {relative}")
+    parent = open_relative_dir(relative.parent)
+    try:
+        fd = os.open(
+            relative.name,
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            dir_fd=parent,
+        )
+    finally:
+        os.close(parent)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise RuntimeError(
+                f"non-regular file in Wealthfolio source: {src / relative}"
+            )
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd, st
+
+
+def read_regular_file(relative):
+    fd, _ = open_regular_file(relative)
+    with os.fdopen(fd, "rb") as fh:
+        return fh.read()
+
+
+def read_optional(relative):
+    try:
+        return read_regular_file(relative)
     except FileNotFoundError:
         return None
 
 
+def copy_regular_file(relative, dst_file):
+    fd, st = open_regular_file(relative)
+    with os.fdopen(fd, "rb") as src_fh, dst_file.open("wb") as dst_fh:
+        shutil.copyfileobj(src_fh, dst_fh)
+    os.utime(dst_file, ns=(st.st_atime_ns, st.st_mtime_ns))
+    os.chmod(dst_file, stat.S_IMODE(st.st_mode))
+
+
+def snapshot_database(relative, dst_file):
+    if relative.is_absolute() or not relative.name or relative.name in (".", ".."):
+        raise RuntimeError(f"invalid relative path in Wealthfolio source: {relative}")
+    parent = open_relative_dir(relative.parent)
+    try:
+        fd = os.open(
+            relative.name,
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            dir_fd=parent,
+        )
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise RuntimeError(
+                    f"non-regular file in Wealthfolio source: {src / relative}"
+                )
+        except BaseException:
+            os.close(fd)
+            raise
+        with os.fdopen(fd, "rb") as fh:
+            if fh.read(16) != MAGIC:
+                raise RuntimeError(
+                    f"unsupported non-plaintext SQLite database (SQLCipher?): {src / relative}"
+                )
+        escaped_dst = str(dst_file).replace("'", "''")
+        # A pinned directory plus SQLite's NOFOLLOW flag prevents the database
+        # being swapped for a privileged external symlink between checks.
+        subprocess.run(
+            [
+                "sqlite3",
+                "-readonly",
+                "-nofollow",
+                "-noinit",
+                "-batch",
+                "-cmd",
+                ".timeout 30000",
+                f"./{relative.name}",
+                f"VACUUM INTO '{escaped_dst}';",
+            ],
+            cwd=f"/proc/self/fd/{parent}",
+            pass_fds=(parent,),
+            check=True,
+            timeout=120,
+        )
+    finally:
+        os.close(parent)
+    with closing(
+        sqlite3.connect(dst_file.as_uri() + "?mode=ro&immutable=1", uri=True)
+    ) as chk:
+        if chk.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise RuntimeError(f"SQLite quick_check failed: {dst_file}")
+
+
 metadata = {
-    Path("profiles.json"): (src / "profiles.json").read_bytes(),
-    Path("secrets.json"): read_optional(src / "secrets.json"),
+    Path("profiles.json"): read_regular_file(Path("profiles.json")),
+    Path("secrets.json"): read_optional(Path("secrets.json")),
 }
 key_bytes = key.read_bytes()
 if not key_bytes:
@@ -62,6 +181,10 @@ snapshots = set()
 for root, dirs, files in os.walk(src):
     rel_root = Path(root).relative_to(src)
     dirs[:] = [d for d in dirs if d not in ("scratch", "backups")]
+    for d in dirs:
+        dir_path = Path(root) / d
+        if dir_path.is_symlink():
+            raise RuntimeError(f"symlinked directory in Wealthfolio source: {dir_path}")
     (data_stage / rel_root).mkdir(parents=True, exist_ok=True)
     for name in files:
         if name.endswith(("-wal", "-shm", "-journal")):
@@ -69,34 +192,18 @@ for root, dirs, files in os.walk(src):
         relative = rel_root / name
         if relative in metadata:
             continue
-        src_file = Path(root) / name
         dst_file = data_stage / relative
         if relative in expected or name.endswith(".db"):
-            if src_file.resolve().relative_to(src) != relative:
-                raise RuntimeError("database path is not local to its archive location")
-            with src_file.open("rb") as fh:
-                if fh.read(16) != MAGIC:
-                    raise RuntimeError(
-                        f"unsupported non-plaintext SQLite database (SQLCipher?): {src_file}"
-                    )
-            with closing(
-                sqlite3.connect(f"file:{src_file}?mode=ro", uri=True, timeout=30)
-            ) as conn:
-                conn.execute("VACUUM INTO ?", (str(dst_file),))
-            with closing(
-                sqlite3.connect(f"file:{dst_file}?mode=ro&immutable=1", uri=True)
-            ) as chk:
-                if chk.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-                    raise RuntimeError(f"SQLite quick_check failed: {dst_file}")
+            snapshot_database(relative, dst_file)
             snapshots.add(relative)
         else:
-            shutil.copy2(src_file, dst_file)
+            copy_regular_file(relative, dst_file)
 
 if not expected <= snapshots:
     raise RuntimeError("archive is missing a registered Wealthfolio database snapshot")
 
 for relative, contents in metadata.items():
-    if read_optional(src / relative) != contents:
+    if read_optional(relative) != contents:
         raise RuntimeError("Wealthfolio registry or vault changed during export")
     if contents is not None:
         (data_stage / relative).write_bytes(contents)
