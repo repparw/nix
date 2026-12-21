@@ -3,11 +3,6 @@
   ...
 }:
 {
-  flake-file.inputs.nixcord = {
-    url = "github:FlameFlag/nixcord";
-    inputs.nixpkgs.follows = "nixpkgs";
-  };
-
   den.aspects.gui.provides.guiApps = {
     nixos =
       { pkgs, ... }:
@@ -26,7 +21,13 @@
         ...
       }:
       {
+        home.backup.paths = [
+          ".config/godot"
+          ".config/discord/settings.json"
+        ];
+
         home.packages = with pkgs; [
+          discord
           godot
           tasks-org
           zapfast
@@ -93,12 +94,6 @@
                 "<period>" = "next";
               };
             };
-          };
-
-          nixcord = {
-            enable = true;
-            discord.enable = false;
-            vesktop.enable = true;
           };
 
           element-desktop = {

@@ -1,10 +1,22 @@
 {
   den,
+  inputs,
   lib,
-  pkgs,
   ...
 }:
 {
+  flake-file.inputs = {
+    fromYaml.follows = "stylix/base16/fromYaml";
+    t3code-sums = {
+      url = "file+https://github.com/pingdotgg/t3code/releases/latest/download/SHA256SUMS";
+      flake = false;
+    };
+    t3code-linux = {
+      url = "file+https://github.com/pingdotgg/t3code/releases/latest/download/latest-linux.yml";
+      flake = false;
+    };
+  };
+
   den.aspects.ai.provides.t3code = {
     # The Stylix theme is a style concern, but it follows this application.
     includes = [
@@ -13,8 +25,43 @@
       ) den.aspects.style.provides.t3code-theme)
     ];
 
-    provides.to-hosts.nixos = {
+    provides.to-hosts.nixos = { pkgs, ... }: {
+      nixpkgs.overlays = [
+        (final: _: {
+          t3code = if final.stdenv.hostPlatform.isx86_64 then final.t3code-desktop else final.t3code-cli;
+          inherit
+            (final.callPackage ../../_packages/t3code.nix {
+              fromYaml = import (inputs.fromYaml + "/fromYaml.nix") { inherit lib; };
+              sums = inputs.t3code-sums;
+              linux = inputs.t3code-linux;
+            })
+            t3code-cli
+            t3code-desktop
+            ;
+        })
+      ];
+      # The server downloads chrome-headless-shell at runtime.
       programs.nix-ld.enable = true;
+      programs.nix-ld.libraries = with pkgs; [
+        alsa-lib
+        at-spi2-core
+        dbus
+        expat
+        glib
+        libgbm
+        libgcc
+        libx11
+        libxcb
+        libxcomposite
+        libxdamage
+        libxext
+        libxfixes
+        libxkbcommon
+        libxrandr
+        nspr
+        nss
+        systemdLibs
+      ];
     };
 
     homeManager =
@@ -27,6 +74,16 @@
       }:
       let
         json5 = pkgs.python3Packages.toPythonApplication pkgs.python3Packages.json5;
+
+        bashEnv = pkgs.writeText "t3code-bash-env" ''
+          # Pass through launcher scripts and activate once in the command shell.
+          [[ -n ''${BASH_EXECUTION_STRING-} ]] || return 0
+          unset BASH_ENV
+          # direnv sets DIRENV_WATCHES before it starts Bash to evaluate an .envrc.
+          [[ -v DIRENV_WATCHES && ! -v DIRENV_DIR ]] && return 0
+          # Even a blocked .envrc can emit the commands to unload the previous directory.
+          eval "$(${lib.getExe config.programs.direnv.package} export bash)"
+        '';
 
         antigravity = {
           driver = "antigravity";
@@ -107,7 +164,8 @@
             else
               caches='{}'
             fi
-            result=$(({ ${curl} -fsS -m 60 https://models.dev/api.json 2>/dev/null || echo '{}'; }) \
+            catalog=$(${curl} -fsS -m 5 https://models.dev/api.json 2>/dev/null) || catalog='{}'
+            result=$(printf '%s' "$catalog" \
               | ${jq} -c --argjson caches "$caches" --argjson drivers ${driversJson} -f ${modelHidesJq} 2>/dev/null) || result=
             if [ -n "''${result:-}" ]; then
               tmp=$(mktemp "$settings.XXXXXX")
@@ -128,6 +186,52 @@
           ''
         );
 
+        # Recover T3 threads and their attachments. A new provider session can
+        # consume that history without restoring native session stores or login files.
+        home.backup.paths = [
+          ".t3/workflows"
+          ".t3/userdata/statev2.sqlite"
+          ".t3/userdata/statev2.sqlite-wal"
+          ".t3/userdata/statev2.sqlite-journal"
+          ".t3/userdata/attachments"
+          ".t3/userdata/environment-id"
+          ".t3/userdata/settings.json"
+          ".t3/userdata/client-settings.json"
+          ".t3/userdata/keybindings.json"
+          ".t3/userdata/themes"
+          ".config/opencode/opencode.jsonc"
+          ".config/opencode/plugins"
+          ".config/codex/config.toml"
+        ];
+        home.backup.excludes = [
+          ".config/opencode/plugins/*.hm-backup"
+          ".config/opencode/plugins/*.hold"
+        ];
+
+        programs.codex = {
+          enable = true;
+          package = null;
+          mutableSettings = true;
+          settings.apps."connector_76869538009648d5b282a4bb21c3d157".enabled = false;
+          settings.features.omit_skill_descriptions = false;
+        };
+
+        programs.opencode = {
+          enable = true;
+          mutableSettings = true;
+          settings = {
+            disabled_providers = [ "opencode-go" ];
+            permission = {
+              "*" = {
+                "*" = "allow";
+              };
+              "browse_*" = {
+                "*" = "ask";
+              };
+            };
+          };
+        };
+
         programs.t3code = {
           enable = true;
           enableMcpIntegration = true;
@@ -141,6 +245,7 @@
         systemd.user.services.t3code.Service.EnvironmentFile = [
           (pkgs.writeText "t3code-environment" ''
             CODEX_HOME=${config.xdg.configHome}/codex
+            ${lib.optionalString config.programs.direnv.enable "BASH_ENV=${bashEnv}"}
           '')
           osConfig.sops.secrets.instaboxEnv.path
         ];
@@ -160,6 +265,7 @@
     let
       launcher = pkgs.writeShellScriptBin "t3code-desktop-connect" ''
         export CODEX_HOME=${lib.escapeShellArg config.home.sessionVariables.CODEX_HOME}
+        export T3CODE_DESKTOP_LAUNCHER_PATH="$0"
         exec ${lib.getExe' config.programs.t3code.package "t3code-desktop"} "$@"
       '';
     in
@@ -168,9 +274,6 @@
 
       # Browsers resolve URL schemes through GIO, which only consults
       # `mimeinfo.cache` associations when `mimeapps.list` names a default.
-      # The app's own `xdg-mime default` call is skipped while Electron runs
-      # unpackaged, so declare the handler instead of relying on runtime
-      # registration.
       xdg.mimeApps = {
         enable = true;
         defaultApplications."x-scheme-handler/t3code" = "t3code.desktop";

@@ -4,10 +4,6 @@
   outputs = inputs: inputs.flake-parts.lib.mkFlake { inherit inputs; } (inputs.import-tree ./modules);
 
   inputs = {
-    cursor-plugins = {
-      url = "github:cursor/plugins";
-      flake = false;
-    };
     den.url = "github:denful/den/latest";
     firefox-addons = {
       url = "github:petrkozorezov/firefox-addons-nix";
@@ -25,6 +21,11 @@
       url = "github:numtide/flake-utils";
       inputs.systems.follows = "systems";
     };
+    free-games-claimer = {
+      url = "github:repparw/free-games-claimer/fleet";
+      flake = false;
+    };
+    fromYaml.follows = "stylix/base16/fromYaml";
     git-hooks = {
       url = "github:cachix/git-hooks.nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -34,7 +35,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     hermes-agent = {
-      url = "github:NousResearch/hermes-agent/v1.0.3";
+      url = "github:NousResearch/hermes-agent";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     home-manager = {
@@ -46,16 +47,8 @@
       flake = false;
     };
     import-tree.url = "github:vic/import-tree";
-    mattpocock-skills = {
-      url = "github:mattpocock/skills";
-      flake = false;
-    };
     nix-index-database = {
       url = "github:nix-community/nix-index-database";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    nixcord = {
-      url = "github:FlameFlag/nixcord";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";
@@ -75,6 +68,10 @@
         nixvim.follows = "nixvim";
       };
     };
+    personal-skills = {
+      url = "github:repparw/skills";
+      flake = false;
+    };
     sops-nix = {
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -88,6 +85,14 @@
       };
     };
     systems.url = "github:nix-systems/default";
+    t3code-linux = {
+      url = "file+https://github.com/pingdotgg/t3code/releases/latest/download/latest-linux.yml";
+      flake = false;
+    };
+    t3code-sums = {
+      url = "file+https://github.com/pingdotgg/t3code/releases/latest/download/SHA256SUMS";
+      flake = false;
+    };
     wallpapers = {
       url = "github:repparw/wallpapers";
       flake = false;

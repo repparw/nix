@@ -1,15 +1,17 @@
-import { appendFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 // Caller-side policy for generic extra builds. revision-validation only
 // executes the JSON this planner emits; automation branch names and the
-// native Hermes attributes are translated here, not in the reusable workflow.
+// native package attributes are translated here, not in the reusable workflow.
 const runners = new Set(['ubuntu-24.04', 'ubuntu-24.04-arm']);
 
 // Build the fleet's selected, patched Hermes derivations natively on each
 // target architecture (Epsilon's server package on aarch64-linux and
 // Alpha's desktop package on x86_64-linux), not stubbed NixOS toplevels.
-export const hermesBuilds = [
+const hermesBuilds = [
   {
     name: 'hermes-epsilon-server',
     runner: 'ubuntu-24.04-arm',
@@ -31,16 +33,8 @@ export function upstreamBuilds(list) {
     builds.push({
       name: `upstream-${watcher}-x86`,
       runner: 'ubuntu-24.04',
-      command: `python3 .github/scripts/upstream-validate.py ${watcher} --architecture x86`,
+      command: `python3 .github/scripts/upstream-validate.py ${watcher}`,
     });
-    // Only the split CLI cleanup has an additional ARM validator.
-    if (watcher === 't3code-split') {
-      builds.push({
-        name: `upstream-${watcher}-arm`,
-        runner: 'ubuntu-24.04-arm',
-        command: `python3 .github/scripts/upstream-validate.py ${watcher} --architecture arm`,
-      });
-    }
   }
   return builds;
 }
@@ -75,14 +69,40 @@ export function parseExtraBuilds(raw) {
   });
 }
 
-export function extraBuildsForEvent({ eventName, headRef = '', extraBuilds = '' } = {}) {
+export function extraBuildsForEvent({ eventName, headRef = '', extraBuilds = '', inputChanged = () => false, paths = [] } = {}) {
   if (eventName === 'workflow_dispatch') return parseExtraBuilds(extraBuilds);
   if (eventName !== 'pull_request') return [];
-  if (headRef === 'automation/hermes-stable') return hermesBuilds.map(build => ({ ...build }));
-  if (headRef.startsWith('automation/upstream-')) {
-    return upstreamBuilds(headRef.slice('automation/upstream-'.length));
+  const builds = inputChanged('hermes-agent') ? [...hermesBuilds] : [];
+  if (inputChanged('t3code-linux') || inputChanged('t3code-sums') || paths.includes('modules/_packages/t3code.nix')) {
+    for (const [host, variant, runner] of [
+      ['alpha', 'desktop', 'ubuntu-24.04'],
+      ['epsilon', 'cli', 'ubuntu-24.04-arm'],
+    ]) {
+      const attr = `.#nixosConfigurations.${host}.config.home-manager.users.repparw.programs.t3code.package`;
+      builds.push({
+        name: `t3code-${host}-${variant}`,
+        runner,
+        command: `nix build --no-link --print-build-logs --no-update-lock-file "${attr}"`,
+      });
+    }
   }
-  return [];
+  if (headRef.startsWith('automation/upstream-')) {
+    builds.push(...upstreamBuilds(headRef.slice('automation/upstream-'.length)));
+  }
+  return builds;
+}
+
+function changesInMerge(headRef) {
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+  const paths = git('diff', '--name-only', 'HEAD^1', 'HEAD').trim().split('\n');
+  if (headRef === 'automation/flake-lock' && (paths.length !== 1 || paths[0] !== 'flake.lock')) {
+    throw new Error('The lock updater may only change flake.lock');
+  }
+  const base = JSON.parse(git('show', 'HEAD^1:flake.lock'));
+  const candidate = JSON.parse(readFileSync('flake.lock', 'utf8'));
+  const locked = (lock, name) => lock.nodes[lock.nodes[lock.root].inputs[name]]?.locked;
+  const inputChanged = name => !isDeepStrictEqual(locked(base, name), locked(candidate, name));
+  return { paths, inputChanged };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -90,6 +110,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const builds = extraBuildsForEvent({
       eventName: process.env.EVENT_NAME,
       headRef: process.env.HEAD_REF ?? '',
+      ...(process.env.EVENT_NAME === 'pull_request' && changesInMerge(process.env.HEAD_REF)),
       extraBuilds: process.env.EXTRA_BUILDS_INPUT ?? '',
     });
     const output = `extra_builds=${JSON.stringify(builds)}\n`;

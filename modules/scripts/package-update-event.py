@@ -12,7 +12,6 @@ import hashlib
 import json
 import os
 import re
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -37,7 +36,6 @@ RELEVANT = (
     "neovim",
     "heroic",
     "jellyfin",
-    "authelia",
 )
 
 HOSTS = ("alpha", "pi", "epsilon")

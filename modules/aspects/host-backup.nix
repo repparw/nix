@@ -10,7 +10,6 @@
             "/etc"
             "/boot"
             "/root"
-            "/home/repparw"
             "/var/lib/nixos"
             "/var/lib/nixos-containers"
             "/var/lib/systemd/timers"

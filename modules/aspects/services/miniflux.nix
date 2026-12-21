@@ -272,7 +272,6 @@ in
 
         containers.miniflux = servicesLib.mkContainer {
           inherit cfg;
-          name = "miniflux";
           extraOptions.timeoutStartSec = "10min";
           bindMounts = {
             "/var/lib/postgresql" = {
@@ -290,6 +289,9 @@ in
               config = {
                 BASE_URL = "https://${service.hostname}.${cfg.domain}";
                 LISTEN_ADDR = "0.0.0.0:${toString service.port}";
+                AUTH_PROXY_HEADER = "Remote-User";
+                AUTH_PROXY_USER_CREATION = 0;
+                TRUSTED_REVERSE_PROXY_NETWORKS = "${config.containers.miniflux.hostAddress}/32";
                 CREATE_ADMIN = 0;
                 CLEANUP_FREQUENCY_HOURS = 24;
                 POLLING_PARSING_ERROR_LIMIT = 0;

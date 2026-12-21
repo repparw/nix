@@ -2,7 +2,6 @@
 {
   den.aspects.fleet-unit-state.nixos =
     {
-      config,
       lib,
       pkgs,
       ...
@@ -13,7 +12,6 @@
         name = "fleet-unit-snapshot";
         runtimeInputs = with pkgs; [
           coreutils
-          findutils
           gawk
           systemd
         ];
@@ -24,39 +22,27 @@
         runtimeInputs = [ pkgs.coreutils ];
         text = builtins.readFile ./fleet-unit-state/record.sh;
       };
-      trackedJobs = [
-        "restic-backups-offsite"
-      ]
-      ++ config.modules.fleet-unit-state.retainedJobs
-      ++ map (name: "rsync-job-${name}") (lib.attrNames config.services.rsync.jobs);
     in
     {
-      options.modules.fleet-unit-state.retainedJobs = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ ];
-        description = "Additional one-shot services whose failed result is retained until a successful rerun";
-      };
       options.modules.fleet-unit-state.snapshot = lib.mkOption {
         type = lib.types.package;
         readOnly = true;
-        description = "Local failed units and retained scheduled job failures";
+        description = "Local failed systemd units";
       };
       options.modules.fleet-unit-state.record = lib.mkOption {
         type = lib.types.package;
         readOnly = true;
-        description = "Completion hook that retains a unit's last failed result";
+        description = "Completion hook that records a unit's last successful run timestamp";
       };
       config = {
         modules.fleet-unit-state.snapshot = snapshot;
         modules.fleet-unit-state.record = record;
         environment.systemPackages = [ snapshot ];
         systemd.tmpfiles.rules = [ "d ${stateDir} 0700 root root -" ];
-        systemd.services = lib.genAttrs trackedJobs (_: {
-          serviceConfig = {
-            ExecStopPost = [ "+${lib.getExe record} %n" ];
-            ReadWritePaths = [ stateDir ];
-          };
-        });
+        systemd.services.restic-backups-offsite.serviceConfig = {
+          ExecStopPost = [ "+${lib.getExe record} %n" ];
+          ReadWritePaths = [ stateDir ];
+        };
         modules.persistence.directories = [
           {
             directory = stateDir;

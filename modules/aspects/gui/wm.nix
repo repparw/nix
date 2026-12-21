@@ -8,6 +8,12 @@
     homeManager =
       { pkgs, ... }:
       {
+        home.backup.paths = [
+          ".config/vicinae/settings.json"
+          ".local/share/vicinae/metadata.json"
+          ".local/share/vicinae/script-metadata.json"
+        ];
+
         home.packages = with pkgs; [
           wl-clipboard
           nautilus
@@ -57,13 +63,6 @@
             longitude = -59.8;
           };
 
-          swaync = {
-            enable = true;
-            settings = {
-              timeout-critical = 300;
-              notification-window-preferred-output = "HDMI-A-1";
-            };
-          };
           playerctld.enable = true;
         };
 
@@ -88,32 +87,16 @@
                 right = [
                   "Tray"
                   "Settings"
-                  "CustomNotifications"
+                  "Notifications"
                 ];
+              };
+              notifications = {
+                toast_timeout = 5000;
+                toast_position = "TopRight";
               };
               tempo = {
                 clock_format = "%a %d %b %R";
                 weather_indicator = "None";
-              };
-              CustomModule = [
-                {
-                  name = "CustomNotifications";
-                  icon = "";
-                  command = "swaync-client -t -sw";
-                  listen_cmd = "swaync-client -swb";
-                  alert = ".*notification";
-                }
-              ];
-              settings = {
-                CustomButton = [
-                  {
-                    name = "Night Light";
-                    icon = "";
-                    command = "systemctl --user toggle wlsunset";
-                    status_command = "systemctl --user is-active wlsunset";
-                    tooltip = "Toggle wlsunset night light";
-                  }
-                ];
               };
               appearance = {
                 style = "Islands";

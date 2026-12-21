@@ -14,15 +14,13 @@ Implementation belongs in [auto-upgrade.nix](../../modules/aspects/auto-upgrade.
 and the owning Nix modules. This page records failure semantics that cannot
 safely be inferred from a successful exit code or a Nix generation.
 
-## Retained failures and health
+## Failed units and health
 
-A failed scheduled job leaves evidence in `/var/lib/fleet-unit-state/` until
-the job succeeds. `systemctl reset-failed` does not clear that evidence.
-A missing success stamp means the job has never been observed succeeding,
-not that it is healthy.
+Failed units are reported from live systemd state (`systemctl list-units --state=failed`);
+historical failure tracking across reboots lives in Grafana. A missing backup
+success stamp (`/var/lib/fleet-unit-state/.success/restic-backups-offsite.service`)
+means the job has never been observed succeeding, not that it is healthy.
 
-`fleet health probe --strict` measures deployment readiness; it does not
-require Grafana Cloud availability or unrelated scheduled jobs to pass.
 Missing telemetry and unreachable hosts are _unknown_, not green. Consult
 [monitoring](monitoring.md) before deciding an alert has been resolved.
 
@@ -32,16 +30,10 @@ A successful Restic upload does not guarantee a complete application restore.
 Failed or degraded exports must not allow retention pruning. Earlier complete
 Restic snapshots remain available even when an export fails.
 
-Alpha backs up curated ordinary home files directly, but live SQLite databases
-need consistent snapshots because their WAL files may contain committed changes.
-SQLite snapshots use tmpfs to avoid unnecessary SSD writes; they disappear on
-reboot. If a database cannot be refreshed, the backup may contain a last
-verified copy or omit it and is reported as degraded. The normal daily backup
-schedule provides the next attempt.
-
-OpenTofu state is read live, so avoid overlapping a manual state change with a
-backup. Helium intentionally excludes cookies, caches, and tracking state:
-restoring its selected files will not restore website logins.
+Alpha uses a read-only Btrfs snapshot so SQLite databases and their WAL files
+come from the same point in time. See [host recovery](host-recovery.md) for
+archive paths and SQLite recovery. Helium coverage includes bookmarks and
+sessions. Expect to sign in to websites again after restoring Helium.
 
 The Nix configuration and export scripts define backup selection and behavior.
 Use [host recovery](host-recovery.md) and
@@ -51,8 +43,8 @@ Use [host recovery](host-recovery.md) and
 
 Hosts trust the `deploy` branch. Only CI should advance it to a validated
 commit on `main`. Promotion does not wait for Cachix because `main-packages`
-filters pushes by path and starts after lock updates finish. A cache miss
-can make a host build locally.
+runs asynchronously on path-filtered pushes to `main`. A cache miss can make
+a host build locally.
 
 A failed activation or `sshd`/`tailscaled` health check triggers live-switch
 rollback. Investigate application failures separately.
@@ -61,7 +53,6 @@ Inspect a host's upgrade log after a failure:
 
 ```sh
 journalctl -u nixos-upgrade -b --no-pager
-fleet debug alpha
 ```
 
 The [verification skill](../../.agents/skills/verify-fleet-change/SKILL.md)

@@ -54,7 +54,6 @@
         # alongside the profile registry, secrets vault, and encryption key.
         # Publish the complete archive atomically.
         modules = {
-          fleet-unit-state.retainedJobs = [ "wealthfolio-backup" ];
           persistence.directories = [
             {
               directory = "/var/lib/private/wealthfolio";

@@ -95,6 +95,8 @@
         };
       in
       {
+        home.backup.paths = [ ".config/kdeconnect" ];
+
         home.packages = [
           kdeconnect
           sendClipboard

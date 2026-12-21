@@ -5,7 +5,7 @@
 }:
 {
   flake-file.inputs.hermes-agent = {
-    url = "github:NousResearch/hermes-agent/v1.0.3";
+    url = "github:NousResearch/hermes-agent";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
@@ -19,13 +19,10 @@
       den.aspects.persistence
       den.aspects.repparw._.interactive
       den.aspects.host-backup
-      den.aspects.monitoring._.backup
-      den.aspects.activity-tracking._.server
       den.aspects.nixos-services._.edge
       den.aspects.nixos-services._.market-desk
       den.aspects.nixos-services._.hermes
       den.aspects.nixos-services._.grafana-alert-triage
-      den.aspects.nixos-services._.bna-bills
       den.aspects.nixos-services._.automations
       den.aspects.nixos-services._.archisteamfarm
       den.aspects.nixos-services._.paperless
@@ -57,20 +54,6 @@
           tokenFile = config.sops.secrets.grafana-alert-triage-token.path;
         };
 
-        sops.secrets.bnaBillsEnv = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/bna-bills.sops.yaml";
-          restartUnits = [ "bna-bills.service" ];
-        };
-        modules.bna-bills = {
-          enable = true;
-          environmentFile = config.sops.secrets.bnaBillsEnv.path;
-          paperlessMail = {
-            afterUid = 75995;
-            uidValidity = 2;
-            deliver = false;
-          };
-        };
-
         modules.services.bridgePrefix = "10.231.137";
         modules.monitoring.health.disks = [
           {
@@ -80,9 +63,14 @@
           }
         ];
 
-        modules.backup.paths = [ "/home/containers/config" ];
+        modules.backup.paths = [
+          "/home/repparw"
+          "/home/containers/config"
+        ];
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
+
+        services.journald.settings.Journal.SystemMaxUse = "512M";
 
         modules.persistence.directories = [
           {
