@@ -55,6 +55,36 @@
           spawn = command;
         };
         spawn = command: { spawn = command; };
+        noRepeat =
+          bind:
+          bind
+          // {
+            _props = (bind._props or { }) // {
+              repeat = false;
+            };
+          };
+        lockedPlayerctl = title: action: {
+          _props = {
+            allow-when-locked = true;
+            hotkey-overlay-title = title;
+          };
+          spawn = [
+            "playerctl"
+            action
+          ];
+        };
+        fishTerm =
+          title: args: cmd:
+          titledSpawn title (
+            [ "xdg-terminal-exec" ]
+            ++ args
+            ++ [
+              "--"
+              "fish"
+              "-ic"
+              cmd
+            ]
+          );
       in
       {
         home.packages = with pkgs; [
@@ -72,12 +102,22 @@
             ];
             text = ''
               if wl-paste --list-types | grep -q '^image/'; then
-                wl-paste --type image/png | tesseract stdin stdout -l "''${TESSERACT_LANGS:-eng}" | wl-copy
+                cmd=(wl-paste --type image/png)
               else
                 geom=$(slurp -b "#ff000040" -c "#ff0000ff" -w 2) || exit 0
-                grim -g "$geom" -t png - | tesseract stdin stdout -l "''${TESSERACT_LANGS:-eng}" | wl-copy
+                cmd=(grim -g "$geom" -t png -)
               fi
+              "''${cmd[@]}" | tesseract stdin stdout -l "''${TESSERACT_LANGS:-eng}" | wl-copy
             '';
+          })
+
+          (writeShellApplication {
+            name = "niri-open-latest-note";
+            runtimeInputs = [
+              coreutils
+              findutils
+            ];
+            text = builtins.readFile ./niri-open-latest-note.sh;
           })
 
           (writeShellApplication {
@@ -150,31 +190,15 @@
 
               "Mod+B" = titledSpawn "Bluetooth Toggle" [ "bttoggle" ];
               "Mod+C" = titledSpawn "WhatsApp (ZapFast)" [ "zapfast" ];
-              "Mod+D" = {
-                _props = {
-                  repeat = false;
-                  hotkey-overlay-title = "Dictate";
-                };
-                spawn = [ "hex-toggle" ];
-              };
-              "Mod+Shift+D" = {
-                _props = {
-                  repeat = false;
-                  hotkey-overlay-title = "Meeting Transcripts";
-                };
+              "Mod+D" = noRepeat (titledSpawn "Dictate" [ "hex-toggle" ]);
+              "Mod+Shift+D" = noRepeat {
+                _props.hotkey-overlay-title = "Meeting Transcripts";
                 spawn-sh = [ "hex start && hex window show meetings" ];
               };
               "Mod+Shift+V" = titledSpawn "Send Clipboard or Files to Phone" [
                 "kdeconnect-send-clipboard"
               ];
-              "Mod+E" = titledSpawn "File Manager (Terminal)" [
-                "xdg-terminal-exec"
-                "--app-id=filemanager"
-                "--"
-                "fish"
-                "-ic"
-                "yazi"
-              ];
+              "Mod+E" = fishTerm "File Manager (Terminal)" [ "--app-id=filemanager" ] "yazi";
               "Mod+Shift+E" = titledSpawn "File Manager (GUI)" [ "nautilus" ];
               "Mod+F" = titledAction "Maximize" "maximize-window-to-edges";
               "Mod+Alt+F" = titledAction "Toggle Floating" "toggle-window-floating";
@@ -196,9 +220,7 @@
                 "xdg-terminal-exec"
                 "--app-id=notes"
                 "--"
-                "sh"
-                "-c"
-                "cd \"$HOME/Documents/obsidian\" && note=\"$(find . -type f -name '*.md' -not -path './.git/*' -not -path './.obsidian/*' -not -path './.trash/*' -printf '%T@ %p\\n' | sort -nr | head -n1 | cut -d' ' -f2-)\" && exec nvim -- \"$note\""
+                "niri-open-latest-note"
               ];
               "Mod+P" = titledSpawn "Teleprompter" [ "teleprompter" ];
               "Mod+S" = titledSpawn "Scrcpy" [
@@ -206,13 +228,7 @@
                 "-c"
                 "SDL_RENDER_DRIVER=opengl scrcpy --select-tcpip -S"
               ];
-              "Mod+T" = titledSpawn "Top" [
-                "xdg-terminal-exec"
-                "--"
-                "fish"
-                "-ic"
-                "top"
-              ];
+              "Mod+T" = fishTerm "Top" [ ] "top";
               "Mod+Alt+T" = titledSpawn "Grab Text" [ "grabtext" ];
               "Mod+V" = titledSpawn "Clipboard" [
                 "vicinae"
@@ -260,28 +276,9 @@
                 };
                 spawn-sh = "loginctl lock-session && sleep 3 && niri msg action power-off-monitors";
               };
-              "Mod+U" = titledSpawn "Update System" [
-                "xdg-terminal-exec"
-                "--hold"
-                "--"
-                "fish"
-                "-ic"
-                "nrsu"
-              ];
-              "Mod+R" = titledSpawn "Raspberry Pi" [
-                "xdg-terminal-exec"
-                "--"
-                "fish"
-                "-ic"
-                "rpi"
-              ];
-              "Mod+Alt+R" = titledSpawn "VPS" [
-                "xdg-terminal-exec"
-                "--"
-                "fish"
-                "-ic"
-                "eps"
-              ];
+              "Mod+U" = fishTerm "Update System" [ "--hold" ] "nrsu";
+              "Mod+R" = fishTerm "Raspberry Pi" [ ] "rpi";
+              "Mod+Alt+R" = fishTerm "VPS" [ ] "eps";
               "Mod+Comma" = titledSpawn "Show Layout" [
                 "ndrop"
                 "-c"
@@ -301,54 +298,12 @@
                 _props.hotkey-overlay-title = "Screenshot Area";
                 screenshot._props.show-pointer = false;
               };
-              "Ctrl+Print" = {
-                _props = {
-                  repeat = false;
-                  hotkey-overlay-title = "Annotate";
-                };
-                spawn = [ "hex-annotate-toggle" ];
-              };
+              "Ctrl+Print" = noRepeat (titledSpawn "Annotate" [ "hex-annotate-toggle" ]);
 
-              XF86AudioPlay = {
-                _props = {
-                  allow-when-locked = true;
-                  hotkey-overlay-title = "Play/Pause";
-                };
-                spawn = [
-                  "playerctl"
-                  "play-pause"
-                ];
-              };
-              XF86AudioPause = {
-                _props = {
-                  allow-when-locked = true;
-                  hotkey-overlay-title = "Play/Pause";
-                };
-                spawn = [
-                  "playerctl"
-                  "play-pause"
-                ];
-              };
-              XF86AudioNext = {
-                _props = {
-                  allow-when-locked = true;
-                  hotkey-overlay-title = "Next Track";
-                };
-                spawn = [
-                  "playerctl"
-                  "next"
-                ];
-              };
-              XF86AudioPrev = {
-                _props = {
-                  allow-when-locked = true;
-                  hotkey-overlay-title = "Previous Track";
-                };
-                spawn = [
-                  "playerctl"
-                  "previous"
-                ];
-              };
+              XF86AudioPlay = lockedPlayerctl "Play/Pause" "play-pause";
+              XF86AudioPause = lockedPlayerctl "Play/Pause" "play-pause";
+              XF86AudioNext = lockedPlayerctl "Next Track" "next";
+              XF86AudioPrev = lockedPlayerctl "Previous Track" "previous";
               MouseForward = titledAction "Toggle Overview" "toggle-overview";
               "Mod+Shift+Slash" = titledAction "Show Hotkeys" "show-hotkey-overlay";
             };
@@ -412,24 +367,22 @@
                 ];
               }
               {
-                window-rule._children = [
-                  {
-                    match._props = {
-                      app-id = "^steam$";
-                      title = "^Steam Big Picture Mode$";
-                    };
-                  }
-                  { open-fullscreen = true; }
-                  { open-on-output = "DP-1"; }
-                ];
+                window-rule = {
+                  match._props = {
+                    app-id = "^steam$";
+                    title = "^Steam Big Picture Mode$";
+                  };
+                  open-fullscreen = true;
+                  open-on-output = "DP-1";
+                };
               }
               {
-                window-rule._children = [
-                  { match._props.app-id = "^(steam_app_.*)$"; }
-                  { open-fullscreen = true; }
-                  { variable-refresh-rate = true; }
-                  { open-on-output = "DP-1"; }
-                ];
+                window-rule = {
+                  match._props.app-id = "^(steam_app_.*)$";
+                  open-fullscreen = true;
+                  variable-refresh-rate = true;
+                  open-on-output = "DP-1";
+                };
               }
               {
                 window-rule = {
