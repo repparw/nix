@@ -6,7 +6,7 @@
 let
   heliumExtensionIds = [
     "nngceckbapebfimnlniiiahkandclblb"
-    "dbepggeogbaibhgnhhndojpepiihcmeb"
+    "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
   ];
 
   # YouTube-only extensions (SponsorBlock, DeArrow, ImprovedTube). These
@@ -72,12 +72,17 @@ in
       environment.etc."chromium/policies/managed/helium-nixos.json".text = builtins.toJSON {
         BrowserSignin = 0;
         PasswordManagerEnabled = false;
-        ExtensionSettings = lib.genAttrs heliumExtensionIds (_: {
-          installation_mode = "normal_installed";
-          # Helium rewrites this Web Store URL to its extension proxy. The
-          # Google URL bypasses that rewrite and stalls policy installs.
-          update_url = "https://update-url-to-be-replaced.qjz9zk";
-        });
+        ExtensionSettings =
+          lib.genAttrs heliumExtensionIds (_: {
+            installation_mode = "normal_installed";
+            # Helium rewrites this Web Store URL to its extension proxy. The
+            # Google URL bypasses that rewrite and stalls policy installs.
+            update_url = "https://update-url-to-be-replaced.qjz9zk";
+          })
+          // {
+            # Retire Vimium in existing profiles so both extensions cannot handle the same keys.
+            "dbepggeogbaibhgnhhndojpepiihcmeb".installation_mode = "removed";
+          };
       };
     };
 
