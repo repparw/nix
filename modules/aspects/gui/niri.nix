@@ -162,9 +162,12 @@
               "Mod+Shift+D" = {
                 _props = {
                   repeat = false;
-                  hotkey-overlay-title = "Translate Selection";
+                  hotkey-overlay-title = "Paste Last Dictation";
                 };
-                spawn = [ "translate-selection" ];
+                spawn = [
+                  "hex"
+                  "paste-last"
+                ];
               };
               "Mod+Shift+V" = titledSpawn "Send Clipboard or Files to Phone" [
                 "kdeconnect-send-clipboard"
