@@ -41,6 +41,9 @@ Keep the password in `TF_VAR_router_password`. Saved plans include that
 password and private network details. Never upload plans or their JSON.
 Run this once for initial adoption, from this directory with existing local
 state and inventory. The staging directory holds a copy of both.
+Start with a single firmware read to limit failed logins. If that fails,
+stop and check access before running a full plan. A provider error can
+affect every resource in the graph.
 
 ```sh
 (
@@ -51,6 +54,7 @@ state and inventory. The staging directory holds a copy of both.
   cp .terraform.lock.hcl *.tf terraform.tfstate inventory.auto.tfvars settings.jq "$stage/"
   cd "$stage"
   tofu init -lockfile=readonly
+  tofu plan -input=false -target=data.tplink_firmware.current
   tofu plan -input=false -out=inventory.tfplan
   tofu show -json inventory.tfplan | jq -erf settings.jq > baseline
   # Review the refreshed inventory locally, including untracked rows.
