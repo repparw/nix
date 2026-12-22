@@ -16,7 +16,7 @@ let
       }
       ''
         mkdir -p "$out"
-        ssh-keygen -q -t ed25519 -N "" -f "$out/ssh_host_ed25519_key"
+        ssh-keygen -q -t mldsa44-ed25519 -N "" -f "$out/ssh_host_mldsa44_ed25519_key"
         age-keygen -pq -o "$out/keys.txt" 2>/dev/null
         recipient=$(age-keygen -y "$out/keys.txt")
         [[ "$recipient" == age1pq1* ]]
@@ -106,8 +106,8 @@ pkgs.testers.runNixOSTest {
           ${pkgs.coreutils}/bin/mkdir -p /seed
           ${pkgs.util-linux}/bin/mount /dev/vda /seed
           ${pkgs.coreutils}/bin/mkdir -p /seed/etc/ssh /seed/var/lib/nixos
-          ${pkgs.coreutils}/bin/cp ${fixture}/ssh_host_ed25519_key* /seed/etc/ssh/
-          ${pkgs.coreutils}/bin/chmod 0600 /seed/etc/ssh/ssh_host_ed25519_key
+          ${pkgs.coreutils}/bin/cp ${fixture}/ssh_host_mldsa44_ed25519_key* /seed/etc/ssh/
+          ${pkgs.coreutils}/bin/chmod 0600 /seed/etc/ssh/ssh_host_mldsa44_ed25519_key
           ${pkgs.coreutils}/bin/install -d -m 0700 /seed/etc/sops/age
           ${pkgs.coreutils}/bin/install -m 0600 ${fixture}/keys.txt /seed/etc/sops/age/keys.txt
           echo '0123456789abcdef0123456789abcdef' > /seed/etc/machine-id
@@ -128,7 +128,7 @@ pkgs.testers.runNixOSTest {
     machine.succeed("test $(findmnt -n -o FSTYPE /etc) = ext4")
     machine.succeed("test -s /run/secrets-for-users/bootstrap")
     machine.succeed("install -m 0600 /etc/machine-id /persist/expected-machine-id")
-    machine.succeed("cp /etc/ssh/ssh_host_ed25519_key /persist/expected-ssh-key")
+    machine.succeed("cp /etc/ssh/ssh_host_mldsa44_ed25519_key /persist/expected-ssh-key")
     machine.succeed("id -u repparw > /persist/expected-uid")
     machine.succeed("touch /var/lib/auto-update/PAUSE; echo state > /home/repparw/state")
     machine.succeed("setfattr -n user.recovery -v preserved /home/repparw/state; setfacl -m u:nobody:r /home/repparw/state")
@@ -146,7 +146,7 @@ pkgs.testers.runNixOSTest {
         machine.fail("test -e /should-disappear")
         machine.succeed("grep -qx standalone /var/lib/persistence-schema-test")
         machine.succeed("test /var/lib/persistence-schema-test -ef /persist/var/lib/persistence-schema-test")
-        machine.succeed("cmp -s /persist/expected-machine-id /etc/machine-id; cmp -s /persist/expected-ssh-key /etc/ssh/ssh_host_ed25519_key")
+        machine.succeed("cmp -s /persist/expected-machine-id /etc/machine-id; cmp -s /persist/expected-ssh-key /etc/ssh/ssh_host_mldsa44_ed25519_key")
         machine.succeed("id -u repparw > /run/actual-uid; cmp -s /persist/expected-uid /run/actual-uid")
         machine.succeed("test -e /var/lib/auto-update/PAUSE; test -e /var/lib/systemd/timers/stamp-test.timer")
         machine.succeed("grep -qx state /home/repparw/state")
@@ -170,7 +170,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed("getent shadow repparw | cut -d: -f2 > /run/actual-password; cmp -s /persist/expected-password /run/actual-password")
         machine.succeed(restic + "restore --verify latest --target /restored")
         machine.succeed("cmp /etc/shadow /restored/etc/shadow")
-        machine.succeed("cmp /persist/expected-ssh-key /restored/etc/ssh/ssh_host_ed25519_key")
+        machine.succeed("cmp /persist/expected-ssh-key /restored/etc/ssh/ssh_host_mldsa44_ed25519_key")
         machine.succeed("test $(stat -c %a /restored/etc/shadow) = $(stat -c %a /etc/shadow)")
         machine.succeed("test -e /restored/home/repparw/bind/PAUSE")
         machine.fail("test -e /restored/home/repparw/volatile/skip")
