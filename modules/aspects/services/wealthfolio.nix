@@ -50,17 +50,18 @@
           TZ = "UTC";
           WF_MCP_ENABLED = "true";
         };
-        environment.persistence."/persist".directories = [
-          {
-            directory = "/var/lib/private/wealthfolio";
-            mode = "0700";
-          }
-        ];
-
         # Snapshot every profile SQLite database online (VACUUM INTO + quick_check)
         # alongside the profile registry, secrets vault, and encryption key.
         # Publish the complete archive atomically.
-        modules = lib.optionalAttrs (options ? modules.backup.paths && options ? modules.backup.exports) {
+        modules = {
+          persistence.directories = [
+            {
+              directory = "/var/lib/private/wealthfolio";
+              mode = "0700";
+            }
+          ];
+        }
+        // lib.optionalAttrs (options ? modules.backup.paths && options ? modules.backup.exports) {
           backup = {
             paths = [ backupDir ];
             exports.wealthfolio = {
@@ -74,6 +75,7 @@
           path = with pkgs; [
             coreutils
             python3
+            sqlite
             systemd
           ];
           serviceConfig = {
@@ -81,7 +83,7 @@
             StateDirectory = "wealthfolio-backup";
             StateDirectoryMode = "0700";
             UMask = "0077";
-            TimeoutStartSec = "infinity";
+            TimeoutStartSec = "15min";
           };
           script = ''
             set -euo pipefail
@@ -95,7 +97,7 @@
             export WF_SRC="/var/lib/wealthfolio"
             export WF_KEY=${lib.escapeShellArg keyFile}
             export WF_STAGE="$stage"
-            python3 ${./wealthfolio/backup.py}
+            PYTHONPATH=${../../scripts/backup} python3 ${./wealthfolio/backup.py}
 
             test -s "$stage/wealthfolio.tar"
             mkdir -p ${lib.escapeShellArg backupDir}
@@ -107,8 +109,15 @@
 
   perSystem = { pkgs, ... }: {
     checks.wealthfolio-backup =
-      pkgs.runCommand "wealthfolio-backup" { nativeBuildInputs = [ pkgs.python3 ]; }
+      pkgs.runCommand "wealthfolio-backup"
+        {
+          nativeBuildInputs = [
+            pkgs.python3
+            pkgs.sqlite
+          ];
+        }
         ''
+          export PYTHONPATH=${../../scripts/backup}
           PYTHONDONTWRITEBYTECODE=1 python3 ${./wealthfolio/test_backup.py} ${./wealthfolio/backup.py}
           touch "$out"
         '';

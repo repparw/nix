@@ -176,8 +176,7 @@ in
   # Temporary Ardia package until the pinned nixpkgs includes
   # NixOS/nixpkgs#602369 (ardia-bin 0.2.51 init). The ardia-bin watcher
   # retires this file once the pin contains the PR merge commit. This is
-  # separate from the side-by-side trial in repparw/nix#805
-  # (modules/_packages/ardia.nix), which this overlay does not replace.
+  # independent of the browser trial, which uses the official Ardia flake.
   den.aspects.gui.provides.browser.nixos.nixpkgs.overlays = [
     (
       final: prev:

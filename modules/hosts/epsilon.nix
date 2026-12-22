@@ -13,12 +13,12 @@
       den.aspects.locations._.oci
       den.aspects.server
       den.aspects.monitoring
-      den.aspects.monitoring._.persist
       den.aspects.monitoring._.dashboard
       den.aspects.notifications
       den.aspects.persistence
       den.aspects.repparw._.interactive
-      den.aspects.host-backup
+      den.aspects.backup
+      den.aspects.backup._.services
       den.aspects.nixos-services._.edge
       den.aspects.nixos-services._.market-desk
       den.aspects.nixos-services._.hermes
@@ -35,15 +35,6 @@
         ...
       }:
       {
-        imports = [ ../_services/glance.nix ];
-
-        sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
-          key = "repparwPasswordHash";
-          neededForUsers = true;
-        };
-        users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
-
         sops.secrets.grafana-alert-triage-token = {
           sopsFile = ../../secrets + "/${config.networking.hostName}/grafana-alert-triage.sops.yaml";
           restartUnits = [ "grafana-alert-triage.service" ];
@@ -62,16 +53,12 @@
           }
         ];
 
-        modules.backup.paths = [
-          "/home/repparw"
-          "/home/containers/config"
-        ];
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
 
         services.journald.settings.Journal.SystemMaxUse = "512M";
 
-        environment.persistence."/persist".directories = [
+        modules.persistence.directories = [
           {
             directory = "/var/lib/credential-remediation";
             mode = "0700";

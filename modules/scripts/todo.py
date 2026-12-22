@@ -212,6 +212,8 @@ def upload_vtodo(
             body = exc.read(512)
         except OSError:
             body = b""
+        finally:
+            exc.close()
         raise TodoError(format_http_error(exc.code, body)) from exc
     except (urllib.error.URLError, OSError) as exc:
         raise TodoError("Error: Failed to contact Nextcloud CalDAV") from exc

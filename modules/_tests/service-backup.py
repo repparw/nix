@@ -1,10 +1,9 @@
-"""Exercise private exports and rsync's source-error deletion guard."""
+"""Exercise SQLite snapshots, publication and recovery of a service tree."""
 
-import importlib.util
 import json
 import os
 from pathlib import Path
-import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -13,9 +12,7 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("export", sys.argv.pop(1))
-export = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(export)
+import backup_tree as export
 
 
 class ServicesExport(unittest.TestCase):
@@ -34,8 +31,12 @@ class ServicesExport(unittest.TestCase):
         self.database.commit()
 
     def prepare(self):
-        export.prepare(self.source, self.state, os.getuid(), os.getgid())
-        return self.state / "current"
+        export.prepare(
+            self.source,
+            self.state,
+            ["hass/home-assistant_v2.db"],
+        )
+        return self.state / "current/services"
 
     def test_private_readable_export_includes_wal_and_historical_data(self):
         for directory in ["hermes", "pihole", "hass-nixos-trial"]:
@@ -55,44 +56,47 @@ class ServicesExport(unittest.TestCase):
                 snapshot.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
             )
         self.assertFalse((current / "hass/home-assistant_v2.db-wal").exists())
-        self.assertFalse((current / "dns/listener.conf").exists())
-        self.assertFalse((current / "dns/resolved.conf").exists())
+        self.assertEqual(self.state.stat().st_mode & 0o777, 0o700)
+        self.assertTrue((current / "dns/listener.conf").is_symlink())
         for directory in ["hermes", "pihole", "hass-nixos-trial"]:
             path = current / directory / "private.conf"
             self.assertEqual(path.read_text(), "fixture")
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(
+                path.stat().st_mode,
+                (self.source / directory / "private.conf").stat().st_mode,
+            )
             self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
         self.assertEqual((self.source / "hermes").stat().st_mode, source_mode)
         self.assertEqual(
-            json.loads((current / ".pi-services-export.json").read_text())["sqlite"],
-            ["hass/home-assistant_v2.db"],
+            json.loads((current.parent / "manifest.json").read_text())["sqlite"],
+            ["services/hass/home-assistant_v2.db"],
         )
-        destination = self.root / "mirror"
-        destination.mkdir()
-        result = subprocess.run(
-            ["rsync", "-aL", "--delete-after", str(current) + "/", str(destination)],
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((destination / "hermes/private.conf").read_text(), "fixture")
 
-    def test_failed_export_does_not_publish_or_remove_previous_generation(self):
+    def test_rejects_redirected_source(self):
         previous = self.prepare().resolve()
-        (self.source / "escape").symlink_to("/etc/passwd")
-        with self.assertRaisesRegex(ValueError, "escapes permitted source"):
+        self.source.rename(self.root / "other")
+        self.source.symlink_to("other")
+        with self.assertRaises(OSError):
             self.prepare()
-        self.assertEqual((self.state / "current").resolve(), previous)
-        self.assertTrue((previous / "hass/home-assistant_v2.db").is_file())
-        self.assertEqual(list(self.state.glob("snapshot-*")), [previous])
+        self.assertEqual((self.state / "current/services").resolve(), previous)
 
     def test_missing_active_database_preserves_previous_export(self):
         previous = self.prepare().resolve()
         self.database.close()
         (self.source / "hass/home-assistant_v2.db").unlink()
-        with self.assertRaisesRegex(ValueError, "required Home Assistant database"):
+        with self.assertRaisesRegex(ValueError, "missing required SQLite snapshots"):
             self.prepare()
-        self.assertEqual((self.state / "current").resolve(), previous)
+        self.assertEqual((self.state / "current/services").resolve(), previous)
+
+    def test_invalid_active_database_cannot_hide_behind_another_snapshot(self):
+        previous = self.prepare().resolve()
+        self.database.close()
+        (self.source / "hass/home-assistant_v2.db").rename(self.source / "other.db")
+        (self.source / "hass/home-assistant_v2.db").write_bytes(b"")
+        with self.assertRaisesRegex(ValueError, "missing required SQLite snapshots"):
+            self.prepare()
+        self.assertEqual((self.state / "current/services").resolve(), previous)
+        self.assertEqual(list(self.state.glob("snapshot-*/services")), [previous])
 
     def test_nonregular_replacement_does_not_block_reader(self):
         fifo = self.source / "replacement"
@@ -117,26 +121,7 @@ else:
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_rsync_source_error_inhibits_deletion(self):
-        if os.getuid() == 0:
-            self.skipTest("unreadable-file fixture requires an unprivileged process")
-        source = self.root / "unreadable"
-        destination = self.root / "mirror"
-        source.mkdir()
-        destination.mkdir()
-        (destination / "retain-on-error").write_text("old backup")
-        (source / "blocked").mkdir(mode=0)
-        self.addCleanup((source / "blocked").chmod, 0o700)
-        result = subprocess.run(
-            ["rsync", "-a", "--delete-after", str(source) + "/", str(destination)],
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 23, result.stderr)
-        self.assertTrue((destination / "retain-on-error").exists())
-        self.assertIn("skipping file deletion", result.stdout + result.stderr)
-
-    def test_prepare_reuses_dir_fd_and_opens_regular_files_once(self):
+    def test_prepare_preserves_nested_file_contents_and_mode(self):
         nested = self.source / "app" / "level1" / "level2"
         nested.mkdir(parents=True)
         (nested / "empty.txt").write_bytes(b"")
@@ -146,22 +131,7 @@ else:
         executable.write_bytes(b"#!/bin/sh\necho ok\n")
         executable.chmod(0o755)
 
-        child_opens = []
-        original_open = os.open
-
-        def counting_open(path, flags, *args, **kwargs):
-            if kwargs.get("dir_fd") is not None:
-                child_opens.append(path)
-            return original_open(path, flags, *args, **kwargs)
-
-        export.os.open = counting_open
-        try:
-            current = self.prepare()
-        finally:
-            export.os.open = original_open
-
-        for name in ("empty.txt", "short.txt", "regular.txt", "run.sh"):
-            self.assertEqual(child_opens.count(name), 1)
+        current = self.prepare()
         self.assertEqual((current / "app/level1/level2/empty.txt").read_bytes(), b"")
         self.assertEqual(
             (current / "app/level1/level2/short.txt").read_bytes(), b"short"
@@ -171,15 +141,13 @@ else:
             b"0123456789abcdef-rest",
         )
         self.assertEqual(
-            (current / "app/level1/level2/run.sh").stat().st_mode & 0o777, 0o700
+            (current / "app/level1/level2/run.sh").stat().st_mode & 0o777, 0o755
         )
 
     def test_regular_wal_beside_symlinked_database_is_not_published(self):
         linked = self.source / "linked"
         linked.mkdir()
-        (linked / "home-assistant_v2.db").symlink_to(
-            self.source / "hass/home-assistant_v2.db"
-        )
+        (linked / "home-assistant_v2.db").symlink_to("../hass/home-assistant_v2.db")
         (linked / "home-assistant_v2.db-wal").write_bytes(
             (self.source / "hass/home-assistant_v2.db-wal").read_bytes()
         )
@@ -194,29 +162,16 @@ else:
             self.assertEqual(
                 restored.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
             )
-        self.assertIn(
-            "linked/home-assistant_v2.db",
-            json.loads((current / ".pi-services-export.json").read_text())["sqlite"],
-        )
 
-    def test_permitted_symlink_and_directory_cycle(self):
-        (self.source / "shared").mkdir()
-        (self.source / "shared/config.ini").write_text("shared-value")
-        (self.source / "link.ini").symlink_to(self.source / "shared/config.ini")
-        (self.source / "dns").mkdir()
-        if Path("/etc/hosts").is_file():
-            (self.source / "dns/hosts").symlink_to("/etc/hosts")
-
-        current = self.prepare()
-        self.assertEqual((current / "link.ini").read_text(), "shared-value")
-        if Path("/etc/hosts").is_file():
-            self.assertEqual(
-                (current / "dns/hosts").read_bytes(), Path("/etc/hosts").read_bytes()
-            )
-
-        (self.source / "shared/loop").symlink_to(self.source / "shared")
-        with self.assertRaisesRegex(ValueError, "directory link cycle"):
-            self.prepare()
+    def test_links_are_copied_without_reading_targets_and_sockets_are_skipped(self):
+        (self.source / "loop").symlink_to(".")
+        (self.source / "outside").symlink_to("/etc/hosts")
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.bind(str(self.source / "runtime.sock"))
+            current = self.prepare()
+        self.assertEqual(os.readlink(current / "outside"), "/etc/hosts")
+        self.assertEqual(os.readlink(current / "loop"), ".")
+        self.assertFalse((current / "runtime.sock").exists())
 
     def test_restore_wal_databases_without_source_sidecars(self):
         with closing(sqlite3.connect(self.source / "jobs.db")) as jobs:
@@ -227,12 +182,25 @@ else:
             self.assertGreater((self.source / "jobs.db-wal").stat().st_size, 0)
             current = self.prepare()
 
-        databases = json.loads((current / ".pi-services-export.json").read_text())[
-            "sqlite"
-        ]
-        self.assertCountEqual(databases, ["hass/home-assistant_v2.db", "jobs.db"])
+        databases = json.loads((current.parent / "manifest.json").read_text())["sqlite"]
+        self.assertCountEqual(
+            databases, ["services/hass/home-assistant_v2.db", "services/jobs.db"]
+        )
         restore = self.root / "restore"
-        restore.mkdir()
+        env = dict(
+            os.environ,
+            RESTIC_REPOSITORY=str(self.root / "repo"),
+            RESTIC_PASSWORD="fixture",
+        )
+
+        def restic(*args):
+            subprocess.run(
+                ["restic", "--no-cache", *args], cwd=current, env=env, check=True
+            )
+
+        restic("init")
+        restic("backup", ".")
+        restic("restore", "--verify", "latest", "--target", restore)
         for name, query, expected in [
             ("jobs.db", "SELECT id FROM jobs", 42),
             (
@@ -243,8 +211,7 @@ else:
         ]:
             for suffix in ("-wal", "-shm"):
                 self.assertFalse((current / (name + suffix)).exists())
-            target = shutil.copyfile(current / name, restore / Path(name).name)
-            with closing(sqlite3.connect(target)) as db:
+            with closing(sqlite3.connect(restore / name)) as db:
                 self.assertEqual(
                     db.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
                 )
@@ -271,8 +238,8 @@ else:
         self.assert_preserved(previous, saved, original)
 
     def assert_preserved(self, previous, saved, original):
-        self.assertEqual((self.state / "current").resolve(), previous)
-        self.assertEqual(list(self.state.glob("snapshot-*")), [previous])
+        self.assertEqual((self.state / "current/services").resolve(), previous)
+        self.assertEqual(list(self.state.glob("snapshot-*/services")), [previous])
         self.assertEqual(list(self.state.glob(".current-*")), [])
         self.assertEqual(saved.read_bytes(), original)
 
