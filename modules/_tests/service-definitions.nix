@@ -128,19 +128,19 @@ let
   validationMatches =
     builtins.all (result: !result.success) invalidDefinitions && !duplicateHostnames.success;
 
-  rss = epsilon.services.traefik.dynamicConfigOptions.http;
+  http = epsilon.services.traefik.dynamicConfigOptions.http;
   rssConfig = epsilon.containers.miniflux.config.services.miniflux.config;
   rssIdentityMatches =
-    rss.routers.miniflux.entryPoints == [ "tunnel" ]
-    && lib.hasInfix "Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)" rss.routers.miniflux.rule
-    && rss.routers.miniflux.middlewares == [ "miniflux-user" ]
+    http.routers.miniflux.entryPoints == [ "tunnel" ]
+    && lib.hasInfix "Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)" http.routers.miniflux.rule
+    && http.routers.miniflux.middlewares == [ "miniflux-user" ]
     &&
-      rss.middlewares.miniflux-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
+      http.middlewares.miniflux-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
       == "repparw"
     &&
-      rss.middlewares.strip-access-headers.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
+      http.middlewares.strip-access-headers.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
       == ""
-    && rss.routers.miniflux-healthcheck.middlewares == [ "strip-access-headers" ]
+    && http.routers.miniflux-healthcheck.middlewares == [ "strip-access-headers" ]
     && rssConfig.AUTH_PROXY_USER_CREATION == 0
     && rssConfig.TRUSTED_REVERSE_PROXY_NETWORKS == "${epsilon.containers.miniflux.hostAddress}/32";
   ingressPolicyMatches =
@@ -160,13 +160,9 @@ let
         ]
     && matrixPolicy.traefik.routers.one.entryPoints == [ "tunnel" ]
     && matrixPolicy.traefik.routers.two.entryPoints == [ "tunnel" ]
-    && epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless.entryPoints == [ "tunnel" ]
+    && http.routers.paperless.entryPoints == [ "tunnel" ]
     &&
-      epsilon.services.traefik.dynamicConfigOptions.http.routers.paperless-bypass.middlewares == [
-        "strip-access-headers"
-      ]
-    &&
-      epsilon.services.traefik.dynamicConfigOptions.http.middlewares.strip-access-headers.headers.customRequestHeaders."Cf-Access-Authenticated-User-Email"
+      http.middlewares.strip-access-headers.headers.customRequestHeaders."Cf-Access-Authenticated-User-Email"
       == ""
     && matrixPolicy.tunnel.services.bypass.auth == "bypass"
     && matrixPolicy.tunnel.services.one.auth == "one_factor"
@@ -178,28 +174,23 @@ let
     && healthcheckBypassMatches;
 
   remoteConnector = epsilon.systemd.services.cloudflared-tunnel-epsilon-edge-remote.serviceConfig;
+  bypasses = lib.filterAttrs (
+    _: route: route.auth != "bypass" && route.bypass_paths != [ ]
+  ) epsilonPolicy.tunnel.services;
   tunnelRoutingMatches =
     !(epsilon.systemd.services ? cloudflared-tunnel-epsilon-edge)
     && lib.hasInfix "--disable-path-normalization=false" remoteConnector.ExecStart
     && lib.hasInfix "--token-file %d/token" remoteConnector.ExecStart
-    &&
-      lib.all
-        (
-          name:
-          let
-            routers = epsilon.services.traefik.dynamicConfigOptions.http.routers;
-            bypass = routers."${name}-bypass";
-          in
-          bypass.priority > routers.${name}.priority
-          && bypass.entryPoints == [ "tunnel" ]
-          && bypass.middlewares == [ "strip-access-headers" ]
-        )
-        [
-          "prowlarr"
-          "paperless"
-          "miniflux"
-          "wealthfolio"
-        ]
+    && bypasses ? paperless
+    && lib.all (
+      name:
+      let
+        bypass = http.routers."${name}-bypass";
+      in
+      bypass.priority > http.routers.${name}.priority
+      && bypass.entryPoints == [ "tunnel" ]
+      && bypass.middlewares == [ "strip-access-headers" ]
+    ) (lib.attrNames bypasses)
     && epsilon.services.traefik.staticConfigOptions.entryPoints.tunnel.address == "127.0.0.1:8443"
     && !epsilon.services.ddclient.enable;
 

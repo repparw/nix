@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.nixos-services.provides.grafana-alert-triage.nixos =
     {
@@ -34,7 +34,7 @@
         ];
 
         systemd.tmpfiles.rules = [ "d ${directory} 0700 ${hermesHostUid} ${hermesHostUid} - -" ];
-        environment.persistence."/persist".directories = [
+        modules.persistence.directories = [
           {
             directory = directory;
             mode = "0700";

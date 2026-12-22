@@ -20,13 +20,18 @@
 
   den.aspects.style = {
     nixos =
-      { pkgs, config, ... }:
+      { pkgs, ... }:
       {
         imports = [ inputs.stylix.nixosModules.stylix ];
 
         stylix =
           let
-            theme = "${pkgs.base16-schemes}/share/themes/tokyodark-terminal.yaml";
+            style = import ./_style.nix;
+            theme = style.schemeYamlFor pkgs;
+            sansFont = {
+              name = style.sansFontName;
+              package = pkgs.nerd-fonts.googlesanscode;
+            };
 
             # Original generated image from the repparw/wallpapers input.
             inputImage = "${inputs.wallpapers}/wallpapers/sci-fi/violet-monolith.png";
@@ -36,7 +41,7 @@
             fillColor = "black";
 
             wallpaper = pkgs.runCommand "dimmed-wallpaper.jpg" { } ''
-              ${lib.getExe' pkgs.imagemagick "convert"} "${inputImage}" -brightness-contrast ${toString brightness},${toString contrast} -fill ${fillColor} $out
+              ${lib.getExe pkgs.imagemagick} "${inputImage}" -brightness-contrast ${toString brightness},${toString contrast} -fill ${fillColor} $out
             '';
           in
           {
@@ -47,14 +52,8 @@
             image = wallpaper;
 
             fonts = {
-              sansSerif = {
-                name = "GoogleSansCode Nerd Font";
-                package = pkgs.nerd-fonts.googlesanscode;
-              };
-              serif = {
-                name = "GoogleSansCode Nerd Font";
-                package = pkgs.nerd-fonts.googlesanscode;
-              };
+              sansSerif = sansFont;
+              serif = sansFont;
               monospace = {
                 name = "GoogleSansCode Nerd Font Mono";
                 package = pkgs.nerd-fonts.googlesanscode;
@@ -96,7 +95,7 @@
                 x11.enable = false;
                 sxiv.enable = false;
                 gtk.flatpakSupport.enable = false;
-                nixvim = {
+                neovim = {
                   transparentBackground = {
                     main = true;
                     numberLine = true;

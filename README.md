@@ -5,13 +5,13 @@ offsite backups.
 
 ## Hosts
 
-| Host | Hardware | Role |
-| --- | --- | --- |
-| `alpha` | x86-64 workstation | Game streaming, backend services, and local workload backups. |
-| `pi` | Raspberry Pi 5 | Home Assistant, LAN HTTPS ingress, service probes, and the free-games claimer. |
-| `epsilon` | Arm VPS | Public HTTPS ingress and services including Miniflux, Glance, Hermes, ArchiSteamFarm, and Paperless. |
-| `mu` | x86-64 OCI VM | Spare host. |
-| `iota` | x86-64 OCI VM | Spare host. |
+| Host      | Hardware           | Role                                                                                                 |
+| --------- | ------------------ | ---------------------------------------------------------------------------------------------------- |
+| `alpha`   | x86-64 workstation | Game streaming, backend services, and local workload backups.                                        |
+| `pi`      | Raspberry Pi 5     | Home Assistant, LAN HTTPS ingress, service probes, and the free-games claimer.                       |
+| `epsilon` | Arm VPS            | Public HTTPS ingress and services including Miniflux, Glance, Hermes, ArchiSteamFarm, and Paperless. |
+| `mu`      | x86-64 OCI VM      | Spare host.                                                                                          |
+| `iota`    | x86-64 OCI VM      | Spare host.                                                                                          |
 
 ## How it runs
 

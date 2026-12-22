@@ -29,6 +29,7 @@
           hassPort = 8123;
         in
         {
+          modules.backup.requiredServiceDatabases = [ "hass/home-assistant_v2.db" ];
           networking.firewall.interfaces.eth0.allowedTCPPorts = [ hassPort ];
 
           containers.homeassistant = servicesLib.mkContainer {
@@ -50,11 +51,21 @@
               {
                 networking = {
                   useNetworkd = true;
-                  firewall.interfaces.host0.allowedTCPPorts = [ hassPort ];
+                  firewall.interfaces.eth0.allowedTCPPorts = [ hassPort ];
+
+                  # networkd owns eth0 and would drop the init-added route.
+                  interfaces.eth0.ipv4.routes = [
+                    {
+                      address = "0.0.0.0";
+                      prefixLength = 0;
+                      via = config.containers.homeassistant.hostAddress;
+                      options.onlink = true;
+                    }
+                  ];
                 };
 
                 # Secondary LAN macvlan for L2 ARP presence (nmap_tracker) and
-                # local discovery. Keep default route and DNS on host0 so
+                # local discovery. Keep default route and DNS on eth0 so
                 # reverse-proxy and internet traffic stay on the private veth.
                 systemd.network = {
                   enable = true;
