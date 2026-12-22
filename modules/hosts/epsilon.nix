@@ -13,7 +13,6 @@
       den.aspects.locations._.oci
       den.aspects.server
       den.aspects.monitoring
-      den.aspects.monitoring._.persist
       den.aspects.monitoring._.dashboard
       den.aspects.notifications
       den.aspects.persistence
@@ -61,7 +60,7 @@
 
         services.journald.settings.Journal.SystemMaxUse = "512M";
 
-        environment.persistence."/persist".directories = [
+        modules.persistence.directories = [
           {
             directory = "/var/lib/credential-remediation";
             mode = "0700";

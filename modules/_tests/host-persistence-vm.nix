@@ -4,7 +4,9 @@
 }:
 let
   backup = (import ../aspects/backup.nix { den = null; }).den.aspects.backup.nixos;
-  persistence = (import ../aspects/persistence.nix { inherit inputs; }).den.aspects.persistence.nixos;
+  persistenceAspect = (import ../aspects/persistence.nix { inherit inputs; }).den.aspects.persistence;
+  persistence = persistenceAspect.nixos;
+  persistenceSchema = persistenceAspect.provides.schema.nixos;
   fixture =
     pkgs.runCommand "persistence-test-credentials"
       {
@@ -26,12 +28,20 @@ let
   common = { config, lib, ... }: {
     imports = [
       persistence
+      # Imported alongside `persistence` to exercise `key` deduplication of schemaModule.
+      persistenceSchema
       backup
       inputs.sops-nix.nixosModules.sops
     ];
     modules.persistence = {
       enable = true;
       mutableAccounts = true;
+      files = [
+        {
+          file = "/var/lib/persistence-schema-test";
+          method = "symlink";
+        }
+      ];
     };
     virtualisation.diskImage = null;
     virtualisation.memorySize = 1024;
@@ -42,7 +52,7 @@ let
       neededForBoot = true;
       options = [ "x-systemd.device-timeout=10s" ];
     };
-    environment.persistence."/persist".directories = [
+    modules.persistence.directories = [
       {
         directory = "/home/repparw";
         user = "repparw";
@@ -191,6 +201,7 @@ pkgs.testers.runNixOSTest {
     machine.succeed("setfattr -n user.recovery -v preserved /home/repparw/state; setfacl -m u:nobody:r /home/repparw/state")
     machine.succeed("touch /var/lib/systemd/timers/stamp-test.timer; echo ephemeral > /should-disappear")
     machine.succeed("echo legacy-checkpoint > /var/lib/host-recovery/checkpoint")
+    machine.succeed("echo standalone > /var/lib/persistence-schema-test")
 
     with subtest("A real passwd update survives activation and reboot"):
         machine.succeed("printf 'Changed-Test-Only-9876!\\nChanged-Test-Only-9876!\\n' | passwd repparw")
@@ -201,6 +212,8 @@ pkgs.testers.runNixOSTest {
         machine.wait_for_unit("multi-user.target")
         machine.succeed("getent shadow repparw | cut -d: -f2 > /run/actual-password; cmp -s /persist/expected-password /run/actual-password")
         machine.fail("test -e /should-disappear")
+        machine.succeed("grep -qx standalone /var/lib/persistence-schema-test")
+        machine.succeed("test /var/lib/persistence-schema-test -ef /persist/var/lib/persistence-schema-test")
         machine.succeed("cmp -s /persist/expected-machine-id /etc/machine-id; cmp -s /persist/expected-ssh-key /etc/ssh/ssh_host_ed25519_key")
         machine.succeed("id -u repparw > /run/actual-uid; cmp -s /persist/expected-uid /run/actual-uid")
         machine.succeed("test -e /var/lib/auto-update/PAUSE; test -e /var/lib/systemd/timers/stamp-test.timer")
