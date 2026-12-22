@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
@@ -11,6 +12,9 @@ import time
 import unittest
 
 SCRIPT_PATH = Path(sys.argv.pop(1)).resolve()
+BASH = shutil.which("bash")
+if not BASH:
+    raise RuntimeError("bash not found in PATH")
 
 
 class HeliumYouTubeTests(unittest.TestCase):
@@ -40,7 +44,7 @@ class HeliumYouTubeTests(unittest.TestCase):
 
     def write_stub(self, name: str, body: str) -> Path:
         path = self.bin_dir / name
-        path.write_text(f"#!/usr/bin/env bash\n{body}")
+        path.write_text(f"#!{BASH}\n{body}")
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
         return path
 
@@ -281,7 +285,13 @@ class HeliumYouTubeTests(unittest.TestCase):
             'printf \'{"id":1,"result":{}}\\n\'\n',
         )
 
-        result = self.run_script("https://www.youtube.com/watch?v=cold1")
+        result = self.run_script(
+            "https://www.youtube.com/watch?v=cold1",
+            extra_env={
+                "HELIUM_YOUTUBE_POLL_ATTEMPTS": "100",
+                "HELIUM_YOUTUBE_POLL_INTERVAL": "0.02",
+            },
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(self.read_log("websocat-payload.log"))
         self.assertEqual(
