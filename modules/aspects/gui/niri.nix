@@ -386,7 +386,7 @@
                   # launch URL (native Wayland ignores --class). The
                   # helium-youtube launcher in browser.nix always creates the
                   # window with --app=https://www.youtube.com and navigates
-                  # later watch URLs in place over --remote-debugging-pipe,
+                  # later watch URLs in place over CDP (--remote-debugging-port=0),
                   # so the id stays chrome-www.youtube.com__-Default.
                   match._props.app-id = "chrome-www.youtube.com__-Default";
                   open-on-output = "HDMI-A-1";
