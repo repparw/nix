@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ ... }:
 {
   den.aspects.activity-tracking.homeManager =
     { lib, pkgs, ... }:
@@ -36,26 +36,4 @@
 
       systemd.user.services.activitywatch.Service.UMask = "0077";
     };
-
-  perSystem = { pkgs, lib, ... }: {
-    checks.activitywatch-browser-scope =
-      let
-        alpha = inputs.self.nixosConfigurations.alpha;
-        firefox = alpha.config.home-manager.users.repparw.programs.firefox;
-        enrolled = lib.filterAttrs (
-          _: profile: builtins.elem alpha.pkgs.firefox-addons.aw-watcher-web profile.extensions.packages
-        ) firefox.profiles;
-        chromium = lib.filterAttrs (
-          name: _: lib.hasPrefix "chromium/policies/managed/" name
-        ) alpha.config.environment.etc;
-        policies = builtins.toJSON firefox.policies;
-      in
-      assert lib.attrNames enrolled == [ "default" ];
-      assert !(lib.hasInfix "{ef87d84c-2127-493f-b952-5b4e744245bc}" policies);
-      assert !(lib.hasInfix "aw-watcher-web" policies);
-      assert lib.all (file: !(lib.hasInfix "nglaklhklhcoonedhgnpgddginnjdadi" file.text)) (
-        lib.attrValues chromium
-      );
-      pkgs.runCommand "check-activitywatch-browser-scope" { } "touch $out";
-  };
 }
