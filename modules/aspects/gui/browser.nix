@@ -21,6 +21,17 @@ let
 
 in
 {
+  flake-file.inputs.ardia = {
+    url = "github:ardia-browser/ardia";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  flake-file.inputs.ardia-hm = {
+    url = "github:DnzzL/ardia-flake";
+    inputs.nixpkgs.follows = "nixpkgs";
+    inputs.home-manager.follows = "home-manager";
+  };
+
   flake-file.inputs.firefox-addons = {
     url = "github:petrkozorezov/firefox-addons-nix";
     inputs.flake-utils.follows = "flake-utils";
@@ -33,6 +44,10 @@ in
   };
 
   perSystem = { pkgs, ... }: {
+    packages = lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+      ardia = inputs.ardia.packages.x86_64-linux.default;
+    };
+
     checks.chromium-policy-mode =
       let
         etc = inputs.self.nixosConfigurations.alpha.config.environment.etc;
@@ -95,6 +110,11 @@ in
         ...
       }:
       let
+        ardiaPackage = inputs.ardia.packages.x86_64-linux.default;
+        ardiaExtensions = [
+          "nngceckbapebfimnlniiiahkandclblb" # Bitwarden
+          "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
+        ];
         heliumPackage =
           (inputs.helium-nix.packages.${pkgs.stdenv.hostPlatform.system}.helium.override {
             flags = config.programs.helium.flags;
@@ -782,7 +802,10 @@ in
             + builtins.readFile ./tridactyl-reader.css;
       in
       {
-        imports = [ inputs.helium-nix.homeModules.default ];
+        imports = [
+          inputs.helium-nix.homeModules.default
+          inputs.ardia-hm.homeModules.default
+        ];
 
         # Keep bookmarks, preferences and sessions without cookies or tracking databases.
         home.backup.paths = [
@@ -792,7 +815,7 @@ in
           ".config/net.imput.helium/Local State"
         ];
 
-        home.packages = [
+        home.packages = lib.optional (pkgs.stdenv.hostPlatform.system == "x86_64-linux") ardiaPackage ++ [
           (pkgs.writeShellScriptBin "helium-ecoportal" ''
             exec ${heliumPackage}/bin/helium \
               --user-data-dir="''${XDG_CONFIG_HOME:-$HOME/.config}/helium-ecoportal" \
@@ -1102,6 +1125,25 @@ in
                   default = "google";
                 };
               };
+            };
+          };
+
+          ardia = lib.mkIf (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+            enable = true;
+            # The module overrides commandLineArgs, which the official flake does
+            # not accept. Install it directly and use its CLI for space sync.
+            package = null;
+            sync.cli = lib.getExe ardiaPackage;
+
+            # Keep each space on its own Chromium profile. Space sync prompts
+            # for missing extensions once command-line control is enabled.
+            spaces = {
+              Personal = {
+                default = true;
+                extensions = ardiaExtensions;
+              };
+              ecoPortal.extensions = ardiaExtensions;
+              YouTube.extensions = ardiaExtensions ++ heliumYouTubeExtensionIds;
             };
           };
 
