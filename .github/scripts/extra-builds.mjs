@@ -91,6 +91,13 @@ export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged 
   if (eventName === 'workflow_dispatch') return parseExtraBuilds(extraBuilds);
   if (eventName !== 'pull_request') return [];
   const builds = inputChanged('hermes-agent') ? [...hermesBuilds] : [];
+  if (inputChanged('anomaly-hex')) {
+    builds.push({
+      name: 'hex-alpha',
+      runner: 'ubuntu-24.04',
+      command: 'out=$(nix build --no-link --print-out-paths --print-build-logs --no-update-lock-file ".#nixosConfigurations.alpha.pkgs.anomaly-hex") && "$out/bin/hex" --version',
+    });
+  }
   if (inputChanged('t3code-linux') || inputChanged('t3code-sums') || paths.includes('modules/_packages/t3code.nix')) {
     for (const [host, variant, runner] of [
       ['alpha', 'desktop', 'ubuntu-24.04'],

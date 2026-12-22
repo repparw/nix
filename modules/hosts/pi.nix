@@ -28,12 +28,6 @@
         ...
       }:
       {
-        sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
-          key = "repparwPasswordHash";
-          neededForUsers = true;
-        };
-
         modules.reddit-proxy.enable = true;
         modules.monitoring.health.disks = [
           {
@@ -153,7 +147,6 @@
 
         users.users.repparw = {
           uid = 1000;
-          hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
           extraGroups = [ "wheel" ];
           subUidRanges = [
             {

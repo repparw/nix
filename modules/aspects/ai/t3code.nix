@@ -235,7 +235,7 @@
         programs.t3code = {
           enable = true;
           enableMcpIntegration = true;
-          package = lib.mkDefault (if pkgs ? t3code-desktop then pkgs.t3code-desktop else pkgs.t3code);
+          package = lib.mkDefault pkgs.t3code-desktop;
 
           userSettings.providerInstances = providerInstances;
 

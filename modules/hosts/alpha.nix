@@ -30,6 +30,16 @@
       let
         home = config.users.users.repparw.home;
         btrfsRootDevice = "/dev/disk/by-uuid/1337eff3-56ef-4918-8726-b5d0f3c3c041";
+        mkBtrfsSubvol = subvol: {
+          device = btrfsRootDevice;
+          fsType = "btrfs";
+          options = [
+            "subvol=${subvol}"
+            "noatime"
+            "compress=zstd"
+            "discard=async"
+          ];
+        };
         homeBackup = config.home-manager.users.repparw.home.backup;
         projectState = [
           # Cloudflare encrypts its state, so the plaintext OpenTofu checks do not apply.
@@ -184,13 +194,6 @@
 
         modules.free-model-watch.enable = true;
 
-        sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
-          key = "repparwPasswordHash";
-          neededForUsers = true;
-        };
-        users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
-
         modules.vanta.enable = true;
 
         boot = {
@@ -244,38 +247,12 @@
             fsType = "btrfs";
           };
 
-          "/home" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
-            options = [
-              "subvol=@home"
-              "noatime"
-              "compress=zstd"
-              "discard=async"
-            ];
-          };
+          "/home" = mkBtrfsSubvol "@home";
 
-          "/nix" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
-            options = [
-              "subvol=@nix"
-              "noatime"
-              "compress=zstd"
-              "discard=async"
-            ];
-          };
+          "/nix" = mkBtrfsSubvol "@nix";
 
-          "/persist" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
+          "/persist" = mkBtrfsSubvol "@persist" // {
             neededForBoot = true;
-            options = [
-              "subvol=@persist"
-              "noatime"
-              "compress=zstd"
-              "discard=async"
-            ];
           };
 
           # Separate subvolume so an active swapfile never blocks snapshots of `@`.

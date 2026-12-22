@@ -4,12 +4,7 @@
 {
   den.aspects.editors = {
     homeManager =
-      {
-        pkgs,
-        config,
-        lib,
-        ...
-      }:
+      { pkgs, ... }:
       {
         home.backup.paths = [
           ".local/state/nvim/undo"
@@ -24,10 +19,7 @@
         };
 
         home.packages =
-          lib.optional (pkgs ? repparw-neovim) (
-            pkgs.repparw-neovim.extend (config.stylix.targets.nixvim.exportedModule or { })
-          )
-          ++ (with pkgs; [
+          (with pkgs; [
             curl
             wget
             jq
