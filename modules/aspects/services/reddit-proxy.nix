@@ -1,4 +1,4 @@
-{ den, lib, ... }:
+{ ... }:
 {
   den.aspects.nixos-services.provides.reddit-proxy = {
     service-registry = [

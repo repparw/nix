@@ -53,9 +53,7 @@ class Publication(unittest.TestCase):
                     else self.closed
                 )
             if args[:2] == ["pr", "create"]:
-                sha = self.git(
-                    "ls-remote", "--heads", "origin", "automation/upstream-fixture"
-                ).split()[0]
+                sha = self.remote_tip()
                 self.prs = [{"number": 42, "headRefOid": sha}]
                 return "https://github.com/fixture/repo/pull/42"
             if args[:2] == ["pr", "merge"]:
@@ -72,25 +70,24 @@ class Publication(unittest.TestCase):
             ["git", *args], cwd=self.root, check=True, capture_output=True, text=True
         ).stdout.strip()
 
+    def remote_tip(self):
+        return self.git(
+            "ls-remote", "--heads", "origin", "automation/upstream-fixture"
+        ).split()[0]
+
     def publish(self):
         return publisher.publish("fixture", "fixture/repo")
+
+    def assert_cleanup(self, tip):
+        self.assertEqual(
+            self.git("diff", "--name-status", "HEAD", tip),
+            "D\tmodules/aspects/upstream/fixture.nix",
+        )
 
     def test_create_and_reuse_candidate(self):
         first = self.publish()
         self.assertEqual(first["pr"], 42)
-        self.assertNotEqual(
-            subprocess.run(
-                [
-                    "git",
-                    "cat-file",
-                    "-e",
-                    f"{first['sha']}:modules/aspects/upstream/fixture.nix",
-                ],
-                cwd=self.root,
-                capture_output=True,
-            ).returncode,
-            0,
-        )
+        self.assert_cleanup(first["sha"])
         self.assertEqual(
             (self.root / "modules/aspects/upstream/fixture.nix").read_text(),
             "keep\nworkaround\n",
@@ -120,32 +117,8 @@ class Publication(unittest.TestCase):
         self.git("push", "--quiet", "origin", "main")
         second = self.publish()
         self.assertNotEqual(second["sha"], first["sha"])
-        tip = self.git(
-            "ls-remote", "--heads", "origin", "automation/upstream-fixture"
-        ).split()[0]
-        self.assertEqual(tip, second["sha"])
-        self.git(
-            "fetch",
-            "--quiet",
-            "origin",
-            f"+refs/heads/automation/upstream-fixture:refs/remotes/origin/automation/upstream-fixture",
-        )
-        self.assertNotEqual(
-            subprocess.run(
-                [
-                    "git",
-                    "cat-file",
-                    "-e",
-                    f"{second['sha']}:modules/aspects/upstream/fixture.nix",
-                ],
-                cwd=self.root,
-                capture_output=True,
-            ).returncode,
-            0,
-        )
-        self.assertEqual(
-            self.git("show", f"{second['sha']}:modules/unrelated.nix"), "later"
-        )
+        self.assertEqual(self.remote_tip(), second["sha"])
+        self.assert_cleanup(second["sha"])
         self.assertEqual(self.prs[0]["number"], 42, "the open PR must be reused")
         self.assertEqual(len(self.automerges), 2)
 
@@ -160,144 +133,42 @@ class Publication(unittest.TestCase):
         )
         self.assertEqual(self.automerges, [])
 
+    def replace_candidate(self, *, stacked):
+        first = self.publish()
+        # Reintroduce the deleted file, either in the candidate or on top of it.
+        parent = first["sha"] if stacked else "HEAD"
+        tip = self.git("commit-tree", "HEAD^{tree}", "-p", parent, "-m", "human edit")
+        self.git(
+            "push",
+            "--quiet",
+            "origin",
+            f"+{tip}:refs/heads/automation/upstream-fixture",
+        )
+        self.prs[0]["headRefOid"] = tip
+        return tip
+
+    def assert_candidate_untouched(self, tip):
+        self.assertEqual(self.remote_tip(), tip)
+        self.assertEqual(len(self.automerges), 1)
+
     def test_tampered_candidate_requires_review(self):
-        self.publish()
-        # Simulate a human edit on the candidate branch: the tip no longer
-        # equals a single-file deletion from its parent.
-        clone = Path(self.temporary.name) / "tamper"
-        subprocess.run(
-            [
-                "git",
-                "clone",
-                "--quiet",
-                "--reference",
-                str(self.root),
-                str(self.remote),
-                str(clone),
-                "--branch",
-                "automation/upstream-fixture",
-            ],
-            check=True,
-        )
-        (clone / "modules/aspects/upstream").mkdir(parents=True, exist_ok=True)
-        (clone / "modules/aspects/upstream/fixture.nix").write_text(
-            "keep\nworkaround\nextra\n"
-        )
-        subprocess.run(["git", "-C", str(clone), "add", "."], check=True)
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(clone),
-                "-c",
-                "user.name=T",
-                "-c",
-                "user.email=t@t",
-                "-c",
-                "core.hooksPath=/dev/null",
-                "commit",
-                "--quiet",
-                "--amend",
-                "-m",
-                "tampered",
-            ],
-            check=True,
-        )
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(clone),
-                "push",
-                "--quiet",
-                "--force",
-                "origin",
-                "automation/upstream-fixture",
-            ],
-            check=True,
-        )
-        with self.assertRaises(ValueError):
+        tip = self.replace_candidate(stacked=False)
+        with self.assertRaisesRegex(ValueError, "exact cleanup recipe"):
             self.publish()
-        self.assertEqual(
-            self.git(
-                "ls-remote", "--heads", "origin", "automation/upstream-fixture"
-            ).split()[0],
-            subprocess.run(
-                ["git", "-C", str(clone), "rev-parse", "HEAD"],
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout.strip(),
-            "the tampered tip must not be overwritten",
-        )
+        self.assert_candidate_untouched(tip)
 
     def test_stacked_commit_requires_review(self):
-        self.publish()
-        # A second commit on top of the candidate, even with an otherwise
-        # clean tree, is not provably the recipe applied to its parent: the
-        # recipe no longer re-applies onto the tip's parent, so publication
-        # fails closed instead of overwriting the branch.
-        clone = Path(self.temporary.name) / "stack"
-        subprocess.run(
-            [
-                "git",
-                "clone",
-                "--quiet",
-                "--reference",
-                str(self.root),
-                str(self.remote),
-                str(clone),
-                "--branch",
-                "automation/upstream-fixture",
-            ],
-            check=True,
-        )
-        (clone / "modules").mkdir(parents=True, exist_ok=True)
-        (clone / "modules/extra.nix").write_text("human\n")
-        subprocess.run(["git", "-C", str(clone), "add", "."], check=True)
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(clone),
-                "-c",
-                "user.name=T",
-                "-c",
-                "user.email=t@t",
-                "-c",
-                "core.hooksPath=/dev/null",
-                "commit",
-                "--quiet",
-                "-m",
-                "human fixup",
-            ],
-            check=True,
-        )
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(clone),
-                "push",
-                "--quiet",
-                "origin",
-                "automation/upstream-fixture",
-            ],
-            check=True,
-        )
-        stacked = self.git(
-            "ls-remote", "--heads", "origin", "automation/upstream-fixture"
-        ).split()[0]
-        self.prs[0]["headRefOid"] = stacked
+        tip = self.replace_candidate(stacked=True)
         with self.assertRaises(subprocess.CalledProcessError):
             self.publish()
-        self.assertEqual(
-            self.git(
-                "ls-remote", "--heads", "origin", "automation/upstream-fixture"
-            ).split()[0],
-            stacked,
-        )
-        self.assertEqual(len(self.automerges), 1)
+        self.assert_candidate_untouched(tip)
+
+    def test_stale_pr_head_requires_review(self):
+        tip = self.publish()["sha"]
+        self.prs[0]["headRefOid"] = self.git("rev-parse", "HEAD")
+        with self.assertRaisesRegex(ValueError, "remote branch disagree"):
+            self.publish()
+        self.assert_candidate_untouched(tip)
 
     def test_conflicting_main_advance_fails_closed(self):
         first = self.publish()
@@ -313,13 +184,7 @@ class Publication(unittest.TestCase):
         # must be left alone for review, never force-updated.
         with self.assertRaises(ValueError):
             self.publish()
-        self.assertEqual(
-            self.git(
-                "ls-remote", "--heads", "origin", "automation/upstream-fixture"
-            ).split()[0],
-            first["sha"],
-        )
-        self.assertEqual(len(self.automerges), 1)
+        self.assert_candidate_untouched(first["sha"])
 
     def test_closed_candidate_is_not_reopened(self):
         first = self.publish()
@@ -327,12 +192,7 @@ class Publication(unittest.TestCase):
         self.closed = [{"number": 42}]
         with self.assertRaises(ValueError):
             self.publish()
-        self.assertEqual(
-            self.git(
-                "ls-remote", "--heads", "origin", "automation/upstream-fixture"
-            ).split()[0],
-            first["sha"],
-        )
+        self.assertEqual(self.remote_tip(), first["sha"])
 
     def test_waiting_and_unavailable_never_publish(self):
         result, failed = publisher.sweep(
