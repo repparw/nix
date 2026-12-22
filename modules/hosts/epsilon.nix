@@ -35,8 +35,6 @@
         ...
       }:
       {
-        imports = [ ../_services/glance.nix ];
-
         sops.secrets.grafana-alert-triage-token = {
           sopsFile = ../../secrets + "/${config.networking.hostName}/grafana-alert-triage.sops.yaml";
           restartUnits = [ "grafana-alert-triage.service" ];
