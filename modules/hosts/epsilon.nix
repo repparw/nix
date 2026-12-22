@@ -37,13 +37,6 @@
       {
         imports = [ ../_services/glance.nix ];
 
-        sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
-          key = "repparwPasswordHash";
-          neededForUsers = true;
-        };
-        users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
-
         sops.secrets.grafana-alert-triage-token = {
           sopsFile = ../../secrets + "/${config.networking.hostName}/grafana-alert-triage.sops.yaml";
           restartUnits = [ "grafana-alert-triage.service" ];
