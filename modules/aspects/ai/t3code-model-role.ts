@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-const { workflow, step, store } = T3;
 const exec = promisify(execFile);
+const Role = Schema.Literals(["frontier", "free"]);
 const Model = Schema.Struct({
   instanceId: Schema.String,
   model: Schema.String,
@@ -10,61 +10,46 @@ const Model = Schema.Struct({
     id: Schema.String, value: Schema.Union([Schema.String, Schema.Boolean]),
   }))),
 });
-const Selection = Schema.NullOr(Model);
-const Role = Schema.Literals(["standard", "frontier", "free"]);
-const Zen = Schema.Struct({ data: Schema.Array(Schema.Unknown) });
-const parseZen = Schema.decodeUnknownSync(Zen);
 
-function record(x: unknown): x is Record<string, unknown> {
-  return x !== null && typeof x === "object" && !Array.isArray(x);
-}
-function zero(x: unknown): boolean {
-  return x === 0 || (record(x) && Object.keys(x).length > 0 && Object.values(x).every(zero));
+function allZero(value: unknown): boolean {
+  if (value === 0) return true;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const parts = Object.values(value);
+  return parts.length > 0 && parts.every(allZero);
 }
 
-function eligible(m: unknown, available: Set<string>): string[] {
-  if (!record(m) || typeof m.id !== "string" || !/^[a-z0-9._-]+-free$/.test(m.id) ||
-      !available.has("opencode/" + m.id) || m.type !== "chat" || m.status === "deprecated" ||
-      !record(m.capabilities) || !record(m.capabilities.tools) || m.capabilities.tools.supported !== true ||
-      !record(m.cost) || !record(m.cost.text) || !record(m.cost.text.input) || !record(m.cost.text.output) ||
-      m.cost.text.input.price !== 0 || m.cost.text.output.price !== 0 || !zero(m.cost)) return [];
-  return ["opencode/" + m.id];
-}
-
-// Respect local availability and current published pricing. No cached or paid fallback.
 async function selectFree(preferred: readonly string[]) {
   const [local, response] = await Promise.all([
-    exec("opencode", ["models"], { timeout: 60_000, maxBuffer: 4_000_000 }),
+    exec("opencode", ["models", "--standalone"], { timeout: 60_000, maxBuffer: 4_000_000 }),
     fetch("https://opencode.ai/zen/v1/models", { cache: "no-store", signal: AbortSignal.timeout(15_000) }),
   ]);
   if (!response.ok) throw new Error("Zen catalog HTTP " + response.status);
   const available = new Set(local.stdout.trim().split(/\s+/));
-  const free = parseZen(await response.json()).data.flatMap(m => eligible(m, available)).sort();
-  const model = preferred.find(id => free.includes(id)) ?? free[0];
+  const free: string[] = [];
+  for (const m of (await response.json()).data) {
+    if (typeof m?.id !== "string" || !/^[a-z0-9._-]+-free$/.test(m.id)) continue;
+    const id = "opencode/" + m.id;
+    if (available.has(id) && m.type === "chat" && m.status !== "deprecated" &&
+        m.capabilities?.tools?.supported === true && m.cost?.text?.input?.price === 0 &&
+        m.cost?.text?.output?.price === 0 && allZero(m.cost)) free.push(id);
+  }
+  const model = preferred.find(id => free.includes(id)) ?? free.sort()[0];
   if (!model) throw new Error("No installed tool-capable Zen model with verified zero pricing");
   return { instanceId: "opencode", model };
 }
 
-// A null selection tells the caller to omit model and inherit the project default.
-const resolveRole = Effect.fn(function* ({ role }: { role: typeof Role.Type }) {
-  return yield* step("resolve", { returns: Selection }, Effect.gen(function* () {
-    if (role !== "free") {
-      const choice = yield* store.entry("roles/" + role, Model).get;
+T3.workflow("model-role", {
+  version: 1, payload: Schema.Struct({ role: Role }), returns: Model,
+}, Effect.fn(function* ({ role }: { role: typeof Role.Type }) {
+  return yield* T3.step("resolve", { returns: Model }, Effect.gen(function* () {
+    if (role === "frontier") {
+      const choice = yield* T3.store.entry("roles/frontier", Model).get;
       if (Option.isSome(choice) && choice.value.instanceId.trim() && choice.value.model.trim()) {
         return choice.value;
       }
-      if (role === "standard") return null;
       return yield* Effect.fail(new Error("Configure roles/frontier in the T3 workflow store"));
     }
-    const order = yield* store.entry("roles/free-preference", Schema.Array(Schema.String)).get;
-    return yield* Effect.tryPromise({
-      try: () => selectFree(Option.getOrElse(order, () => [])),
-      catch: cause => cause,
-    });
+    const order = yield* T3.store.entry("roles/free-preference", Schema.Array(Schema.String)).get;
+    return yield* Effect.tryPromise(() => selectFree(Option.getOrElse(order, () => [])));
   }));
-});
-
-const contract = { payload: Schema.Struct({ role: Role }), returns: Selection };
-workflow("model-role", { version: 2, ...contract }, resolveRole);
-// Keep bump-pr@3 and fork-sync working until both callers migrate.
-workflow("model-role", { version: 1, ...contract }, resolveRole);
+}));
