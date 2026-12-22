@@ -8,6 +8,7 @@ _: {
           deadnix
           opentofu
           prettier
+          lychee
           ruff
           shellcheck
         ];
@@ -29,6 +30,15 @@ _: {
           formatter.prettier = {
             command = "prettier";
             options = [ "--write" ];
+            includes = [ "*.md" ];
+          };
+          formatter.lychee = {
+            command = "lychee";
+            type = "diagnostic";
+            options = [
+              "--offline"
+              "--include-fragments"
+            ];
             includes = [ "*.md" ];
           };
           formatter.shellcheck = {
