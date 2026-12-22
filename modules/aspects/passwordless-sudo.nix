@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.passwordless-sudo.nixos.security.sudo.extraRules = [
     {

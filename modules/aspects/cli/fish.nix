@@ -1,7 +1,5 @@
 {
   den,
-  pkgs,
-  lib,
   ...
 }:
 {
@@ -49,9 +47,7 @@
 
     homeManager =
       {
-        osConfig,
         pkgs,
-        lib,
         config,
         ...
       }:

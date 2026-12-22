@@ -16,6 +16,11 @@ Contribute through `provides` to an already included Den aspect. Explain the rea
 in that file. Keep permanent behavior in its owning aspect so deleting the file
 leaves defaults, roles and includes intact.
 
+When the locked input exposes a reliable signal, let Nix select the fallback.
+Check packages on `prev` and probe options without importing the backport itself.
+A version change can stop a patch applying without proving the fix landed.
+Use a build or behavior check for that distinction.
+
 Record the locked input. For a straightforward PR wait, add `repo` and `pr`.
 Use a custom [detector](../../../.github/scripts/upstream-readiness.py) only when
 the pinned source or behavior needs additional checks. Track migrations requiring
@@ -43,9 +48,10 @@ For a `PINNED-READY` fix, the
 [publisher](../../../.github/scripts/upstream-publish.py) uses the GitHub App to
 create or refresh a cleanup PR and arm auto-merge. It verifies existing branches
 against the same single-file deletion it commits through a temporary Git index.
-Check [candidate validation](../../../.github/scripts/upstream-validate.py) for the
-actual package builds and host probes. Preserve reviewer edits. If branch ownership
-or the candidate tree is uncertain, leave it for review.
+Keep behavioral checks in the owning aspect. For a native package build, check
+[the build planner](../../../.github/scripts/extra-builds.mjs) on both the pin
+change and the deletion. Preserve reviewer edits. If branch ownership or the
+candidate tree is uncertain, leave it for review.
 
 Check required CI and approvals on the current head. Verify completion on main after
 merge. For changes to detection or publication, run the relevant fixtures from the

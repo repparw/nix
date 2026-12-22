@@ -59,10 +59,6 @@ let
         group = "users";
         mode = "0700";
       }
-      {
-        directory = "/var/lib/host-recovery";
-        mode = "0700";
-      }
       "/var/lib/auto-update"
       "/var/lib/test-service"
     ];

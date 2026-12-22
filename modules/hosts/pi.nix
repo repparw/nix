@@ -11,8 +11,8 @@
       den.aspects.notifications
       den.aspects.persistence
       den.aspects.repparw._.interactive
-      den.aspects.host-backup
-      den.aspects.pi-services-backup
+      den.aspects.backup
+      den.aspects.backup._.services
       den.aspects.nixos-services._.free-games-claimer
       den.aspects.nixos-services._.homeassistant
       den.aspects.nixos-services._.reddit-proxy
@@ -27,12 +27,6 @@
         ...
       }:
       {
-        sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
-          key = "repparwPasswordHash";
-          neededForUsers = true;
-        };
-
         modules.reddit-proxy.enable = true;
         modules.monitoring.health.disks = [
           {
@@ -130,8 +124,6 @@
         };
 
         modules.backup.paths = [
-          "/home/repparw"
-          "/home/containers/config"
           "/var/lib/auto-update"
           "/var/lib/bluetooth"
           "/var/lib/systemd/rfkill"
@@ -152,7 +144,6 @@
 
         users.users.repparw = {
           uid = 1000;
-          hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
           extraGroups = [ "wheel" ];
           subUidRanges = [
             {

@@ -22,6 +22,7 @@
       in
       {
         options.home.backup = {
+          requiredDirectories = homePaths "Home-relative directories that must exist and must not be symlinks.";
           paths = homePaths "Files and directories relative to the user's home for hosts with selective backups.";
           excludes = homePaths "Home-relative Restic exclusion patterns for hosts with selective backups.";
         };
@@ -90,14 +91,26 @@
       in
       {
         options.modules.backup = {
+          liveHome = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = "Select home backup paths directly from the live home directory instead of a host-managed snapshot.";
+          };
           retentionArgs = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [
+              # Path lists vary with optional files. Keep named recovery checkpoints separate.
+              "--group-by host,tags"
               "--keep-daily 7"
               "--keep-weekly 4"
               "--keep-monthly 12"
             ];
             description = "Restic forget arguments, applied only after a complete export and successful upload.";
+          };
+          requiredServiceDatabases = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            description = "SQLite files relative to ~/services that must be snapshotted before publishing.";
           };
           exports = lib.mkOption {
             description = "Native export units run before the scheduled or manual offsite backup.";
@@ -117,7 +130,7 @@
                   statusFile = lib.mkOption {
                     type = lib.types.nullOr lib.types.str;
                     default = null;
-                    description = "Optional producer quality report; degraded exports must not count as complete.";
+                    description = "Optional SQLite snapshot manifest validated after the unit finishes.";
                   };
                 };
               }
@@ -147,6 +160,10 @@
             directory = "/var/lib/backup-exports";
             mode = "0700";
           }
+          {
+            directory = "/var/lib/host-recovery";
+            mode = "0700";
+          }
         ];
         config.systemd.services.restic-backups-offsite = mkBackupHooks "offsite";
         config.systemd.services.restic-backups-claro = lib.mkIf (config.services.restic.backups ? claro) (
@@ -157,12 +174,54 @@
         );
       };
 
+    provides.services.nixos =
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
+      let
+        source = "${config.users.users.repparw.home}/services";
+        state = "/var/lib/services-backup";
+      in
+      {
+        modules.backup = {
+          paths = [ state ];
+          exports.services = {
+            unit = "services-backup.service";
+            statusFile = "${state}/current/manifest.json";
+          };
+        };
+        systemd.services.services-backup = {
+          description = "Stage service files and consistent SQLite snapshots for Restic";
+          path = [ pkgs.sqlite ];
+          serviceConfig = {
+            Type = "oneshot";
+            StateDirectory = "services-backup";
+            StateDirectoryMode = "0700";
+            UMask = "0077";
+          };
+          script = ''
+            exec ${lib.getExe pkgs.python3} ${../scripts/backup}/backup_tree.py \
+              ${lib.escapeShellArgs (
+                [
+                  source
+                  state
+                ]
+                ++ config.modules.backup.requiredServiceDatabases
+              )}
+          '';
+        };
+      };
+
     provides.restic = {
       nixos =
         {
           config,
           pkgs,
           lib,
+          options,
           ...
         }:
         let
@@ -172,8 +231,58 @@
               bcfg.repository
             else
               "rclone:gd-crypt:restic/${config.networking.hostName}";
+          hasHomeBackup = bcfg.liveHome && (options ? home-manager) && (config.home-manager.users ? repparw);
+          home = config.users.users.repparw.home;
+          homeBackup = config.home-manager.users.repparw.home.backup;
+          liveHomeFilesFrom = import ../_home-backup.nix {
+            inherit lib pkgs home;
+            inherit (homeBackup) paths requiredDirectories;
+          };
         in
         {
+          modules.backup = {
+            paths = [
+              "/etc"
+              "/boot"
+              "/root"
+              "/var/lib/nixos"
+              "/var/lib/nixos-containers"
+              "/var/lib/systemd/timers"
+              "/var/lib/host-recovery"
+            ]
+            ++ lib.filter (path: lib.hasPrefix "/boot/" path) (
+              lib.attrNames (
+                lib.filterAttrs (
+                  _: fs:
+                  lib.elem fs.fsType [
+                    "ext4"
+                    "vfat"
+                    "btrfs"
+                    "xfs"
+                  ]
+                ) config.fileSystems
+              )
+            )
+            ++ lib.optional config.services.traefik.enable "/var/lib/traefik";
+            excludes = [
+              "**/.cache/**"
+              "**/node_modules/**"
+              "**/.direnv/**"
+              "**/__pycache__/**"
+            ]
+            ++ map (path: "/var/lib/nixos-containers/*/${path}") [
+              "nix"
+              "proc"
+              "sys"
+              "dev"
+              "run"
+              "tmp"
+            ]
+            ++ lib.optionals hasHomeBackup (map (suffix: "${home}/${suffix}") homeBackup.excludes);
+          };
+
+          systemd.tmpfiles.rules = [ "d /var/lib/host-recovery 0700 root root -" ];
+
           sops.secrets = {
             resticPassword = {
               sopsFile = ../../secrets/backup.sops.yaml;
@@ -224,6 +333,7 @@
             initialize = true;
             inhibitsSleep = true;
             paths = bcfg.paths;
+            dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
             exclude = [
               "**/cache/**"
               "**/Cache/**"
@@ -237,6 +347,7 @@
               "**/Service Worker/**"
             ]
             ++ bcfg.excludes;
+            extraBackupArgs = [ "--one-file-system" ];
             extraOptions = [
               "rclone.program=${lib.getExe pkgs.rclone}"
               "rclone.connections=2"
@@ -268,6 +379,7 @@
                 path: path != "/var/lib/backup-exports/offsite.json"
               ) config.services.restic.backups.offsite.paths
               ++ lib.optionals (bcfg.exports != { }) [ "/var/lib/backup-exports/claro.json" ];
+            dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
             repository = "rclone:claro:restic/${config.networking.hostName}";
             pruneOpts = lib.optionals (bcfg.exports == { }) bcfg.retentionArgs;
             timerConfig = {
@@ -333,6 +445,20 @@
   perSystem =
     { pkgs, ... }:
     {
+      checks.service-backup =
+        pkgs.runCommand "service-backup"
+          {
+            nativeBuildInputs = [
+              pkgs.python3
+              pkgs.sqlite
+            ];
+          }
+          ''
+            export PYTHONPATH=${../scripts/backup}
+            python3 -B ${../_tests/service-backup.py}
+            touch "$out"
+          '';
+
       checks.backup-exports =
         pkgs.runCommand "backup-exports" { nativeBuildInputs = [ pkgs.python3 ]; }
           ''

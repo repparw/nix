@@ -1,6 +1,5 @@
 {
   den,
-  lib,
   ...
 }:
 {
@@ -18,7 +17,8 @@
       den.aspects.notifications
       den.aspects.persistence
       den.aspects.repparw._.interactive
-      den.aspects.host-backup
+      den.aspects.backup
+      den.aspects.backup._.services
       den.aspects.nixos-services._.edge
       den.aspects.nixos-services._.market-desk
       den.aspects.nixos-services._.hermes
@@ -32,18 +32,10 @@
       {
         config,
         lib,
-        pkgs,
         ...
       }:
       {
         imports = [ ../_services/glance.nix ];
-
-        sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
-          key = "repparwPasswordHash";
-          neededForUsers = true;
-        };
-        users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
 
         sops.secrets.grafana-alert-triage-token = {
           sopsFile = ../../secrets + "/${config.networking.hostName}/grafana-alert-triage.sops.yaml";
@@ -63,10 +55,6 @@
           }
         ];
 
-        modules.backup.paths = [
-          "/home/repparw"
-          "/home/containers/config"
-        ];
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
 
