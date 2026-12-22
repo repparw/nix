@@ -176,5 +176,4 @@ map("n", "k", "v:count == 0 ? 'gk' : 'k'", { expr = true })
 map("v", "J", ":m '>+1<CR>gv=gv", { silent = true })
 map("v", "K", ":m '<-2<CR>gv=gv", { silent = true })
 
-map("n", "Q", "<Nop>", { desc = "Disable Ex mode" })
 map({ "n", "v" }, "<leader>s", "<cmd>update<CR>", { desc = "[S]ave", silent = true })
