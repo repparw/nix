@@ -60,6 +60,12 @@
           nix.extraOptions = ''
             !include ${config.sops.secrets.accessTokens.path}
           '';
+
+          sops.secrets.repparwPasswordHash = {
+            sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
+            neededForUsers = true;
+          };
+          users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
         };
 
       provides.to-users = {
@@ -70,7 +76,6 @@
           den.aspects.editors
           den.aspects.tmux
           den.aspects.git
-          den.aspects.git-updater
           den.aspects.secrets
           den.aspects.ai
           den.aspects.xdg

@@ -8,18 +8,14 @@
       den.aspects.locations._.home
       den.aspects.server
       den.aspects.monitoring
-      den.aspects.monitoring._.persist
       den.aspects.notifications
       den.aspects.persistence
       den.aspects.repparw._.interactive
-      den.aspects.host-backup
-      den.aspects.pi-services-backup
+      den.aspects.backup
+      den.aspects.backup._.services
       den.aspects.nixos-services._.free-games-claimer
       den.aspects.nixos-services._.homeassistant
-      den.aspects.nixos-services._.fleet-health
-      den.aspects.nixos-services._.fleet-readiness
       den.aspects.nixos-services._.reddit-proxy
-      den.aspects.pi-generation-retention
       den.aspects.lan-edge
     ];
 
@@ -31,13 +27,6 @@
         ...
       }:
       {
-        sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
-          key = "repparwPasswordHash";
-          neededForUsers = true;
-        };
-
-        modules.fleet-readiness.enable = true;
         modules.reddit-proxy.enable = true;
         modules.monitoring.health.disks = [
           {
@@ -135,17 +124,13 @@
         };
 
         modules.backup.paths = [
-          "/home/repparw"
-          "/home/containers/config"
           "/var/lib/auto-update"
-          "/var/lib/fleet-health"
           "/var/lib/bluetooth"
           "/var/lib/systemd/rfkill"
         ];
 
-        environment.persistence."/persist".directories = [
+        modules.persistence.directories = [
           "/home/containers/config"
-          "/var/lib/fleet-health"
           "/var/lib/systemd/rfkill"
           {
             directory = "/var/lib/auto-update";
@@ -159,7 +144,6 @@
 
         users.users.repparw = {
           uid = 1000;
-          hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
           extraGroups = [ "wheel" ];
           subUidRanges = [
             {

@@ -1,65 +1,35 @@
 ---
 name: fleet-operations
-description: Inspect and operate the running NixOS fleet. Use for host diagnostics, retained failures, backup checks and manual runs, or live upgrades/rollbacks.
+description: "Diagnose running NixOS hosts or perform authorized backups, restores, upgrades, rollback, storage cleanup or firmware maintenance."
 ---
 
-# Fleet operations
+# Operate the fleet
 
-Use this skill for **live** fleet operations. For proposed configuration
-changes and pre-deployment evaluation, use
-[verify-fleet-change](../verify-fleet-change/SKILL.md).
+Identify the target hosts and inspect first. Diagnosis is read-only. Get authorization
+for each state-changing operation, including service starts, restores and reboots.
+Use [verify-fleet-change](../verify-fleet-change/SKILL.md) for proposed changes.
 
-## Inspect
-
-Discover installed commands with `fleet commands --json`:
-
-```sh
-fleet health probe [--strict]
-fleet backup status
-fleet debug <host>
-```
-
-- `--strict` checks deployment readiness; it does not require Grafana Cloud
-  availability or unrelated scheduled jobs to pass.
-- Report unreachable hosts, missing telemetry, or permission-limited checks as
-  _unknown_, not passing. See [monitoring](../../../docs/runbooks/monitoring.md)
-  for missing telemetry.
-- Retained scheduled-job failures live in `/var/lib/fleet-unit-state/` on the
-  owning host until the job succeeds. `systemctl reset-failed` does not clear
-  that evidence, and a missing success stamp means the job has never been
-  observed succeeding.
-
-## Backups and restores
-
-On the owning host, when a manual run is requested:
-
-```sh
-sudo systemctl start --wait restic-backups-offsite.service
-journalctl -u restic-backups-offsite.service -n 100 --no-pager
-sudo cat /var/lib/backup-exports/offsite.json
-```
-
-- An uploaded Restic snapshot does not guarantee a complete application backup:
-  failed or degraded exports mark the report incomplete and block pruning,
-  leaving earlier complete snapshots intact.
-- Helium restores require signing into websites again.
-- After an OpenTofu state change on Alpha, follow
-  [state backup](../../../docs/runbooks/host-recovery.md#restore-the-opentofu-state).
-- For restores, follow [host recovery](../../../docs/runbooks/host-recovery.md)
-  or [service restore](../../../docs/runbooks/restore-service-backups.md) and
-  prefer isolated rehearsal over overwriting live state.
-
-## Upgrades and storage gotchas
-
-- Hosts pull CI-promoted `deploy` via `nixos-upgrade.service`
-  (`modules/aspects/auto-upgrade.nix`). Promotion does not wait for Cachix, so
-  a cache miss can build locally.
-- A failed activation or `sshd`/`tailscaled` check triggers live-switch
-  rollback; inspect `journalctl -u nixos-upgrade -b --no-pager` and
-  `fleet debug <host>`. Manual trigger: `sudo systemctl start nixos-upgrade.service`;
-  manual rollback: `nixos-rebuild switch --rollback`.
-- An interrupted Btrfs balance can continue in the kernel; inspect the device
-  before retrying.
-- Firmware updates and storage repartitioning cannot be repaired by a NixOS
-  generation rollback; preserve a console/rescue path and follow
-  [host persistence](../../../docs/runbooks/host-persistence.md).
+- **Health.** Check Grafana and live failed units with `systemctl --failed`.
+  If telemetry lags, compare the timestamp in `/var/lib/fleet-metrics/textfile/fleet-host.prom`
+  with the [collector interval](../../../modules/aspects/monitoring-health.nix).
+  Report stale, missing or unreachable data as unknown.
+- **Offsite backup.** On the owning host inspect the timer and journal for
+  `restic-backups-offsite`. For a requested run use
+  `sudo systemctl start --wait restic-backups-offsite.service`. Confirm the new
+  snapshot. On hosts with exports, check `/var/lib/backup-exports/offsite.json` for fresh, complete
+  exports. Failed exports block pruning even if the upload succeeds. A missing
+  success stamp means no successful run has been observed.
+- **Restore.** Rehearse [host recovery](../../../docs/runbooks/host-recovery.md)
+  or [service restore](../../../docs/runbooks/restore-service-backups.md) in isolation
+  before replacing live data.
+- **Upgrade.** Confirm the intended revision reached `deploy` before running
+  `sudo systemctl start nixos-upgrade.service`. Check
+  `journalctl -u nixos-upgrade -b` for rollback after activation, SSH or
+  Tailscale failures. A cache miss can trigger a local build.
+  Report the active revision and application health per host.
+- **Maintenance.** Check the host's retention policy and preserve rollback generations
+  before cleanup. On Pi, use `pi-generation-retention plan` before cleanup.
+  Direct garbage collection bypasses these protections. Check for an active
+  Btrfs balance before retrying one. Keep a tested rescue path before
+  [storage changes](../../../docs/runbooks/host-persistence.md). Inspect firmware with `fwupdmgr get-updates`. Treat refresh,
+  installation and reboot as separate actions.
