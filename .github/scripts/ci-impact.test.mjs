@@ -28,21 +28,20 @@ test('agent skill scripts are not treated as documentation-only', () => {
     { vm: false, groups: both });
 });
 
-test('unrelated service, AI and GUI changes do not run the persistence VM', () => {
-  for (const path of ['modules/aspects/ai/codex.nix', 'modules/aspects/gui/browser.nix',
-    'modules/aspects/services/hermes.nix', 'modules/_tests/free-model-watch.py']) {
+test('host, backup and unrelated workflow changes still run configuration checks without the VM', () => {
+  for (const path of ['modules/hosts/pi.nix', 'modules/aspects/services/hermes.nix',
+    'modules/_tests/host-persistence.nix', 'modules/aspects/backup.nix',
+    'modules/scripts/prepare-backup-exports.py', 'modules/_tests/service-backup.py',
+    '.github/workflows/pr-title.yml', '.github/workflows/lock-update.yml']) {
     verify([path], { vm: false, groups: both });
   }
 });
 
-test('persistence, recovery, boot and CI infrastructure changes run the VM', () => {
-  for (const path of ['modules/pi-image.nix', 'modules/aspects/persistence.nix', 'modules/_tests/host-persistence-vm.nix',
-    'modules/_tests/host-persistence.nix', 'modules/_home-backup.nix',
-    'modules/scripts/prepare-backup-exports.py', 'modules/scripts/backup/backup_tree.py',
-    'modules/_tests/backup-exports.py',
-    'modules/aspects/backup.nix', 'modules/hosts/pi.nix', 'modules/hosts/epsilon.nix',
-    'modules/entities.nix', 'flake.lock', 'flake.nix', 'modules/checks.nix',
+test('the VM runs for persistence, dependencies and the jobs that run it', () => {
+  for (const path of ['modules/aspects/persistence.nix', 'modules/_tests/host-persistence-vm.nix',
+    'flake.lock', 'flake.nix', 'modules/checks.nix',
     '.github/workflows/ci.yml', '.github/workflows/revision-validation.yml',
+    '.github/actions/nix-setup/action.yml', '.github/scripts/run-checks.sh',
     '.github/scripts/ci-impact.mjs']) {
     verify([path], { vm: true, groups: both });
   }
