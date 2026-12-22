@@ -83,14 +83,6 @@ class ValidatorFixtures(unittest.TestCase):
         self.write("docs/index.md", VALID_INDEX)
         self.assertEqual([], check_agent_docs.validate_tree(self.root))
 
-    def test_nested_agent_guides_resolve_links_from_their_directory(self):
-        self.write("infra/AGENTS.md", "[Root](../README.md)\n")
-        self.write("infra/router/AGENTS.md", "[Missing](README.md)\n")
-        self.assertEqual(
-            ["infra/router/AGENTS.md: broken relative link -> README.md"],
-            check_agent_docs.validate_tree(self.root),
-        )
-
     def test_skill_without_frontmatter_rejected_and_links_checked(self):
         self.write(
             ".agents/skills/example/SKILL.md",

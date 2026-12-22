@@ -4,10 +4,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { extraBuildsForEvent, hermesBuilds, parseExtraBuilds, upstreamBuilds } from './extra-builds.mjs';
+import { extraBuildsForEvent, parseExtraBuilds } from './extra-builds.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
-const validation = readFileSync(join(root, '.github/workflows/revision-validation.yml'), 'utf8');
 const gateScript = join(root, '.github/scripts/ci-gate.sh');
 
 test('the aggregate respects only classifier-authorized skips', () => {
@@ -79,50 +78,59 @@ test('all successful checks pass and invalid or empty selections cannot pass sil
   }
 });
 
-test('revision-validation stays generic over extra builds', () => {
-  assert.match(validation, /  extra-builds:/);
-  assert.doesNotMatch(validation, /upstream_watcher|hermes_update|upstream-package-build|hermes-package-build|prepare-offline-eval|CI_OFFLINE_EVAL/);
+test('a nixpkgs update builds active replacements on their native runners', () => {
+  const event = {
+    eventName: 'pull_request', paths: ['flake.lock'], inputChanged: name => name === 'nixpkgs',
+    exists: path => !path.endsWith('/ardia-bin.nix'),
+  };
+  const [desktop, arm] = extraBuildsForEvent(event);
+  assert.equal(desktop.runner, 'ubuntu-24.04');
+  assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
+  assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
+  assert.doesNotMatch(desktop.command, /ardia-bin/);
+  assert.equal(arm.runner, 'ubuntu-24.04-arm');
+  assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
+  assert.match(arm.command, /checks\.aarch64-linux\.t3code-mcp/);
 });
 
-test('upstream automation branches expand to native x86 builds, plus ARM for t3code-split', () => {
-  assert.deepEqual(extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-tasks-org' }), [
-    {
-      name: 'upstream-tasks-org-x86',
-      runner: 'ubuntu-24.04',
-      command: 'python3 .github/scripts/upstream-validate.py tasks-org --architecture x86',
-    },
-  ]);
-  assert.deepEqual(extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-t3code-split' }), [
-    {
-      name: 'upstream-t3code-split-x86',
-      runner: 'ubuntu-24.04',
-      command: 'python3 .github/scripts/upstream-validate.py t3code-split --architecture x86',
-    },
-    {
-      name: 'upstream-t3code-split-arm',
-      runner: 'ubuntu-24.04-arm',
-      command: 'python3 .github/scripts/upstream-validate.py t3code-split --architecture arm',
-    },
-  ]);
-  assert.deepEqual(
-    upstreamBuilds('t3code-split,tasks-org').map(build => build.name),
-    ['upstream-t3code-split-x86', 'upstream-t3code-split-arm', 'upstream-tasks-org-x86'],
-  );
-  assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-' }), /Missing upstream watcher/);
-  assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-bad_name' }), /Invalid upstream watcher/);
+test('cleanup builds the replacement even after the fallback file is gone', () => {
+  const event = { eventName: 'pull_request', exists: () => false };
+  const [desktop] = extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/ardia-bin.nix'] });
+  assert.match(desktop.command, /alpha\.pkgs\.ardia-bin/);
+  assert.doesNotMatch(desktop.command, /tasks-org/);
+  const hm = extraBuildsForEvent({ ...event, inputChanged: name => name === 'home-manager' });
+  assert.deepEqual(hm.map(b => b.runner), ['ubuntu-24.04-arm']);
+  assert.match(hm[0].command, /checks\.aarch64-linux\.t3code-mcp/);
+  assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/t3code-mcp-integration.nix'] }), hm);
 });
 
-test('hermes automation branches expand to native ARM and x86 package builds', () => {
-  const builds = extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/hermes-stable' });
-  assert.deepEqual(builds, hermesBuilds);
+test('Hermes input changes select native ARM and x86 builds on PRs', () => {
+  const event = { eventName: 'pull_request', headRef: 'automation/flake-lock', inputChanged: name => name === 'hermes-agent' };
+  const builds = extraBuildsForEvent(event);
   assert.deepEqual(builds.map(build => [build.name, build.runner]), [
     ['hermes-epsilon-server', 'ubuntu-24.04-arm'],
     ['hermes-alpha-desktop', 'ubuntu-24.04'],
   ]);
   assert.match(builds[0].command, /\.epsilon\.config\.containers\.hermes\.config\.services\.hermes-agent\.package/);
   assert.match(builds[1].command, /\.alpha\.config\.home-manager\.users\.repparw\.modules\.hermes-desktop\.package/);
-  assert.deepEqual(extraBuildsForEvent({ eventName: 'pull_request', headRef: 'feat/example' }), []);
-  assert.deepEqual(extraBuildsForEvent({ eventName: 'push', headRef: 'automation/hermes-stable' }), []);
+  assert.deepEqual(extraBuildsForEvent({ ...event, headRef: 'feat/example' }), builds);
+  assert.deepEqual(extraBuildsForEvent({ ...event, eventName: 'push' }), []);
+});
+
+test('either T3 input or the recipe selects both native builds once', () => {
+  const event = { eventName: 'pull_request' };
+  const builds = extraBuildsForEvent({ ...event, paths: ['modules/_packages/t3code.nix'] });
+  assert.deepEqual(builds.map(b => [b.name, b.runner]), [
+    ['t3code-alpha-desktop', 'ubuntu-24.04'],
+    ['t3code-epsilon-cli', 'ubuntu-24.04-arm'],
+  ]);
+  assert.match(builds[0].command, /alpha\.config\.home-manager\.users\.repparw\.programs\.t3code\.package/);
+  assert.match(builds[1].command, /epsilon\.config\.home-manager\.users\.repparw\.programs\.t3code\.package/);
+  for (const input of ['t3code-linux', 't3code-sums']) {
+    assert.deepEqual(extraBuildsForEvent({ ...event, inputChanged: name => name === input }), builds);
+  }
+  assert.deepEqual(extraBuildsForEvent({ ...event, inputChanged: name => name.startsWith('t3code-') }), builds);
+  assert.deepEqual(extraBuildsForEvent(event), []);
 });
 
 test('manual dispatch extra builds are validated JSON with a runner allowlist', () => {
@@ -131,7 +139,7 @@ test('manual dispatch extra builds are validated JSON with a runner allowlist', 
   assert.deepEqual(
     extraBuildsForEvent({
       eventName: 'workflow_dispatch',
-      headRef: 'automation/hermes-stable',
+      headRef: 'automation/flake-lock',
       extraBuilds: '[{"name":"mine","runner":"ubuntu-24.04-arm","command":"true","ignored":1}]',
     }),
     [{ name: 'mine', runner: 'ubuntu-24.04-arm', command: 'true' }],

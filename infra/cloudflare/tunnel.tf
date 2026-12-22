@@ -1,5 +1,5 @@
 locals {
-  tunnel_imports = var.remote_tunnel_id == null ? {} : { epsilon = var.remote_tunnel_id }
+  remote_tunnels = var.enable_remote_tunnel ? { epsilon = "epsilon-edge-remote" } : {}
   origin         = "https://127.0.0.1:8443"
   tunnel_ingress = concat(
     [
@@ -30,22 +30,10 @@ locals {
   )
 }
 
-import {
-  for_each = local.tunnel_imports
-  to       = cloudflare_zero_trust_tunnel_cloudflared.edge[each.key]
-  id       = "${var.cf_account_id}/${each.value}"
-}
-
-import {
-  for_each = local.tunnel_imports
-  to       = cloudflare_zero_trust_tunnel_cloudflared_config.edge[each.key]
-  id       = "${var.cf_account_id}/${each.value}"
-}
-
 resource "cloudflare_zero_trust_tunnel_cloudflared" "edge" {
-  for_each   = local.tunnel_imports
+  for_each   = local.remote_tunnels
   account_id = var.cf_account_id
-  name       = "epsilon-edge"
+  name       = each.value
   config_src = "cloudflare"
 
   lifecycle {
@@ -54,7 +42,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared" "edge" {
 }
 
 resource "cloudflare_zero_trust_tunnel_cloudflared_config" "edge" {
-  for_each   = local.tunnel_imports
+  for_each   = local.remote_tunnels
   account_id = var.cf_account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.edge[each.key].id
 
@@ -66,7 +54,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "edge" {
     prevent_destroy = true
     precondition {
       condition     = var.enable_service_access
-      error_message = "Enable and verify the self-hosted Access applications before adopting the remote tunnel."
+      error_message = "Enable and verify the self-hosted Access applications before creating the remote tunnel."
     }
   }
 }

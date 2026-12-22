@@ -82,12 +82,24 @@ CI only runs formatting and validation — never an apply.
 
 ## State
 
-Alpha's authoritative state is `~/Projects/nix/infra/terraform.tfstate` (0600).
-Keep it private. A worktree copy can be stale or absent.
+State is local (`terraform.tfstate`, gitignored). It contains OCIDs, IP
+addresses, and the instance's SSH _public_ key — nothing secret, but it is
+still excluded from Git. There is no remote backend: for a module this small,
+state is fully re-derivable from the live infrastructure, and re-importing
+(see below) is the recovery path. Keep a copy of the local state if you want
+faster recovery, and treat any copy as sensitive.
 
-After an apply, import or state migration, follow the
-[state backup and recovery procedure](../docs/runbooks/host-recovery.md#restore-the-opentofu-state).
-Prefer a verified snapshot. Re-importing resources can silently adopt drift.
+### Authoritative location and backups
+
+The authoritative state lives on alpha at
+`~/Projects/nix/infra/terraform.tfstate` (0600). Worktree copies made during
+development sessions are scratch, not authoritative — do not run `tofu plan`
+against them and expect the result to matter.
+
+After any `tofu apply`, import, or state migration, capture a fresh backup
+with `sudo systemctl start --wait restic-backups-offsite.service`. See the
+[state recovery procedure](../docs/runbooks/host-recovery.md#restore-the-opentofu-state)
+for locating and validating the archived copy.
 
 ## Recovering state
 

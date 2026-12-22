@@ -20,15 +20,16 @@ test('host evaluations fold into configuration and sops-files leaves lightweight
   for (const host of ['alpha', 'pi', 'epsilon'])
     assert.doesNotMatch(configuration.checks, new RegExp(`(^|\\s)!${host}(\\s|$)`));
   assert.match(configuration.checks, /(^|\s)!host-persistence-vm(\s|$)/);
+  assert.doesNotMatch(configuration.checks, /(^|\s)!pre-commit(\s|$)/);
 });
 
 test('documentation-only PRs select only formatting and documentation checks', () => {
   for (const paths of [['docs/runbooks/host-persistence.md', 'README.md'],
     ['docs/runbooks/monitoring.md'],
-    ['AGENTS.md'], ['infra/AGENTS.md'], ['modules/aspects/services/automations/AGENTS.md'],
-    ['.agents/skills/verify-fleet-change/SKILL.md']]) {
+    ['AGENTS.md'], ['.agents/skills/verify-fleet-change/SKILL.md']]) {
     const result = classifyChanges(paths);
     assert.equal(result.runPersistenceVm, false);
+    assert.equal(result.runTofu, false);
     assert.deepEqual(result.checkMatrix.include, [{ group: 'documentation', checks: 'formatting agent-docs' }]);
   }
 });
@@ -47,8 +48,8 @@ test('unrelated service, AI and GUI changes do not run the persistence VM', () =
 
 test('persistence, recovery, boot and CI infrastructure changes run the VM', () => {
   for (const path of ['modules/pi-image.nix', 'modules/aspects/persistence.nix', 'modules/_tests/host-persistence-vm.nix',
-    'modules/_tests/host-persistence.nix', 'modules/aspects/host-backup.nix',
-    'modules/scripts/prepare-backup-exports.py', 'modules/aspects/pi-services-backup.nix',
+    'modules/_tests/host-persistence.nix', 'modules/_home-backup.nix',
+    'modules/scripts/prepare-backup-exports.py', 'modules/scripts/backup/backup_tree.py',
     'modules/_tests/backup-exports.py',
     'modules/aspects/backup.nix', 'modules/hosts/pi.nix', 'modules/hosts/epsilon.nix',
     'modules/entities.nix', 'flake.lock', 'flake.nix', 'modules/checks.nix',
@@ -61,7 +62,6 @@ test('persistence, recovery, boot and CI infrastructure changes run the VM', () 
 test('watcher tests run only for relevant changes', () => {
   for (const path of [
     'flake.lock', 'modules/aspects/upstream/watchers.json',
-    '.github/upstream/cleanup/tasks-org.patch',
     '.github/scripts/upstream-publish.py', '.github/scripts/upstream-readiness.test.py', '.github/scripts/upstream_cleanup.py',
     'modules/aspects/upstream/tasks-org.nix', '.github/workflows/lock-update.yml',
     '.github/workflows/revision-validation.yml', '.github/scripts/ci-impact.mjs',
@@ -73,6 +73,32 @@ test('watcher tests run only for relevant changes', () => {
   ]) assert.equal(classifyChanges([path]).runUpstreamTests, false, path);
   assert.equal(classifyChanges(null).runUpstreamTests, true);
   assert.equal(classifyChanges(['README.md'], 'push').runUpstreamTests, true);
+});
+
+test('OpenTofu validation runs only for relevant changes', () => {
+  for (const path of [
+    'infra/providers.tf', 'infra/cloudflare/versions.tf', 'infra/router/.terraform.lock.hcl',
+    '.github/workflows/revision-validation.yml', '.github/workflows/ci.yml',
+    '.github/scripts/ci-impact.mjs', '.github/scripts/ci-impact.test.mjs',
+  ]) assert.equal(classifyChanges([path]).runTofu, true, path);
+  for (const path of [
+    'modules/aspects/gui/browser.nix', 'modules/aspects/services/hermes.nix',
+    'flake.lock', 'docs/runbooks/host-persistence.md', 'README.md', 'AGENTS.md',
+  ]) assert.equal(classifyChanges([path]).runTofu, false, path);
+  assert.equal(classifyChanges(changedPaths([{
+    filename: 'docs/notes.md',
+    previous_filename: 'infra/providers.tf',
+    status: 'renamed',
+  }])).runTofu, true);
+  assert.equal(classifyChanges(changedPaths([{
+    filename: 'infra/router/main.tf',
+    previous_filename: 'modules/aspects/gui/browser.nix',
+    status: 'renamed',
+  }])).runTofu, true);
+  assert.equal(classifyChanges(null).runTofu, true);
+  assert.equal(classifyChanges(Array(300).fill('docs/notes.md')).runTofu, true);
+  assert.equal(classifyChanges(['README.md'], 'push').runTofu, true);
+  assert.equal(classifyChanges(['README.md'], 'workflow_dispatch').runTofu, true);
 });
 
 test('renames trigger checks for both the old and new file paths', () => {
@@ -136,6 +162,7 @@ test('push events skip comparison and run full validation', () => {
   ]));
   assert.deepEqual(observed.calls, []);
   assert.equal(observed.result.runPersistenceVm, true);
+  assert.equal(observed.result.runTofu, true);
   assert.deepEqual(observed.result.checkMatrix.include.map(x => x.group), both);
 });
 
@@ -179,5 +206,6 @@ test('pull request comparison failures fail closed', () => {
   ]) {
     const observed = detectFixture('pull_request', event, response);
     assert.equal(observed.result.runPersistenceVm, true);
+    assert.equal(observed.result.runTofu, true);
   }
 });

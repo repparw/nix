@@ -3,12 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const documentation = 'formatting agent-docs';
-const lightweight = 'formatting automations agent-docs check-flake-file ci-workflow tofu cloudflare-ingress-drift home-state-backup';
-const isolated = 'host-persistence-vm pre-commit';
+const lightweight = 'formatting automations agent-docs check-flake-file ci-workflow cloudflare-ingress-drift home-state-backup';
+const isolated = 'host-persistence-vm';
 
 const full = reason => ({
   runPersistenceVm: true,
   runUpstreamTests: true,
+  runTofu: true,
   checkMatrix: { include: [
     { group: 'lightweight', checks: lightweight },
     { group: 'configuration', checks: ['@rest', ...`${lightweight} ${isolated}`.split(' ').map(c => `!${c}`)].join(' ') },
@@ -19,7 +20,6 @@ const full = reason => ({
 const documentationOnly = path =>
   path.startsWith('docs/') ||
   (path.startsWith('.agents/') && path.endsWith('.md')) ||
-  path.endsWith('/AGENTS.md') ||
   ['AGENTS.md', 'README.md', 'CONTRIBUTING.md'].includes(path);
 
 // Match the inputs actually used by the persistence/recovery VM, plus host
@@ -42,10 +42,14 @@ const affectsUpstream = path =>
   ['flake.lock', 'flake.nix', 'modules/checks.nix', '.github/scripts/extra-builds.mjs'].includes(path) ||
   path.startsWith('.github/workflows/') ||
   path.startsWith('.github/scripts/ci-impact') ||
-  path.startsWith('modules/scripts/lock-update') ||
-  path.startsWith('.github/upstream/') ||
   path.startsWith('.github/scripts/upstream') ||
   path.startsWith('modules/aspects/upstream/');
+
+// OpenTofu validation is relevant when infra modules or CI gating/workflows change.
+const affectsTofu = path =>
+  path.startsWith('infra/') ||
+  path.startsWith('.github/workflows/') ||
+  path.startsWith('.github/scripts/ci-impact');
 
 // A rename can remove a persistence input even when the new name is unrelated.
 export const changedPaths = files =>
@@ -63,6 +67,7 @@ export function classifyChanges(paths, eventName = 'pull_request') {
     return {
       runPersistenceVm: false,
       runUpstreamTests: false,
+      runTofu: false,
       checkMatrix: { include: [{ group: 'documentation', checks: documentation }] },
       reason: 'documentation-only change',
     };
@@ -70,6 +75,7 @@ export function classifyChanges(paths, eventName = 'pull_request') {
   return {
     runPersistenceVm: paths.some(affectsPersistence),
     runUpstreamTests: paths.some(affectsUpstream),
+    runTofu: paths.some(affectsTofu),
     checkMatrix: full().checkMatrix,
     reason: 'selected by changed paths',
   };
@@ -113,6 +119,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const outputs = [
     `run_persistence_vm=${impact.runPersistenceVm}`,
     `run_upstream_tests=${impact.runUpstreamTests}`,
+    `run_tofu=${impact.runTofu}`,
     `check_matrix=${JSON.stringify(impact.checkMatrix)}`,
   ].join('\n') + '\n';
   appendFileSync(process.env.GITHUB_OUTPUT, outputs);

@@ -6,6 +6,7 @@
     {
       config,
       lib,
+      options,
       service-registry,
       ...
     }:
@@ -46,6 +47,12 @@
         lib.filterAttrs (_: host: host ? lanAddress) hostMeta
       );
       svc = config.modules.services;
+      configDir = toString svc.configDir;
+      localExternalBackupPaths = lib.filter (path: !(lib.hasPrefix "${configDir}/" path)) (
+        lib.mapAttrsToList (_: service: service.backup.path) (
+          lib.filterAttrs (_: service: service.host == svc.hostName && service.backup != null) svc.definitions
+        )
+      );
       domain = svc.domain;
       lanIp =
         hostLanAddresses.${svc.lanEdgeHost} or (throw "lanEdgeHost ${svc.lanEdgeHost} missing LAN address");
@@ -61,21 +68,27 @@
         ../../_services/address-allocator.nix
       ];
 
-      config = {
-        systemd.services.systemd-machined = {
-          overrideStrategy = "asDropin";
-          requires = [ "systemd-machined.socket" ];
-          after = [ "systemd-machined.socket" ];
-        };
+      config = lib.mkMerge [
+        {
+          systemd.services.systemd-machined = {
+            overrideStrategy = "asDropin";
+            requires = [ "systemd-machined.socket" ];
+            after = [ "systemd-machined.socket" ];
+          };
 
-        modules.services = {
-          inherit definitions hostAddresses hostLanAddresses;
-        };
+          modules.services = {
+            inherit definitions hostAddresses hostLanAddresses;
+          };
 
-        networking.hosts = lib.mkIf (config.networking.hostName != svc.publicEdgeHost) {
-          ${lanIp} = lanNames;
-        };
-      };
+          networking.hosts = lib.mkIf (config.networking.hostName != svc.publicEdgeHost) {
+            ${lanIp} = lanNames;
+          };
+        }
+        (lib.optionalAttrs (options ? modules.backup.paths) {
+          modules.backup.paths =
+            lib.optional config.modules.backup.liveHome configDir ++ localExternalBackupPaths;
+        })
+      ];
     };
 
   den.aspects.media-stack = {
@@ -85,18 +98,9 @@
     ];
 
     nixos =
-      {
-        config,
-        lib,
-        pkgs,
-        ...
-      }:
+      { config, ... }:
       let
         cfg = config.modules.services;
-        servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
-        localBackupCfg = cfg // {
-          definitions = lib.filterAttrs (_: service: service.host == cfg.hostName) cfg.definitions;
-        };
       in
       {
         config = {
@@ -119,9 +123,7 @@
 
           services.resolved.settings.Resolve.DNSStubListenerExtra = "0.0.0.0";
 
-          systemd.services = servicesLib.containerBackupAfters localBackupCfg;
-
-          fileSystems = servicesLib.backupMounts localBackupCfg // {
+          fileSystems = {
             "${cfg.mediaPortalDir}/hdd" = {
               depends = [ "/" ];
               device = cfg.dataDir;

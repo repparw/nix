@@ -12,7 +12,6 @@ run "stage1_policies_and_ha_oidc" {
 
   variables {
     enable_service_access = false
-    remote_tunnel_id      = null
   }
 
   assert {
@@ -47,7 +46,7 @@ run "stage1_policies_and_ha_oidc" {
 
   assert {
     condition     = length(cloudflare_zero_trust_tunnel_cloudflared.edge) == 0 && length(cloudflare_zero_trust_tunnel_cloudflared_config.edge) == 0
-    error_message = "Stage 1 must not adopt the remote tunnel."
+    error_message = "Stage 1 must not create the remote tunnel."
   }
 }
 
@@ -56,7 +55,6 @@ run "stage2_default_one_factor_and_tight_bypasses" {
 
   variables {
     enable_service_access = true
-    remote_tunnel_id      = null
   }
 
   assert {
@@ -110,7 +108,6 @@ run "stage2_tunnel_ingress_order_and_audiences" {
 
   variables {
     enable_service_access = true
-    remote_tunnel_id      = null
   }
 
   assert {
@@ -160,7 +157,6 @@ run "stage2_selective_mfa_opt_in" {
 
   variables {
     enable_service_access = true
-    remote_tunnel_id      = null
     mfa_services          = ["wealthfolio"]
   }
 
@@ -180,7 +176,6 @@ run "reject_unknown_mfa_service_key" {
 
   variables {
     enable_service_access = true
-    remote_tunnel_id      = null
     mfa_services          = ["portfolio"]
   }
 
@@ -189,29 +184,45 @@ run "reject_unknown_mfa_service_key" {
   ]
 }
 
-run "reject_invalid_remote_tunnel_id" {
-  command = plan
-
-  variables {
-    enable_service_access = true
-    remote_tunnel_id      = "not-a-uuid"
-  }
-
-  expect_failures = [
-    var.remote_tunnel_id,
-  ]
-}
-
 run "stage2_rollback_disables_service_apps" {
   command = plan
 
   variables {
     enable_service_access = false
-    remote_tunnel_id      = null
   }
 
   assert {
     condition     = length(cloudflare_zero_trust_access_application.service) == 0 && length(cloudflare_zero_trust_access_application.bypass) == 0 && length(cloudflare_zero_trust_tunnel_cloudflared_config.edge) == 0
     error_message = "Rollback via enable_service_access = false must remove service/bypass apps while leaving tunnel config untouched."
   }
+}
+
+run "parallel_remote_tunnel" {
+  command = plan
+
+  variables {
+    enable_service_access = true
+    enable_remote_tunnel  = true
+  }
+
+  assert {
+    condition = (
+      cloudflare_zero_trust_tunnel_cloudflared.edge["epsilon"].name == "epsilon-edge-remote" &&
+      cloudflare_zero_trust_tunnel_cloudflared.edge["epsilon"].config_src == "cloudflare" &&
+      length(cloudflare_zero_trust_tunnel_cloudflared_config.edge["epsilon"].config.ingress) == length(local.tunnel_ingress)
+    )
+    error_message = "Stage 3 must create a separate remote tunnel with the complete ingress list."
+  }
+}
+
+run "reject_tunnel_without_access" {
+  command = plan
+
+  variables {
+    enable_remote_tunnel = true
+  }
+
+  expect_failures = [
+    cloudflare_zero_trust_tunnel_cloudflared_config.edge,
+  ]
 }

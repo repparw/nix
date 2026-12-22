@@ -9,27 +9,38 @@ tags: [runbook, recovery, services, backups]
 
 # Restore service backups
 
-Service backup exports are gathered under `modules.services.backupDir`, which
-defaults to `/home/containers/backup`. Most service backup paths are read-only
-bind mounts from `/home/containers/config`.
+Service data and native exports live under `/home/containers/config/<service>`
+(or the service's declared `modules.backup.paths`, such as
+`/var/lib/wealthfolio-backup/current`). Pi and Epsilon back up
+`/home/containers/config` directly. Alpha backs up the sibling
+`containers/config` directory inside its read-only `/home` Btrfs snapshot.
 
 Stop, restore, and restart operations change live state. Get explicit
 authorization for the selected service before proceeding.
+
+For services under `/home/repparw/services` on Pi and Epsilon, restore the
+whole `/var/lib/services-backup` directory into an empty scratch location.
+The relative `current` symlink selects the generation. Check its
+`manifest.json` and use `current/services/<directory>` as the source.
+Older snapshots can contain the live home path or Pi's earlier
+`/var/lib/pi-services-backup/current` export.
 
 1. Find the backup source and stop the affected service:
 
    ```sh
    printf 'Affected native container: ' >&2
    IFS= read -r service
-   ls -lah /home/containers/backup
+   ls -lah /home/containers/config
    test -n "$service" && sudo systemctl stop "container@${service}.service"
    ```
 
    For native host services, use the service unit directly, for example
    `sudo systemctl stop miniflux.service`.
 
-2. Restore into the live config path under `/home/containers/config/<service>`.
-   Keep the owners, modes, and existing path layout. For database dumps, such as
+2. Restore the directory to the service's original bind mount with numeric
+   owners, permissions and symlinks intact. For a staged SQLite database,
+   move the existing database and its WAL, SHM and journal files aside
+   together before installing the standalone snapshot. For database dumps, such as
    Miniflux's, restore through the database tooling. Do not copy the dump over
    the live data directory.
 

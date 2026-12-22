@@ -44,7 +44,7 @@ variable "enable_service_access" {
 variable "mfa_services" {
   type        = set(string)
   default     = []
-  description = "Optional service keys that selectively require Cloudflare Access TOTP/security-key MFA (4h session). Empty by default so all protected apps use one-factor Google allowlist without org-wide MFA."
+  description = "Optional service keys that selectively require Cloudflare Access TOTP/security-key MFA (4h session). Empty by default so all protected apps use the owner email allowlist without org-wide MFA."
 
   validation {
     condition     = length(setsubtract(var.mfa_services, keys(local.protected_services))) == 0
@@ -52,15 +52,10 @@ variable "mfa_services" {
   }
 }
 
-variable "remote_tunnel_id" {
-  type        = string
-  default     = null
-  description = "Existing epsilon-edge UUID, set after converting the tunnel to remote management."
-
-  validation {
-    condition     = var.remote_tunnel_id == null || can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.remote_tunnel_id))
-    error_message = "remote_tunnel_id must be null or a lowercase UUID."
-  }
+variable "enable_remote_tunnel" {
+  type        = bool
+  default     = false
+  description = "Create epsilon-edge-remote alongside the existing locally managed tunnel."
 }
 
 variable "services" {

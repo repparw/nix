@@ -1,15 +1,12 @@
-# OpenTofu changes
+# OpenTofu
 
-Choose the root before running OpenTofu. [OCI](README.md),
-[Cloudflare](cloudflare/README.md) and the [router](router/README.md) have
-independent state. Read the selected root's procedure.
+[OCI](README.md), [Cloudflare](cloudflare/README.md) and the [router](router/README.md)
+have independent state. Read the selected root's procedure before planning.
 
-Use a worktree for offline validation. Before a live plan, verify the checkout,
-state and private inputs in the corresponding root under `~/Projects/nix/infra`
-on Alpha. If state or inventory is missing, stop and investigate before importing
-or regenerating anything. Keep state, credentials, inventory and plans private.
+Use worktrees for offline validation. For live plans, verify the checkout, state
+and private inputs under `~/Projects/nix/infra` on Alpha. Investigate missing state
+or inventory before importing or regenerating anything. Keep plans and state private.
 
-Review the full plan. Apply, import and state repair each require authorization
-for that operation. Apply only the reviewed plan. After a state change, follow
-[Alpha's backup procedure](../docs/runbooks/host-recovery.md#restore-the-opentofu-state)
-and report the backup result separately.
+Apply only the reviewed plan. Apply, import and state repair each require authorization.
+After a state change, run and verify [Alpha's backup](../docs/runbooks/host-recovery.md#restore-the-opentofu-state)
+separately.

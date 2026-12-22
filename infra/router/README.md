@@ -195,13 +195,11 @@ Local state (`terraform.tfstate`, gitignored, 0600 via umask of the tool)
 contains MACs, hostnames, and LAN IP addresses — device inventory, no
 credentials (the password lives only in `TF_VAR_router_password`).
 
-After any apply, import or inventory edit, follow
-[Alpha's backup procedure](../../docs/runbooks/host-recovery.md#restore-the-opentofu-state).
-Confirm the snapshot includes both `infra/router/terraform.tfstate` and
-`infra/router/inventory.auto.tfvars`. The inventory includes desired changes
-that may not yet exist on the router. Keep `imports.tf` and provider caches
-out of the backup.
-
+After an apply, import, or inventory edit, follow the
+[Alpha state backup procedure](../../docs/runbooks/host-recovery.md#restore-the-opentofu-state).
+Check the Restic archive for `infra/router/terraform.tfstate` and, when present,
+`infra/router/inventory.auto.tfvars`. The inventory can contain unapplied edits
+that neither Git nor the router can recover.
 Re-running the Python inventory generator and imports is a recovery fallback,
 not an automatic migration step. It can silently adopt out-of-band drift, so
 stage and compare results against the last trusted inventory first.

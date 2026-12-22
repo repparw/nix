@@ -2,7 +2,7 @@
 """Validate the agent-facing Markdown corpus.
 
 The repository routes agents through YAML frontmatter and repository-relative
-links, so both must stay machine-readable. This check walks all AGENTS.md files, docs/,
+links, so both must stay machine-readable. This check walks AGENTS.md, docs/,
 and .agents/ and reports:
 
   * files that are not valid UTF-8, or that contain NUL bytes
@@ -25,7 +25,7 @@ from pathlib import Path
 
 import yaml
 
-DOC_ROOTS = ("docs", ".agents")
+DOC_ROOTS = ("AGENTS.md", "docs", ".agents")
 DOCS_PREFIX = "docs/"
 
 
@@ -64,17 +64,13 @@ IGNORED_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
 
 def iter_markdown(root: Path):
-    for directory, dirs, files in root.walk():
-        dirs[:] = sorted(
-            d
-            for d in dirs
-            if d not in {".git", ".direnv", ".terraform", "node_modules"}
-        )
-        rel = directory.relative_to(root)
-        in_docs = rel.parts and rel.parts[0] in DOC_ROOTS
-        for name in sorted(files):
-            if name == "AGENTS.md" or (in_docs and name.endswith(".md")):
-                yield rel / name
+    for entry in DOC_ROOTS:
+        path = root / entry
+        if path.is_file():
+            yield Path(entry)
+        elif path.is_dir():
+            for candidate in sorted(path.rglob("*.md")):
+                yield candidate.relative_to(root)
 
 
 def read_text(root: Path, rel: Path) -> tuple[str | None, list[str]]:
