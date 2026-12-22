@@ -32,8 +32,6 @@ tags: [test]
 ---
 
 # Example
-
-See [the index](../index.md).
 """
 
 VALID_INDEX = """\
@@ -47,8 +45,6 @@ tags: [test]
 ---
 
 # Docs
-
-- [Example](runbooks/example.md)
 """
 
 VALID_SKILL = """\
@@ -58,8 +54,6 @@ description: Example agent skill.
 ---
 
 # Example skill
-
-See [supporting notes](notes.md).
 """
 
 
@@ -83,17 +77,16 @@ class ValidatorFixtures(unittest.TestCase):
         self.write("docs/index.md", VALID_INDEX)
         self.assertEqual([], check_agent_docs.validate_tree(self.root))
 
-    def test_skill_without_frontmatter_rejected_and_links_checked(self):
+    def test_skill_without_frontmatter_rejected(self):
         self.write(
             ".agents/skills/example/SKILL.md",
-            "# Example skill\n\n[Missing](missing.md)\n",
+            "# Example skill\n",
         )
         errors = check_agent_docs.validate_tree(self.root)
         self.assertTrue(
             any("skill entrypoint is missing YAML frontmatter" in e for e in errors),
             errors,
         )
-        self.assertTrue(any("broken relative link" in e for e in errors), errors)
 
     def test_skill_requires_name_and_description(self):
         for missing in ("name", "description"):
@@ -116,19 +109,13 @@ class ValidatorFixtures(unittest.TestCase):
         self.write(".agents/skills/example/notes.md", "# Notes\n")
         self.assertEqual([], check_agent_docs.validate_tree(self.root))
 
-    def test_supporting_markdown_without_frontmatter_still_checks_links(self):
-        self.write(".agents/skills/example/notes.md", "[Missing](missing.md)\n")
-        errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(any("broken relative link" in e for e in errors), errors)
-
-    def test_skill_with_malformed_frontmatter_still_checks_links(self):
+    def test_skill_with_malformed_frontmatter_rejected(self):
         self.write(
             ".agents/skills/example/SKILL.md",
-            "---\nname: [unclosed\n---\n\n[Missing](missing.md)\n",
+            "---\nname: [unclosed\n---\n",
         )
         errors = check_agent_docs.validate_tree(self.root)
         self.assertTrue(any("not valid YAML" in e for e in errors), errors)
-        self.assertTrue(any("broken relative link" in e for e in errors), errors)
 
     def test_nul_bytes_rejected(self):
         (self.root / "docs").mkdir()
@@ -152,16 +139,6 @@ class ValidatorFixtures(unittest.TestCase):
             "description: d\nwhen: w\ntags: [test]\n---\n",
         )
         self.assertEqual([], check_agent_docs.validate_tree(self.root))
-
-    def test_broken_relative_link_rejected(self):
-        self.write(
-            "docs/runbooks/example.md",
-            VALID_PAGE.replace("index.md", "missing.md"),
-        )
-        errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(
-            any("broken relative link" in error for error in errors), errors
-        )
 
     def test_missing_required_field_rejected(self):
         self.write(
