@@ -137,6 +137,7 @@ in
             pkgs.curl
             pkgs.jq
             pkgs.ndrop
+            pkgs.sqlite
             pkgs.websocat
           ];
           text = ''
@@ -208,10 +209,27 @@ in
               exit 3
             fi
 
+            # When cold-starting without an explicit URL (e.g. Mod+Y), resume
+            # the last YouTube URL from Chromium's History DB before launching
+            # (since launching --app=home_url records a fresh visit to home).
+            # Strip any stale t= query param so YouTube resumes from account
+            # watch progress instead of rewinding to an older timestamp.
+            if [[ -z "$url" && -r "$profile_dir/Default/History" ]]; then
+              url=$(sqlite3 -readonly "$profile_dir/Default/History" \
+                "SELECT url FROM urls
+                 WHERE (url LIKE 'https://www.youtube.com/%' OR url LIKE 'https://m.youtube.com/%' OR url LIKE 'https://youtube.com/%')
+                   AND url NOT LIKE 'https://www.youtube.com/signin%'
+                   AND url NOT LIKE 'https://www.youtube.com/logout%'
+                 ORDER BY last_visit_time DESC LIMIT 1;" 2>/dev/null || true)
+              if [[ -n "$url" ]]; then
+                url=$(jq -rn --arg u "$url" '$u | sub("&t=[^&#]*"; "") | sub("\\?t=[^&#]*&"; "?") | sub("\\?t=[^&#]*(?=#|$)"; "")')
+              fi
+            fi
+
             rm -f "$profile_dir/DevToolsActivePort"
             nohup helium --user-data-dir="$profile_dir" --app="$home_url" --remote-debugging-port=0 >/dev/null 2>&1 &
 
-            if [[ -z "$url" || "$url" == "$home_url" ]]; then
+            if [[ -z "$url" || "''${url%/}" == "$home_url" ]]; then
               exit 0
             fi
 
