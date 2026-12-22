@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -63,50 +64,40 @@ class ExportsTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             exports.check(self.report)
 
-    def test_degraded_home_export_is_not_complete(self):
-        status = self.source / ".export-status.json"
-        status.write_text(
-            json.dumps(
-                {
-                    "schemaVersion": 1,
-                    "status": "degraded",
-                    "databases": {},
-                    "failures": [
-                        {
-                            "path": "opencode.db",
-                            "status": "stale",
-                            "verifiedAt": 1700000000,
-                        }
-                    ],
-                }
-            )
-        )
-        home = self.spec | {"statusFile": str(status)}
-        with patch.object(exports.subprocess, "run"):
-            report = self.run_exports({"home": home})
-        self.assertEqual(report["status"], "incomplete")
-        self.assertEqual(report["exports"]["home"]["status"], "degraded")
-        with self.assertRaises(SystemExit):
-            exports.check(self.report)
+    def test_manifest_and_database_must_be_usable_before_retention(self):
+        manifest = self.source / "manifest.json"
+        self.spec["statusFile"] = str(manifest)
+        database = self.source / "app.db"
+        outside = self.root / "outside.db"
+        outside.write_bytes(b"other")
+        (self.source / "escape").symlink_to(outside)
 
-    def test_complete_home_export_requires_marker(self):
-        status = self.source / ".export-status.json"
-        status.write_text(
-            json.dumps(
-                {
-                    "schemaVersion": 1,
-                    "status": "complete",
-                    "databases": {},
-                    "failures": [],
-                }
-            )
-        )
-        home = self.spec | {"statusFile": str(status)}
+        def incomplete():
+            self.assertEqual(self.run_exports()["status"], "incomplete")
+            with self.assertRaises(SystemExit):
+                exports.check(self.report)
+
         with patch.object(exports.subprocess, "run"):
-            self.assertEqual(self.run_exports({"home": home})["status"], "incomplete")
-            (self.source / ".export-complete").write_text("verified\n")
-            self.assertEqual(self.run_exports({"home": home})["status"], "complete")
-        exports.check(self.report)
+            incomplete()
+            for paths in (
+                [],
+                ["../outside.db"],
+                [str(outside)],
+                ["escape"],
+            ):
+                with self.subTest(paths=paths):
+                    manifest.write_text(json.dumps({"sqlite": paths}))
+                    incomplete()
+            manifest.write_text(json.dumps({"sqlite": ["app.db"]}))
+            incomplete()
+            database.touch()
+            incomplete()
+            database.write_bytes(b"snapshot")
+            os.utime(manifest, (1, 1))
+            incomplete()
+            os.utime(manifest, None)
+            self.assertEqual(self.run_exports()["status"], "complete")
+            exports.check(self.report)
 
     def test_runs_exports_in_parallel_with_deterministic_order(self):
         declarations = {

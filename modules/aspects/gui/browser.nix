@@ -125,588 +125,108 @@ in
               '';
             });
 
-        # Owns the dedicated YouTube Helium --app process over Chromium's
-        # --remote-debugging-pipe (two socketpairs on inherited fds 3/4,
-        # null-delimited JSON). The window is always created with
+        # Owns the dedicated YouTube Helium --app window. Always launches with
         # --app=https://www.youtube.com so its Wayland app-id stays
-        # chrome-www.youtube.com__-Default (niri rule + ndrop matching);
-        # watch URLs sent later by url-router navigate the same page
-        # target in place via CDP Page.navigate. Follow-up invocations
-        # reach the running launcher through a user-private unix socket
-        # in XDG_RUNTIME_DIR.
-        # E302/E303/E305: nixpkgs-fmt collapses blank lines inside this string.
-        heliumYouTube =
-          pkgs.writers.writePython3Bin "helium-youtube"
-            {
-              flakeIgnore = [
-                "E501"
-                "E302"
-                "E303"
-                "E305"
-              ];
+        # chrome-www.youtube.com__-Default (niri rule + ndrop matching), and
+        # navigates later watch URLs in place over CDP (--remote-debugging-port=0).
+        heliumYouTube = pkgs.writeShellApplication {
+          name = "helium-youtube";
+          runtimeInputs = [
+            heliumPackage
+            pkgs.coreutils
+            pkgs.curl
+            pkgs.jq
+            pkgs.ndrop
+            pkgs.websocat
+          ];
+          text = ''
+            profile_dir="''${XDG_CONFIG_HOME:-$HOME/.config}/helium-youtube"
+            home_url="https://www.youtube.com"
+            app_id="chrome-www.youtube.com__-Default"
+
+            if [[ "''${1:-}" == "--setup" ]]; then
+              exec helium --user-data-dir="$profile_dir" chrome://extensions
+            fi
+
+            url=""
+            for arg in "$@"; do
+              case "$arg" in
+                --app=*) url="''${arg#--app=}" ;;
+                -*) ;;
+                *) url="$arg" ;;
+              esac
+            done
+
+            if [[ -n "$url" ]]; then
+              host=""
+              if [[ "$url" =~ ^https?://([^/?#]+) ]]; then
+                host="''${BASH_REMATCH[1]}"
+              fi
+              host="''${host##*@}"
+              host="''${host%%:*}"
+              host="''${host,,}"
+              case "$host" in
+                youtube.com | www.youtube.com | m.youtube.com | youtu.be) ;;
+                *)
+                  printf 'helium-youtube: refusing non-YouTube URL: %s\n' "$url" >&2
+                  exit 2
+                  ;;
+              esac
+            fi
+
+            get_ws_url() {
+              local port
+              [[ -r "$profile_dir/DevToolsActivePort" ]] || return 1
+              read -r port < "$profile_dir/DevToolsActivePort" || return 1
+              [[ "$port" =~ ^[0-9]+$ ]] || return 1
+              curl -fsS --max-time 1 "http://127.0.0.1:$port/json/list" 2>/dev/null \
+                | jq -re '(map(select(.type == "page" and (.url | contains("youtube.com"))))[0] // map(select(.type == "page"))[0]).webSocketDebuggerUrl // empty' 2>/dev/null
             }
-            ''
-              import fcntl
-              import json
-              import os
-              import select
-              import signal
-              import socket
-              import subprocess
-              import sys
-              import time
-              from urllib.parse import urlsplit
 
-              HOME_URL = "https://www.youtube.com"
-              YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
-              APP_ID = "chrome-www.youtube.com__-Default"
-              HELIUM = "${heliumPackage}/bin/helium"
-              NDROP = "${pkgs.ndrop}/bin/ndrop"
-              TRUE = "${pkgs.coreutils}/bin/true"
-              LOG_FILE = os.environ.get("HELIUM_YOUTUBE_LOG", os.devnull)
+            focus_window() {
+              ndrop -F -c "$app_id" true >/dev/null 2>&1 || true
+            }
 
-              def log(msg):
-                  try:
-                      with open(LOG_FILE, "a") as fh:
-                          stamp = time.strftime("%H:%M:%S")
-                          fh.write(f"{stamp} helium-youtube[{os.getpid()}]: {msg}\n")
-                  except OSError:
-                      pass
+            navigate() {
+              local ws="$1" target="$2" payload reply
+              payload=$(jq -nc --arg url "$target" '{id: 1, method: "Page.navigate", params: {url: $url}}')
+              reply=$(printf '%s\n' "$payload" | websocat -1 --text --no-close "$ws" 2>/dev/null) || return 1
+              [[ -n "$reply" ]] || return 1
+              jq -e '(.error == null) and (.result.errorText == null)' <<<"$reply" >/dev/null 2>&1
+            }
 
-              def runtime_socket_path():
-                  base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-                  return os.path.join(base, "helium-youtube.sock")
+            if ws=$(get_ws_url); then
+              if [[ -z "$url" ]]; then
+                focus_window
+                exit 0
+              fi
+              if navigate "$ws" "$url"; then
+                focus_window
+                exit 0
+              fi
+              echo "helium-youtube: navigation failed" >&2
+              exit 3
+            fi
 
-              def profile_dir():
-                  base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
-                      os.path.expanduser("~"), ".config")
-                  return os.path.join(base, "helium-youtube")
+            rm -f "$profile_dir/DevToolsActivePort"
+            nohup helium --user-data-dir="$profile_dir" --app="$home_url" --remote-debugging-port=0 >/dev/null 2>&1 &
 
-              def host_of(url):
-                  try:
-                      parts = urlsplit(url.strip())
-                  except ValueError:
-                      return None
-                  if parts.scheme not in ("http", "https"):
-                      return None
-                  return (parts.hostname or "").lower() or None
+            if [[ -z "$url" || "$url" == "$home_url" ]]; then
+              exit 0
+            fi
 
-              def is_youtube_url(url):
-                  return host_of(url) in YT_HOSTS
+            for _ in $(seq 1 60); do
+              if ws=$(get_ws_url) && navigate "$ws" "$url"; then
+                focus_window
+                exit 0
+              fi
+              sleep 0.25
+            done
 
-              def move_high(sock):
-                  new = fcntl.fcntl(sock.fileno(), fcntl.F_DUPFD, 10)
-                  sock.close()
-                  return socket.socket(socket.AF_UNIX, socket.SOCK_STREAM, fileno=new)
-
-              def try_connect(path, attempts=4):
-                  for attempt in range(attempts):
-                      conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                      conn.settimeout(0.4)
-                      try:
-                          conn.connect(path)
-                          return conn
-                      except FileNotFoundError:
-                          conn.close()
-                          return None
-                      except OSError:
-                          conn.close()
-                          time.sleep(0.15)
-                  return None
-
-              def send_request(conn, url):
-                  request = json.dumps({"url": url} if url else {})
-                  try:
-                      conn.sendall(request.encode() + b"\n")
-                      conn.shutdown(socket.SHUT_WR)
-                      conn.settimeout(25)
-                      reply = b""
-                      while b"\n" not in reply:
-                          chunk = conn.recv(4096)
-                          if not chunk:
-                              break
-                          reply += chunk
-                  finally:
-                      conn.close()
-                  return json.loads(reply.decode())
-
-              def ack(conn, ok, error=None):
-                  try:
-                      reply = {"ok": ok}
-                      if error:
-                          reply["error"] = error
-                      conn.sendall(json.dumps(reply).encode() + b"\n")
-                  except OSError:
-                      pass
-                  try:
-                      conn.close()
-                  except OSError:
-                      pass
-
-              class Launcher:
-                  def __init__(self):
-                      self.next_id = 1
-                      self.helium = None
-                      self.cmd_w = None
-                      self.evt_r = None
-                      self.server = None
-                      self.bound_ino = None
-                      self.page_targets = {}
-                      self.session = None
-                      self.session_target = None
-                      self.attach_url = None
-                      self.attach_target = None
-                      self.attach_tries = 0
-                      self.current_url = None
-                      self.pending_url = None
-                      self.pending_deadline = 0.0
-                      self.pending_waiting = []
-                      self.poll_at = 0.0
-                      self.cdp_wait = {}
-                      self.nav_url = None
-                      self.nav_tries = 0
-                      self.waiting = []
-                      self.client_bufs = {}
-                      self.children = []
-                      self.stop = False
-                      self.buf = b""
-
-                  def send_cdp(self, msg):
-                      try:
-                          self.cmd_w.sendall(json.dumps(msg).encode() + b"\0")
-                      except OSError as err:
-                          log(f"cdp send failed: {err}")
-                          self.stop = True
-
-                  def cdp_id(self):
-                      self.next_id += 1
-                      return self.next_id
-
-                  def spawn(self, url):
-                      cmd_r, cmd_w = socket.socketpair()
-                      evt_r, evt_w = socket.socketpair()
-                      # Move every end above 10 first: otherwise one of the
-                      # ends can itself land on fd 3/4 and be clobbered by
-                      # the dup2 calls below.
-                      cmd_r, cmd_w = move_high(cmd_r), move_high(cmd_w)
-                      evt_r, evt_w = move_high(evt_r), move_high(evt_w)
-                      self.cmd_w = cmd_w
-                      self.evt_r = evt_r
-                      evt_r.setblocking(False)
-                      os.dup2(cmd_r.fileno(), 3, inheritable=True)
-                      os.dup2(evt_w.fileno(), 4, inheritable=True)
-                      logfh = open(LOG_FILE, "a")
-                      try:
-                          self.helium = subprocess.Popen(
-                              [HELIUM, "--user-data-dir=" + profile_dir(),
-                               "--app=" + url, "--remote-debugging-pipe"],
-                              pass_fds=(3, 4), stdin=subprocess.DEVNULL,
-                              stdout=logfh, stderr=logfh,
-                              start_new_session=True)
-                      finally:
-                          logfh.close()
-                      os.close(3)
-                      os.close(4)
-                      cmd_r.close()
-                      evt_w.close()
-                      self.current_url = url
-                      log(f"launched helium pid {self.helium.pid} app={url}")
-
-                  def bind_socket(self, url=None):
-                      path = runtime_socket_path()
-                      last = None
-                      for _ in range(5):
-                          srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                          try:
-                              srv.bind(path)
-                              srv.listen(4)
-                              os.chmod(path, 0o600)
-                              self.bound_ino = os.stat(path).st_ino
-                              # Keep the listener above 3/4: spawn() dup2s the
-                              # debug pipe onto fd 3/4 and would clobber it.
-                              return move_high(srv)
-                          except OSError as err:
-                              last = err
-                              srv.close()
-                              peer = try_connect(path, attempts=1)
-                              if peer is not None:
-                                  try:
-                                      send_request(peer, url)
-                                  except (OSError, ValueError):
-                                      pass
-                                  log("another launcher took the socket; forwarded request")
-                                  raise SystemExit(0)
-                              try:
-                                  os.unlink(path)
-                              except OSError:
-                                  pass
-                              time.sleep(0.2)
-                      log(f"cannot bind {path}: {last}")
-                      raise SystemExit(1)
-
-                  def run(self):
-                      for sig in (signal.SIGTERM, signal.SIGINT):
-                          signal.signal(sig, self.got_signal)
-                      self.poll_at = 0.0
-                      try:
-                          while not self.stop:
-                              watches = [self.evt_r, self.server]
-                              watches.extend(self.client_bufs)
-                              try:
-                                  readable, _, _ = select.select(watches, [], [], 0.4)
-                              except InterruptedError:
-                                  continue
-                              except OSError:
-                                  self.client_bufs = {
-                                      conn: buf
-                                      for conn, buf in self.client_bufs.items()
-                                      if conn.fileno() != -1
-                                  }
-                                  continue
-                              for obj in readable:
-                                  if obj is self.evt_r:
-                                      self.read_chromium()
-                                  elif obj is self.server:
-                                      self.accept_client()
-                                  else:
-                                      self.read_client(obj)
-                              now = time.monotonic()
-                              self.reap_children()
-                              if self.pending_url and now > self.pending_deadline:
-                                  url = self.pending_url
-                                  self.pending_url = None
-                                  self.ack_pending_waiting(ok=False, error="timed out waiting for the YouTube window")
-                                  self.ack_waiting(ok=False, error="timed out waiting for the YouTube window")
-                                  log(f"gave up waiting for target: {url}")
-                              elif (self.pending_url or not self.page_targets) and now >= self.poll_at:
-                                  self.poll_at = now + 0.5
-                                  self.poll_targets()
-                      finally:
-                          self.cleanup()
-
-                  def got_signal(self, *_args):
-                      self.stop = True
-
-                  def reap_children(self):
-                      alive = []
-                      for proc in self.children:
-                          if proc.poll() is None:
-                              alive.append(proc)
-                      self.children = alive
-
-                  def accept_client(self):
-                      try:
-                          conn, _ = self.server.accept()
-                      except OSError:
-                          return
-                      conn.setblocking(False)
-                      self.client_bufs[conn] = b""
-
-                  def read_client(self, conn):
-                      try:
-                          data = conn.recv(4096)
-                      except (BlockingIOError, InterruptedError):
-                          return
-                      except OSError:
-                          data = b""
-                      buf = self.client_bufs.pop(conn, b"") + data
-                      if data and b"\n" not in buf and len(buf) < 8192:
-                          self.client_bufs[conn] = buf
-                          return
-                      line = buf.split(b"\n", 1)[0]
-                      if line.strip():
-                          self.handle_command(conn, line)
-                      else:
-                          ack(conn, ok=True)
-
-                  def handle_command(self, conn, line):
-                      try:
-                          req = json.loads(line.decode())
-                      except (ValueError, UnicodeDecodeError):
-                          req = {}
-                      url = req.get("url")
-                      if url is None:
-                          ack(conn, ok=True)
-                          self.focus_window()
-                      elif not is_youtube_url(url):
-                          ack(conn, ok=False, error="not a youtube url")
-                          log(f"refused non-youtube url: {url}")
-                      elif self.attach_url is not None or self.nav_url is not None:
-                          self.pending_url = url
-                          self.pending_deadline = time.monotonic() + 15
-                          self.pending_waiting.append(conn)
-                      else:
-                          self.waiting.append(conn)
-                          self.start_navigation(url)
-
-                  def start_navigation(self, url):
-                      self.nav_tries = 0
-                      self.attach_tries = 0
-                      target = self.pick_target()
-                      if target and self.session and self.session_target == target:
-                          self.send_navigate(url)
-                      elif target:
-                          self.attach(target, url)
-                      else:
-                          self.pending_url = url
-                          self.pending_deadline = time.monotonic() + 15
-                          self.poll_targets()
-
-                  def pick_target(self):
-                      best = None
-                      for tid, turl in self.page_targets.items():
-                          if "youtube.com" in turl and (
-                              best is None or "youtube.com" not in self.page_targets[best]
-                          ):
-                              best = tid
-                      if best is None:
-                          best = next(iter(self.page_targets), None)
-                      return best
-
-                  def poll_targets(self):
-                      rid = self.cdp_id()
-                      self.cdp_wait[rid] = "targets"
-                      self.send_cdp({"id": rid, "method": "Target.getTargets"})
-
-                  def attach(self, target_id, url):
-                      rid = self.cdp_id()
-                      self.cdp_wait[rid] = "attach"
-                      self.attach_url = url
-                      self.attach_target = target_id
-                      log(f"attach {target_id} for {url}")
-                      self.send_cdp({"id": rid,
-                                     "method": "Target.attachToTarget",
-                                     "params": {"targetId": target_id, "flatten": True}})
-
-                  def send_navigate(self, url):
-                      rid = self.cdp_id()
-                      self.cdp_wait[rid] = "nav"
-                      self.nav_url = url
-                      log(f"navigate {url}")
-                      self.send_cdp({"sessionId": self.session, "id": rid,
-                                     "method": "Page.navigate", "params": {"url": url}})
-
-                  def read_chromium(self):
-                      try:
-                          data = self.evt_r.recv(262144)
-                      except (BlockingIOError, InterruptedError):
-                          return
-                      except OSError:
-                          data = b""
-                      if not data:
-                          log("helium closed the debugging pipe")
-                          self.stop = True
-                          return
-                      self.buf = getattr(self, "buf", b"") + data
-                      while b"\0" in self.buf:
-                          frame, self.buf = self.buf.split(b"\0", 1)
-                          try:
-                              msg = json.loads(frame)
-                          except ValueError:
-                              log(f"bad cdp frame: {frame[:120]}")
-                              continue
-                          self.handle_frame(msg)
-
-                  def handle_frame(self, msg):
-                      method = msg.get("method", "")
-                      params = msg.get("params", {})
-                      if method in ("Target.targetCreated", "Target.targetInfoChanged"):
-                          info = params.get("targetInfo", {})
-                          if info.get("type") == "page":
-                              self.page_targets[info["targetId"]] = info.get("url", "")
-                              self.maybe_resolve_pending()
-                      elif method == "Target.targetDestroyed":
-                          gone = params.get("targetId")
-                          self.page_targets.pop(gone, None)
-                          if gone is not None and gone == self.session_target:
-                              self.session = None
-                              self.session_target = None
-                      elif "id" in msg:
-                          kind = self.cdp_wait.pop(msg["id"], None)
-                          if kind == "targets":
-                              if "result" in msg:
-                                  found = {}
-                                  for info in msg["result"].get("targetInfos", []):
-                                      if info.get("type") == "page":
-                                          found[info["targetId"]] = info.get("url", "")
-                                  self.page_targets = found
-                                  if self.session_target not in found:
-                                      self.session = None
-                                      self.session_target = None
-                                  self.maybe_resolve_pending()
-                          elif kind == "attach":
-                              url, self.attach_url = self.attach_url, None
-                              target = self.attach_target
-                              self.attach_target = None
-                              if "result" in msg:
-                                  self.attach_tries = 0
-                                  self.session = msg["result"].get("sessionId")
-                                  self.session_target = target
-                                  if url:
-                                      self.send_navigate(url)
-                              else:
-                                  log(f"attach failed: {msg.get('error')}")
-                                  self.session = None
-                                  self.session_target = None
-                                  if url and self.attach_tries < 3:
-                                      self.attach_tries += 1
-                                      self.pending_url = url
-                                      self.pending_deadline = time.monotonic() + 10
-                                      self.poll_at = time.monotonic() + 0.5
-                                  else:
-                                      self.attach_tries = 0
-                                      self.ack_waiting(ok=False, error="attach failed")
-                          elif kind == "nav":
-                              self.nav_done(msg)
-
-                  def maybe_resolve_pending(self):
-                      if not self.pending_url or self.attach_url is not None or self.nav_url is not None:
-                          return
-                      target = self.pick_target()
-                      if not target:
-                          return
-                      url = self.pending_url
-                      self.pending_url = None
-                      if self.pending_waiting:
-                          self.waiting.extend(self.pending_waiting)
-                          self.pending_waiting = []
-                      if target in self.page_targets and self.same_page(
-                              self.page_targets[target], url):
-                          log(f"already there: {url}")
-                          self.focus_window()
-                          self.ack_waiting(ok=True)
-                      elif self.session and self.session_target == target:
-                          self.send_navigate(url)
-                      else:
-                          self.attach(target, url)
-
-                  @staticmethod
-                  def same_page(have, want):
-                      return (have or "").rstrip("/") == (want or "").rstrip("/")
-
-                  def nav_done(self, msg):
-                      url, self.nav_url = self.nav_url, None
-                      failed = "error" in msg or bool(
-                          msg.get("result", {}).get("errorText"))
-                      if failed and self.nav_tries < 3:
-                          self.nav_tries += 1
-                          self.session = None
-                          self.session_target = None
-                          if self.pending_url is None:
-                              self.pending_url = url
-                              self.pending_deadline = time.monotonic() + 10
-                          # The initial --app load can abort an early
-                          # Page.navigate; wait briefly before retrying.
-                          self.poll_at = time.monotonic() + 0.5
-                          log(f"navigate failed, retrying: {msg.get('error') or msg.get('result', {}).get('errorText')}")
-                          return
-                      self.nav_tries = 0
-                      if failed:
-                          log(f"navigate failed: {msg.get('error') or msg.get('result', {}).get('errorText')}")
-                          self.ack_waiting(ok=False, error="navigate failed")
-                      else:
-                          log(f"navigated {url}")
-                          self.current_url = url
-                          self.focus_window()
-                          self.ack_waiting(ok=True)
-                      if self.pending_url:
-                          self.maybe_resolve_pending()
-
-                  def focus_window(self):
-                      try:
-                          proc = subprocess.Popen(
-                              [NDROP, "-F", "-c", APP_ID, TRUE],
-                              stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                              start_new_session=True)
-                          self.children.append(proc)
-                      except OSError as err:
-                          log(f"focus failed: {err}")
-
-                  def ack_waiting(self, ok, error=None):
-                      waiting, self.waiting = self.waiting, []
-                      for conn in waiting:
-                          ack(conn, ok, error)
-
-                  def ack_pending_waiting(self, ok, error=None):
-                      waiting, self.pending_waiting = self.pending_waiting, []
-                      for conn in waiting:
-                          ack(conn, ok, error)
-
-                  def cleanup(self):
-                      path = runtime_socket_path()
-                      try:
-                          if self.bound_ino is not None and os.stat(path).st_ino == self.bound_ino:
-                              os.unlink(path)
-                      except OSError:
-                          pass
-                      if self.helium is not None and self.helium.poll() is None:
-                          self.helium.terminate()
-                          try:
-                              self.helium.wait(timeout=5)
-                          except subprocess.TimeoutExpired:
-                              self.helium.kill()
-                      log("launcher exit")
-
-              def main():
-                  # App mode skips Helium's setup screen. Let the user choose
-                  # extension services in a regular window of this profile.
-                  if sys.argv[1:] == ["--setup"]:
-                      os.execv(HELIUM, [HELIUM, "--user-data-dir=" + profile_dir(),
-                                        "chrome://extensions"])
-                  url = None
-                  for arg in sys.argv[1:]:
-                      if arg.startswith("--app="):
-                          url = arg[len("--app="):]
-                      elif not arg.startswith("-"):
-                          url = arg
-                  if url is not None and not is_youtube_url(url):
-                      print(f"helium-youtube: refusing non-YouTube URL: {url}", file=sys.stderr)
-                      raise SystemExit(2)
-                  path = runtime_socket_path()
-                  conn = try_connect(path)
-                  if conn is not None:
-                      try:
-                          result = send_request(conn, url)
-                      except (OSError, ValueError):
-                          raise SystemExit(4)
-                      if result.get("ok"):
-                          return
-                      print(f"helium-youtube: {result.get('error', 'request failed')}",
-                            file=sys.stderr)
-                      raise SystemExit(3)
-                  if os.fork():
-                      os._exit(0)
-                  os.setsid()
-                  if os.fork():
-                      os._exit(0)
-                  devnull = os.open(os.devnull, os.O_RDWR)
-                  for fd in (0, 1, 2):
-                      os.dup2(devnull, fd)
-                  if devnull > 2:
-                      os.close(devnull)
-                  launcher = Launcher()
-                  try:
-                      launcher.server = launcher.bind_socket(url)
-                  except SystemExit:
-                      raise
-                  except OSError as err:
-                      log(f"bind failed: {err}")
-                      raise SystemExit(1)
-                  try:
-                      launcher.spawn(HOME_URL)
-                  except OSError as err:
-                      log(f"failed to spawn helium: {err}")
-                      launcher.cleanup()
-                      raise SystemExit(1)
-                  if url and url != HOME_URL:
-                      launcher.pending_url = url
-                      launcher.pending_deadline = time.monotonic() + 20
-                  launcher.run()
-
-              if __name__ == "__main__":
-                  main()
-            '';
+            echo "helium-youtube: timed out waiting for YouTube window" >&2
+            exit 3
+          '';
+        };
 
         # Default handler for http/https links opened by other apps
         # (for example ZapFast via xdg-open). YouTube links open as a
