@@ -9,14 +9,8 @@ _: {
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''
           wrapProgram "$out/bin/nh" --run '
-            github_search() {
-              while [[ "$1" == -[vq]* || "$1" == --verbose || "$1" == --quiet ]]; do shift; done
-              [[ "$1" == search ]] || return 1
-              shift
-              while [[ "$1" == -[jvq]* || "$1" == --json || "$1" == --verbose || "$1" == --quiet ]]; do shift; done
-              [[ "$1" == prs || "$1" == issues ]]
-            }
-            if github_search "$@" && [[ -z "$GH_TOKEN" && -z "$NH_GITHUB_TOKEN_FILE" &&
+            if [[ "$1" == search && ( "$2" == prs || "$2" == issues ) &&
+                -z "$GH_TOKEN" && -z "$NH_GITHUB_TOKEN_FILE" &&
                 ! -e "''${XDG_STATE_HOME:-$HOME/.local/state}/nh/github-token" ]] &&
                 token=$(${pkgs.gh}/bin/gh auth token --hostname github.com 2>/dev/null); then
               export GH_TOKEN="$token"
