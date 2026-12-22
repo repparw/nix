@@ -37,9 +37,9 @@ let
     "pi"
     "epsilon"
   ];
-  # Auto-include custom flake packages (excluding CI helper tools and system/VM
-  # image targets) so aspects whose services don't expose enable/package options
-  # (e.g. free-games-claimer) are built and cached without manual registration.
+  # Auto-include custom flake packages (excluding CI helpers and host images) so
+  # aspects whose services don't expose enable/package options (e.g.
+  # free-games-claimer) are built and cached without manual registration.
   selfPackages =
     system:
     lib.filter lib.isDerivation (

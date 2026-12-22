@@ -2,7 +2,6 @@ _: {
   den.aspects.nixos-services.provides.coredump-watch = {
     nixos =
       {
-        options,
         config,
         pkgs,
         lib,
