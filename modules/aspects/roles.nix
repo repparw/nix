@@ -1,6 +1,10 @@
 { den, ... }:
 {
   den.aspects.workstation = {
+    provides.to-users.homeManager.home.backup.requiredDirectories = [
+      "Documents"
+      "Pictures"
+    ];
     includes = [
       den.aspects.desktop
       den.aspects.gaming
@@ -19,12 +23,18 @@
 
     nixos.zramSwap.enable = true;
 
-    # Always select the CLI on headless hosts. Until nixpkgs#555814 is pinned,
-    # the temporary upstream overlay provides t3code-server instead.
+    # Always select the CLI on headless hosts.
     provides.to-users.homeManager =
       { pkgs, ... }:
       {
-        programs.t3code.package = if pkgs ? t3code-cli then pkgs.t3code-cli else pkgs.t3code-server;
+        home.backup.requiredDirectories = [
+          ".ssh"
+        ];
+        home.backup.paths = [
+          "Documents"
+          "Pictures"
+        ];
+        programs.t3code.package = pkgs.t3code-cli;
       };
   };
 }

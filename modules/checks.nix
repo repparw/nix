@@ -122,7 +122,10 @@
           formatting =
             pkgs.runCommand "check-formatting"
               {
-                nativeBuildInputs = [ config.formatter ];
+                nativeBuildInputs = [
+                  config.formatter
+                  pkgs.cacert # Lychee loads CA roots even in offline mode.
+                ];
               }
               ''
                 export HOME=$(mktemp -d)

@@ -1,0 +1,445 @@
+diff --git a/crates/router/src/opencode.rs b/crates/router/src/opencode.rs
+index b0837f4..43fe41c 100644
+--- a/crates/router/src/opencode.rs
++++ b/crates/router/src/opencode.rs
+@@ -1119,7 +1119,7 @@ const MAX_INLINE_BYTES: usize = 12 << 20;
+ /// picture without the bundle's folder. A WebP sheet goes as PNG when the host can convert it
+ /// and the PNG fits: some model servers (LM Studio) refuse WebP images. Unreadable or
+ /// oversized, it is left out.
+-fn inline_contact_sheet(directory: &Path, bundle: &ScrawlBundle) -> Vec<serde_json::Value> {
++pub fn inline_contact_sheet(directory: &Path, bundle: &ScrawlBundle) -> Vec<serde_json::Value> {
+     let Some(mime) = bundle.contact_sheet_mime() else {
+         return Vec::new();
+     };
+diff --git a/src/capture_host/routing.rs b/src/capture_host/routing.rs
+index 83a29f8..f6e6f3e 100644
+--- a/src/capture_host/routing.rs
++++ b/src/capture_host/routing.rs
+@@ -30,6 +30,8 @@ use super::{SharedOutcomes, lock};
+ 
+ mod io;
+ mod last_pick;
++#[cfg(target_os = "linux")]
++mod local_destination;
+ mod opencode;
+ mod preparation;
+ pub(crate) mod rule_match;
+@@ -45,7 +47,7 @@ use send::{
+     delivery_kind, describe, unreachable_why,
+ };
+ 
+-use session_name::{name_answer, session_name_local};
++use session_name::{name_answer, recent, session_name_local};
+ #[cfg(test)]
+ use session_name::{session_name, session_name_by};
+ 
+@@ -332,6 +334,11 @@ fn look_with(context: RouteContext, router: Router, senses: look::Senses) -> Opt
+         thread::Builder::new()
+             .name("capture-look".into())
+             .spawn(move || {
++                #[cfg(target_os = "linux")]
++                if local_destination::enabled() {
++                    let _ = found.try_send(local_destination::list().ok());
++                    return;
++                }
+                 let live = router.run(|| {
+                     let live = look::look_live_observed(
+                         context.front_bundle_id.as_deref(),
+@@ -760,6 +767,10 @@ impl Worker {
+         if always {
+             return Err("only the last routed capture can save a rule".into());
+         }
++        #[cfg(target_os = "linux")]
++        if local_destination::enabled() {
++            return Err("Choose a destination on the newest capture".into());
++        }
+         cli_deliver_older(&router(), bundle, to, self.forward)
+     }
+ 
+@@ -829,6 +840,10 @@ impl Worker {
+     }
+ 
+     fn undo(&mut self) {
++        #[cfg(target_os = "linux")]
++        if local_destination::enabled() {
++            return;
++        }
+         if !self.acting_on_last() {
+             return;
+         }
+@@ -1149,6 +1164,8 @@ impl Worker {
+         });
+         let (session, title) = match found {
+             Some(dest) => (dest.session.clone(), dest.name.clone()),
++            #[cfg(target_os = "linux")]
++            None if local_destination::enabled() => return None,
+             None if to.starts_with("ses") => (
+                 to.to_owned(),
+                 session_name_local(to, to, &current.candidates),
+@@ -1421,23 +1438,6 @@ fn lead_why(to: &smart::Scored) -> String {
+         .unwrap_or_default()
+ }
+ 
+-fn recent(candidates: &[smart::Candidate], shown: &[&str], now_ms: u64) -> Vec<RouteDest> {
+-    let mut recent: Vec<_> = candidates
+-        .iter()
+-        .filter(|candidate| !shown.contains(&candidate.id.as_str()))
+-        .collect();
+-    recent.sort_by_key(|candidate| std::cmp::Reverse(candidate.updated_ms));
+-    recent
+-        .into_iter()
+-        .map(|candidate| RouteDest {
+-            session: candidate.id.clone(),
+-            name: candidate.label().to_owned(),
+-            why: crate::desktop::i18n::event_age_at(candidate.updated_ms, now_ms),
+-            directory: candidate.directory.clone(),
+-        })
+-        .collect()
+-}
+-
+ fn why(via: &str) -> &str {
+     match via {
+         "rule" | "app-rule" | "terminal-rule" => "rule",
+@@ -2368,6 +2368,63 @@ mod tests {
+             assert!(matches!(send, SendState::TakenBack));
+         }
+ 
++        #[cfg(target_os = "linux")]
++        #[test]
++        #[ignore = "run with the local dry-run adapter"]
++        fn local_destination_manual_pick() {
++            assert!(local_destination::enabled());
++            let outcomes = SharedOutcomes::default();
++            let mut worker = worker(outcomes.clone());
++            let bundle = written("com.brave.Browser");
++            let manifest = bundle.join("scrawl.json");
++            let mut data: serde_json::Value =
++                serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
++            data["keyframes"] = serde_json::json!([{
++                "index": 1, "t": 0, "reason": "initial", "file": "contact-sheet.png", "event": "start"
++            }]);
++            data["contactSheet"] = "contact-sheet.png".into();
++            std::fs::write(&manifest, data.to_string()).unwrap();
++            std::fs::write(
++                bundle.join("contact-sheet.png"),
++                [
++                    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0,
++                    0, 1, 8, 4, 0, 0, 0, 181, 28, 12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99,
++                    100, 248, 15, 0, 1, 5, 1, 1, 39, 24, 227, 102, 0, 0, 0, 0, 73, 69, 78, 68, 174,
++                    66, 96, 130,
++                ],
++            )
++            .unwrap();
++            lock(&outcomes).settle(bundle.clone(), CaptureEnd::Failed("test".into()));
++            let look = look_with(
++                RouteContext {
++                    front_bundle_id: None,
++                    captured_bundle_id: None,
++                    app_pid: None,
++                },
++                router_with(|config| {
++                    config
++                        .apps
++                        .insert("com.brave.Browser".into(), "ses_ignore".into());
++                }),
++                senses(dev_tab),
++            )
++            .unwrap();
++            worker.written(bundle, look);
++            let current = worker.current.as_ref().unwrap();
++            assert!(matches!(current.send, SendState::Idle));
++            let rows = listed(&current.answer);
++            assert_eq!(rows.len(), 1);
++            assert_eq!(rows[0].name, "Dry run / Local preview");
++            let id = rows[0].session.clone();
++            assert!(worker.resolve("ses_ignore").is_none());
++            worker.chosen(&id, false);
++            let current = worker.current.as_ref().unwrap();
++            assert!(matches!(
++                current.send,
++                SendState::Delivered { undo: None, .. }
++            ));
++        }
++
+         #[test]
+         fn a_send_opencode_says_is_gone_is_reported_taken_back() {
+             let outcomes = SharedOutcomes::default();
+diff --git a/src/capture_host/routing/local_destination.rs b/src/capture_host/routing/local_destination.rs
+new file mode 100644
+index 0000000..0de342f
+--- /dev/null
++++ b/src/capture_host/routing/local_destination.rs
+@@ -0,0 +1,149 @@
++//! Opt-in manual Annotate routing. Discovery carries no capture data.
++//! A selection is bound to one adapter instance and never queued for replay.
++use super::send::DeliverOutcome;
++use super::*;
++use anyhow::{Context, Result, ensure};
++use std::io::Read;
++
++const REGISTRATION: &str = "HEX_ANNOTATE_DESTINATION";
++
++pub(super) fn enabled() -> bool {
++    std::env::var_os(REGISTRATION).is_some()
++}
++
++#[derive(serde::Deserialize)]
++struct Endpoint {
++    port: u16,
++    token: String,
++    instance: String,
++}
++
++fn endpoint() -> Result<Endpoint> {
++    let path = std::env::var_os(REGISTRATION).context("missing destination")?;
++    let file = crate::desktop::opencode_service::open_private(Path::new(&path))
++        .context("destination registration must be private")?;
++    let endpoint: Endpoint = serde_json::from_reader(file.take(4096))?;
++    ensure!(endpoint.port != 0 && endpoint.token.len() >= 32);
++    ensure!(
++        endpoint.instance.len() == 32 && endpoint.instance.bytes().all(|b| b.is_ascii_hexdigit())
++    );
++    Ok(endpoint)
++}
++
++fn agent(seconds: u64) -> ureq::Agent {
++    crate::net::loopback_agent(|config| {
++        config
++            .max_redirects(0)
++            .timeout_global(Some(Duration::from_secs(seconds)))
++    })
++}
++
++impl Endpoint {
++    fn url(&self, route: &str) -> String {
++        format!("http://127.0.0.1:{}/{}", self.port, route)
++    }
++
++    fn prefix(&self) -> String {
++        format!("local:{}:", self.instance)
++    }
++
++    fn targets(&self) -> Result<Vec<smart::Candidate>> {
++        let mut response = agent(2)
++            .get(self.url("targets"))
++            .header("Authorization", format!("Bearer {}", self.token))
++            .call()?;
++        ensure!(response.status().is_success());
++        let bytes = response
++            .body_mut()
++            .with_config()
++            .limit(1 << 20)
++            .read_to_vec()?;
++        let mut rows: Vec<smart::Candidate> = serde_json::from_slice(&bytes)?;
++        ensure!(rows.len() <= 1000);
++        let mut ids = HashSet::new();
++        for row in &mut rows {
++            ensure!(!row.id.is_empty() && row.id.len() <= 256 && ids.insert(row.id.clone()));
++            ensure!(!row.title.trim().is_empty() && row.title.len() <= 1024);
++            row.id.insert_str(0, &self.prefix());
++        }
++        Ok(rows)
++    }
++
++    fn post(&self, session: &str, bundle: &Path) -> Result<()> {
++        let target = session
++            .strip_prefix(&self.prefix())
++            .context("destination changed")?;
++        let (dir, loaded) = scrawl_capture::handoff::load_bundle(bundle)?;
++        let files = if loaded.keyframes.is_empty() {
++            Vec::new()
++        } else {
++            let files = scrawl_capture::opencode::inline_contact_sheet(&dir, &loaded);
++            ensure!(!files.is_empty(), "contact sheet unavailable");
++            files
++        };
++        let body = serde_json::json!({
++            "target": target,
++            "text": scrawl_capture::sketch::summary_markdown(&loaded, &dir),
++            "files": files,
++        });
++        let response = agent(25)
++            .post(self.url("capture"))
++            .header("Authorization", format!("Bearer {}", self.token))
++            .header("Content-Type", "application/json")
++            .send(serde_json::to_vec(&body)?)?;
++        ensure!(response.status().is_success());
++        Ok(())
++    }
++}
++
++pub(super) fn list() -> Result<look::Live> {
++    Ok(look::Live {
++        candidates: endpoint()?.targets()?,
++        ..Default::default()
++    })
++}
++
++pub(super) fn routed(bundle: PathBuf, look: Look) -> Routed {
++    let live = look
++        .seen
++        .recv_timeout(Duration::from_secs(2))
++        .ok()
++        .flatten();
++    let answer = match &live {
++        Some(live) => RouteAnswer::Nothing {
++            recent: recent(&live.candidates, &[], now_ms()),
++        },
++        None => RouteAnswer::Unreachable {
++            why: "Local destination unavailable".into(),
++        },
++    };
++    Routed {
++        bundle,
++        router: look.router,
++        url: None,
++        app: None,
++        bundle_id: None,
++        rule: None,
++        rule_match: None,
++        pick_key: None,
++        candidates: live.unwrap_or_default().candidates,
++        answer,
++        send: SendState::Idle,
++    }
++}
++
++pub(super) fn deliver(bundle: &Path, dest: &Destination) -> DeliverOutcome {
++    let to = dest.title.clone();
++    match endpoint().and_then(|service| service.post(&dest.session, bundle)) {
++        Ok(()) => DeliverOutcome::Delivered {
++            session: dest.session.clone(),
++            to,
++            undo: None,
++            offer: None,
++        },
++        Err(_) => DeliverOutcome::Failed {
++            to,
++            why: "Check the destination before retrying".into(),
++        },
++    }
++}
+diff --git a/src/capture_host/routing/preparation.rs b/src/capture_host/routing/preparation.rs
+index cef12e3..f7805dc 100644
+--- a/src/capture_host/routing/preparation.rs
++++ b/src/capture_host/routing/preparation.rs
+@@ -120,6 +120,12 @@ impl Worker {
+             lock(&self.outcomes).routed(&bundle, unrouted());
+             return;
+         };
++        #[cfg(target_os = "linux")]
++        if local_destination::enabled() {
++            self.current = Some(local_destination::routed(bundle, look));
++            self.publish();
++            return;
++        }
+         let live = look.local.lock().unwrap_or_else(|e| e.into_inner()).clone();
+         let ruled = rule_live(&look.router, &loaded, &live);
+         let app = loaded.target.app.clone();
+diff --git a/src/capture_host/routing/send.rs b/src/capture_host/routing/send.rs
+index 037684e..f188760 100644
+--- a/src/capture_host/routing/send.rs
++++ b/src/capture_host/routing/send.rs
+@@ -646,6 +646,10 @@ pub(super) fn deliver(
+             why: crate::policy::Lock::OpenCodeProcessing.refusal().into(),
+         };
+     }
++    #[cfg(target_os = "linux")]
++    if super::local_destination::enabled() {
++        return router.run(|| super::local_destination::deliver(bundle, dest));
++    }
+     router.run(|| {
+         let titled = Destination {
+             title: super::session_name::session_name(&dest.session, &dest.title, &[]),
+diff --git a/src/capture_host/routing/session_name.rs b/src/capture_host/routing/session_name.rs
+index 920ed06..22e3194 100644
+--- a/src/capture_host/routing/session_name.rs
++++ b/src/capture_host/routing/session_name.rs
+@@ -112,3 +112,24 @@ pub(super) fn name_answer(
+         send.title = session_name_local(&send.session, &send.title, candidates);
+     }
+ }
++
++pub(super) fn recent(
++    candidates: &[smart::Candidate],
++    shown: &[&str],
++    now_ms: u64,
++) -> Vec<RouteDest> {
++    let mut recent: Vec<_> = candidates
++        .iter()
++        .filter(|candidate| !shown.contains(&candidate.id.as_str()))
++        .collect();
++    recent.sort_by_key(|candidate| std::cmp::Reverse(candidate.updated_ms));
++    recent
++        .into_iter()
++        .map(|candidate| RouteDest {
++            session: candidate.id.clone(),
++            name: candidate.label().to_owned(),
++            why: crate::desktop::i18n::event_age_at(candidate.updated_ms, now_ms),
++            directory: candidate.directory.clone(),
++        })
++        .collect()
++}
+diff --git a/src/desktop/opencode_service.rs b/src/desktop/opencode_service.rs
+index 67ebbed..5bdc968 100644
+--- a/src/desktop/opencode_service.rs
++++ b/src/desktop/opencode_service.rs
+@@ -259,7 +259,7 @@ fn read_registration(path: &Path) -> Option<Registration> {
+ 
+ /// A regular registration file this user owns that no one else can read.
+ #[cfg(unix)]
+-fn open_private(path: &Path) -> Option<fs::File> {
++pub(crate) fn open_private(path: &Path) -> Option<fs::File> {
+     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+     let file = fs::OpenOptions::new()
+         .read(true)
+diff --git a/src/rune_ui/capture_capsule/flow.rs b/src/rune_ui/capture_capsule/flow.rs
+index f29bf43..60a8239 100644
+--- a/src/rune_ui/capture_capsule/flow.rs
++++ b/src/rune_ui/capture_capsule/flow.rs
+@@ -812,7 +812,7 @@ impl Sent {
+             saved_from_popover: false,
+             at,
+             back,
+-            undoable: true,
++            undoable: !dest.session.starts_with("local:"),
+             rule_match,
+             always: None,
+         }
+@@ -2710,6 +2710,24 @@ mod tests {
+         assert!(matches!(flow.pres(0.9), Pres::Done(_)), "the chips stay");
+     }
+ 
++    #[test]
++    fn local_destination_picker_has_no_retract() {
++        use super::super::surface::Id;
++        let mut flow = Flow::new();
++        let row = Dest::new("Example / Review", "now").session("local:adapter:thread");
++        flow.input(Input::Routed(Route::Nothing { recent: vec![row] }), 0.0);
++        flow.click(Id::Ask, 0.5);
++        assert_eq!(
++            flow.click(Id::Row(0), 1.0),
++            [Action::Send {
++                to: "local:adapter:thread".into(),
++                always: None
++            }]
++        );
++        assert!(!done(&flow, 1.0).undo);
++        assert!(flow.input(Input::Undo, 1.1).is_empty());
++    }
++
+     /// Two sessions may share a title: a send names the one picked by id.
+     #[test]
+     fn sends_name_the_session_by_id() {
+diff --git a/src/rune_ui/capture_capsule/flow/done.rs b/src/rune_ui/capture_capsule/flow/done.rs
+index 0c78a24..cdbf407 100644
+--- a/src/rune_ui/capture_capsule/flow/done.rs
++++ b/src/rune_ui/capture_capsule/flow/done.rs
+@@ -591,6 +591,7 @@ pub(super) fn routed_done(routed: &Routed, rule_match: Option<&RuleMatch>, now:
+         // Without an explicit send or a rule's send, OpenCode not running is
+         // the normal state for users who don't use OpenCode.
+         Route::Unreachable { why } => match plain_reason(why) {
++            Some(why) if why == "Local destination unavailable" => Done::plain(Lead::Warning, why),
+             Some(why) if why == not_running() => Done::plain(Lead::Check, annotation()),
+             why => Done {
+                 why,

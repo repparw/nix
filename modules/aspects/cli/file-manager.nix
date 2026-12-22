@@ -1,6 +1,4 @@
-{
-  ...
-}:
+{ ... }:
 {
   den.aspects.file-manager = {
     provides.to-hosts.nixos = {
@@ -8,7 +6,42 @@
     };
 
     homeManager =
-      { pkgs, ... }:
+      { lib, pkgs, ... }:
+      let
+        sortPair =
+          key: by:
+          let
+            suffix = lib.optionalString (lib.elem by [
+              "mtime"
+              "btime"
+              "size"
+            ]) " linemode ${by}";
+          in
+          [
+            {
+              on = [
+                "z"
+                key
+              ];
+              run = "sort ${by} --reverse=no${suffix}";
+            }
+            {
+              on = [
+                "z"
+                (lib.toUpper key)
+              ];
+              run = "sort ${by} --reverse${suffix}";
+            }
+          ];
+
+        sortKeymaps =
+          sortPair "m" "mtime"
+          ++ sortPair "b" "btime"
+          ++ sortPair "e" "extension"
+          ++ sortPair "a" "alphabetical"
+          ++ sortPair "n" "natural"
+          ++ sortPair "s" "size";
+      in
       {
         services.udiskie = {
           enable = true;
@@ -57,90 +90,9 @@
                   on = [ "!" ];
                   run = "shell '$SHELL' --block";
                 }
-                {
-                  on = [
-                    "z"
-                    "m"
-                  ];
-                  run = "sort mtime --reverse=no linemode mtime";
-                }
-                {
-                  on = [
-                    "z"
-                    "M"
-                  ];
-                  run = "sort mtime --reverse linemode mtime";
-                }
-                {
-                  on = [
-                    "z"
-                    "b"
-                  ];
-                  run = "sort btime --reverse=no linemode btime";
-                }
-                {
-                  on = [
-                    "z"
-                    "B"
-                  ];
-                  run = "sort btime --reverse linemode btime";
-                }
-                {
-                  on = [
-                    "z"
-                    "e"
-                  ];
-                  run = "sort extension --reverse=no";
-                }
-                {
-                  on = [
-                    "z"
-                    "E"
-                  ];
-                  run = "sort extension --reverse";
-                }
-                {
-                  on = [
-                    "z"
-                    "a"
-                  ];
-                  run = "sort alphabetical --reverse=no";
-                }
-                {
-                  on = [
-                    "z"
-                    "A"
-                  ];
-                  run = "sort alphabetical --reverse";
-                }
-                {
-                  on = [
-                    "z"
-                    "n"
-                  ];
-                  run = "sort natural --reverse=no";
-                }
-                {
-                  on = [
-                    "z"
-                    "N"
-                  ];
-                  run = "sort natural --reverse";
-                }
-                {
-                  on = [
-                    "z"
-                    "s"
-                  ];
-                  run = "sort size --reverse=no linemode size";
-                }
-                {
-                  on = [
-                    "z"
-                    "S"
-                  ];
-                  run = "sort size --reverse linemode size";
-                }
+              ]
+              ++ sortKeymaps
+              ++ [
                 {
                   on = [
                     "z"
