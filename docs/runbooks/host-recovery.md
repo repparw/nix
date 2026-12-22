@@ -1,10 +1,10 @@
 ---
 type: Runbook
 title: Restore host state from offsite backups
-description: Inspect and restore pi or epsilon state with native Restic, independently of persistence.
-when: Read before testing an offsite host restore or changing pi or epsilon boot storage.
+description: Inspect and restore host state with native Restic, independently of persistence.
+when: Read before testing an offsite host restore or changing boot storage.
 resource: modules/aspects/backup.nix
-tags: [runbook, recovery, backups, pi, epsilon, impermanence]
+tags: [runbook, recovery, backups, alpha, pi, epsilon, impermanence]
 ---
 
 # Restore host state from offsite backups
@@ -24,14 +24,10 @@ nix eval --json --no-update-lock-file '.#nixosConfigurations.pi.config.services.
 findmnt
 ```
 
-Pi and Epsilon compose [host-backup](../../modules/aspects/host-backup.nix).
-It supplies identity and account
-files under `/etc`, `/root`, the whole user home, container roots, NixOS UID
-allocation, timer stamps, legacy recovery artifacts, and Traefik state.
-Host-specific additions cover bound application state and controller state.
-Alpha keeps its separate, narrower policy with prepared application backups.
-Alpha includes curated OpenTofu state in its home backup; see
-[Restore the OpenTofu state](#restore-the-opentofu-state).
+All three hosts use [host-backup](../../modules/aspects/host-backup.nix).
+Pi and Epsilon include the whole user home. Alpha selects files from a
+read-only snapshot of `/home`. Check `dynamicFilesFrom` as well as `paths`
+and inspect the archive with `restic ls` before relying on it.
 
 Daily jobs use `--one-file-system`. Restic compares device IDs: it traverses
 same-device bind mounts but skips nested filesystems on other devices unless
@@ -51,7 +47,7 @@ Use native application backups or exports for consistent database restoration.
 The [scheduled offsite operation](fleet-operations.md) refreshes its registered
 native producers before upload. Start `restic-backups-offsite.service` to run
 that same path manually.
-Other live pi and epsilon filesystem copies do not stop databases. Old
+Live filesystem copies do not stop databases. Old
 `application-state.tar` checkpoints, when present, describe their capture time.
 This change does not refresh them. See [Restore service backups](restore-service-backups.md).
 Before repartitioning or discarding state beyond daily scope, make and verify
@@ -59,30 +55,49 @@ an independent checkpoint of that state and preserve the boot layout.
 
 ## Restore the OpenTofu state
 
-Alpha backs up the local OpenTofu state at its original home path. State is not
-recoverable from the Git repository alone: it records resource identities and
-the last applied state. It may also contain secrets, so keep it out of Git.
+Alpha archives OpenTofu state inside a read-only Btrfs snapshot of `/home`.
+The state records resource identities and the last applied state. Treat it as
+sensitive and keep it out of Git.
 
-To recover, follow the isolated Restic restore procedure below and inspect the
-restored `home/repparw/Projects/nix/infra/terraform.tfstate` with
+After an apply, import, or state repair, run
+`sudo systemctl start --wait restic-backups-offsite.service` separately from
+OpenTofu. The job rejects locked, malformed or previously seen but missing
+OCI and router state. Cloudflare uses [encrypted state](../../infra/cloudflare/README.md#encrypted-state-recovery)
+and requires its passphrase for validation.
+
+To recover, locate the [archived home](#recover-alpha-home-files) in an
+isolated restore. Inspect `Projects/nix/infra/terraform.tfstate` with
 `tofu state list -state=...` before replacing the live file. Prefer a verified
-snapshot over re-importing resources; imports may accept out-of-band drift as
-the new baseline.
+snapshot over an import, which can adopt out-of-band drift as the new baseline.
 
-After an apply, import, or state repair, manually run
-`sudo systemctl start --wait restic-backups-offsite.service`.
-Do not make a successful infrastructure change depend on backup success.
-The exporter verifies OpenTofu state is unlocked, parseable JSON, and still
-present once recorded, without staging a second copy on disk.
+## Recover Alpha home files
 
-Note that Alpha snapshots split ordinary home files and SQLite databases across
-two paths in the archive: ordinary files live under `home/repparw/...`, while
-consistent SQLite snapshots live under `run/home-state-backup/offsite/...`.
-When restoring an application that uses both (such as OpenCode), merge both
-trees into the isolated restore directory before copying anything live.
-Only after verifying a successful replacement offsite snapshot, manually remove
-legacy staging data under `/var/lib/home-state-backup/offsite/` if present. It may
-contain old state files and credentials, so do not retain it indefinitely.
+Use `restic ls "$SNAPSHOT_ID"` to identify the layout before restoring into
+an isolated directory. New archives keep selected home files together under
+`persist/.restic-home-snapshots/<job>/repparw/`, where `<job>` is `offsite`
+or `claro`. Look for container configuration in the sibling `containers/config/`
+directory. Restic groups snapshots by host and path list for retention, so
+the old layout can retain its own recovery points after the switch.
+
+For SQLite recovery, copy the database and any captured `-wal` or `-journal`
+files together into a writable isolation directory. SQLite rebuilds the
+`-shm` file as needed. For older archives, restore ordinary files from
+`home/repparw/` and merge any corresponding SQLite exports from
+`run/home-state-backup/offsite/` before restoring the application. Run
+`sqlite3 "$DB" 'PRAGMA integrity_check;'` on the isolated copy and expect `ok`.
+
+A power loss can leave a snapshot under `/persist/.restic-home-snapshots`. The
+next run of the corresponding job deletes its stale read-only snapshot before
+taking a fresh one. To reclaim space manually, stop both
+`restic-backups-<job>.timer` and `restic-backups-<job>.service`. Verify the
+path with `sudo btrfs subvolume show /persist/.restic-home-snapshots/<job>`.
+Delete that subvolume with
+`sudo btrfs subvolume delete /persist/.restic-home-snapshots/<job>`, then
+start the timer again.
+
+After verifying a successful replacement offsite backup, remove any legacy
+export data under `/var/lib/home-state-backup/offsite/`. Keep the sibling
+`.critical-seen` directory, which records previously seen OpenTofu state files.
 
 ## Restore into an isolated directory
 
@@ -133,9 +148,10 @@ to a running host. Recreate swap rather than restoring its contents.
 The personal Age recipient in `.sops.yaml` matches the Age conversion of
 alpha's user SSH public key, `~/.ssh/id_ed25519.pub`. Its corresponding private
 SSH key can recreate the Age identity. A separate Age key file is unnecessary.
-The owner reports three SSH keys stored in Bitwarden. Confirm the matching
-entry by testing a copy retrieved from the vault. Possession of the key on
-alpha alone does not verify the off-fleet backup.
+The P-384 login key cannot recreate that identity. The host Ed25519 key in
+`/etc/ssh` decrypts secrets on Alpha, but a copy inside Restic cannot unlock
+the repository that contains it. Test an independent copy of the personal
+Ed25519 key retrieved from the vault.
 
 Locate that identity in a password manager or offline storage. Compare its
 derived public recipient with `.sops.yaml`, and test decryption of the backup,

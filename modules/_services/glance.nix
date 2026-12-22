@@ -12,7 +12,6 @@ in
 {
   containers.glance = servicesLib.mkContainer {
     inherit cfg;
-    name = "glance";
     privateUsers = "pick";
     bindMounts = {
       "/assets" = {
@@ -132,34 +131,15 @@ in
                           type = "group";
                           widgets = [
                             {
-                              type = "rss";
-                              title = "r/selfhosted";
-                              # reddit rate-limits .rss per IP, and two widgets
-                              # with the same cache interval expire on the same
-                              # cycle and hit reddit together. staggered
-                              # intervals keep the two fetches apart.
-                              cache = "2h";
-                              feeds = [
-                                {
-                                  url = "https://www.reddit.com/r/selfhosted/.rss";
-                                  # reddit fingerprint-blocks non-browser clients
-                                  # and rate-limits concurrent .rss per IP, so a
-                                  # browser UA is required and two subreddits may
-                                  # not both load on the same fetch cycle.
-                                  headers."User-Agent" = "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0";
-                                }
-                              ];
+                              type = "reddit";
+                              subreddit = "selfhosted";
+                              # glanceapp/glance#1142
+                              proxy = "http://${cfg.hostAddresses.pi}:${toString cfg.definitions.reddit-proxy.port}";
                             }
                             {
-                              type = "rss";
-                              title = "r/homelab";
-                              cache = "3h";
-                              feeds = [
-                                {
-                                  url = "https://www.reddit.com/r/homelab/.rss";
-                                  headers."User-Agent" = "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0";
-                                }
-                              ];
+                              type = "reddit";
+                              subreddit = "homelab";
+                              proxy = "http://${cfg.hostAddresses.pi}:${toString cfg.definitions.reddit-proxy.port}";
                             }
                           ];
                         }

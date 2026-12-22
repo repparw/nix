@@ -2,6 +2,31 @@
 {
   den.aspects.backup = {
     includes = [ den.aspects.backup._.restic ];
+
+    provides.home.homeManager =
+      { lib, ... }:
+      let
+        homePaths =
+          description:
+          lib.mkOption {
+            inherit description;
+            type = lib.types.listOf (
+              lib.types.addCheck (lib.types.strMatching "[^\r\n]+") (
+                path: lib.path.subpath.isValid path && lib.path.subpath.components path != [ ]
+              )
+            );
+            default = [ ];
+            apply =
+              paths: lib.unique (map (path: lib.concatStringsSep "/" (lib.path.subpath.components path)) paths);
+          };
+      in
+      {
+        options.home.backup = {
+          paths = homePaths "Files and directories relative to the user's home for hosts with selective backups.";
+          excludes = homePaths "Home-relative Restic exclusion patterns for hosts with selective backups.";
+        };
+      };
+
     nixos =
       {
         config,
@@ -115,34 +140,6 @@
             description = "Host-specific paths or globs excluded from the offsite backup.";
             type = lib.types.listOf lib.types.str;
             default = [ ];
-          };
-          homeState = lib.mkOption {
-            description = ''
-              Curated home-relative paths backed up directly by Restic.
-              Selected SQLite files are snapshotted separately.
-            '';
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-          };
-          homeStateExcludes = lib.mkOption {
-            description = "Home-relative directories omitted from the direct backup file list.";
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-          };
-          homeStateCritical = lib.mkOption {
-            description = ''
-              Subset of homeState guarded as critical without staging copies:
-              when a source exists it must be unlocked and parseable, and once
-              recorded under persistentStateDir/.critical-seen a missing source
-              fails the export so it cannot silently drop out of coverage.
-            '';
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-          };
-          homeStateExportScript = lib.mkOption {
-            description = "Exporter for SQLite snapshots and the direct Restic file list.";
-            type = lib.types.nullOr lib.types.package;
-            default = null;
           };
         };
         config.systemd.services.restic-backups-offsite = mkBackupHooks "offsite";
@@ -296,7 +293,7 @@
             script =
               let
                 discordNotify =
-                  (import ../_services/lib.nix { inherit lib pkgs; }).mkDiscordNotify pkgs
+                  (import ../_services/lib.nix { inherit lib pkgs; }).mkDiscordNotify
                     config.modules.services.discordChannelId;
               in
               ''

@@ -6,16 +6,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   conventional-title:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
       # The standalone title check must not evaluate the entire fleet flake.
-      # Keep this at the same Convco version as the local convco-ci hook.
+      # No repo-level convco config exists, so it needs no checkout.
+      # Keep this at the same Convco version as pkgs.convco in the local hook.
       - name: Validate the squash commit title
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -25,6 +27,8 @@ jobs:
             exit 0
           fi
           set -euo pipefail
+          # Convco requires a Git repository at '.' even when no config file exists.
+          git init -q .
           archive="$RUNNER_TEMP/convco.tar.gz"
           curl --fail --silent --show-error --location --retry 3 \
             'https://github.com/convco/convco/releases/download/v0.7.2/convco-x86_64-unknown-linux-musl.tar.gz' \

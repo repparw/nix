@@ -113,7 +113,11 @@ class ClaimDiffTest(unittest.TestCase):
         self.assertEqual(out["state"], {})
 
     def test_gog_unauthorized_is_reported(self):
-        db = {"user": {"giveaway": {"title": "Giveaway", "url": "u", "status": "Unauthorized"}}}
+        db = {
+            "user": {
+                "giveaway": {"title": "Giveaway", "url": "u", "status": "Unauthorized"}
+            }
+        }
         out = run_diff({}, db, {})
         self.assertEqual(out["lines"], ["⚠️ gog: Giveaway (Unauthorized) — u"])
         self.assertEqual(out["state"], {"gog|user|giveaway": "Unauthorized"})

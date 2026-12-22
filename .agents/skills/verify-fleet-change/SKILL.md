@@ -81,7 +81,7 @@ file=$(nix build --no-update-lock-file --no-link --print-out-paths \
 
 Use the package's full flake attribute and a local, read-only invocation that
 exercises the change. Run the built binary directly to avoid an older version
-on `PATH`. For fleet commands, also consider `.#checks.<system>.fleet-cli`.
+on `PATH`.
 
 ```sh
 out=$(nix build --no-update-lock-file --no-link --print-out-paths \

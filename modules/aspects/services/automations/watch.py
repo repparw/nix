@@ -66,7 +66,9 @@ def jobs(defaults, overrides, work):
             args = ["curl", "-fsSL", "--max-time", str(timeout), "--request", method]
             if headers:
                 header_file = work / f"{slug}.headers"
-                header_file.write_text("".join(f"{k}: {v}\n" for k, v in headers.items()))
+                header_file.write_text(
+                    "".join(f"{k}: {v}\n" for k, v in headers.items())
+                )
                 args.extend(["--header", f"@{header_file}"])
             job["command"] = shlex.join([*args, "--", target])
         else:
@@ -79,13 +81,17 @@ def check_pages(state, defaults, config):
     with tempfile.TemporaryDirectory(dir=state) as directory:
         work = Path(directory)
         urls = work / "jobs.yaml"
-        urls.write_text("\n---\n".join(jobs(defaults, state / "change-watchers.json", work)))
+        urls.write_text(
+            "\n---\n".join(jobs(defaults, state / "change-watchers.json", work))
+        )
         staged = work / "cache.db"
         if cache.exists():
             shutil.copyfile(cache, staged)
         result = subprocess.run(
             ["urlwatch", "--urls", urls, "--config", config, "--cache", staged],
-            stdout=subprocess.PIPE, text=True, check=True,
+            stdout=subprocess.PIPE,
+            text=True,
+            check=True,
         )
         # urlwatch commits changes before reporting. Queue the report before advancing our cache.
         report = result.stdout.strip()
@@ -105,7 +111,9 @@ def deliver(state, discord):
         try:
             subprocess.run([discord, "post", text], check=True, timeout=60)
         except (OSError, subprocess.SubprocessError):
-            raise SystemExit(f"Discord delivery failed. Retained {pending.name} for retry.") from None
+            raise SystemExit(
+                f"Discord delivery failed. Retained {pending.name} for retry."
+            ) from None
         pending.unlink()
 
 

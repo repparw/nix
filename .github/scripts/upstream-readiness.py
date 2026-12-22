@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Inspect upstream fixes in the checked-out pins without publishing changes."""
+
 import argparse
 import base64
 import json
 import re
 import subprocess
 from pathlib import Path
+
+from upstream_cleanup import module_path
 
 ROOT = Path(__file__).resolve().parents[2]
 REGISTRY_PATH = Path("modules/aspects/upstream/watchers.json")
@@ -15,16 +18,10 @@ def load_registry():
     return json.loads((ROOT / REGISTRY_PATH).read_text())
 
 
-# Watcher IDs identify their temporary files without a separate path registry.
-WORKAROUNDS = {
-    name: (f"modules/aspects/upstream/{name}.nix", None)
-    for name, spec in load_registry().items()
-    if spec["mode"] == "post-lock"
-}
-
-
 def api(endpoint):
-    result = subprocess.run(["gh", "api", endpoint], capture_output=True, text=True, timeout=45, check=True)
+    result = subprocess.run(
+        ["gh", "api", endpoint], capture_output=True, text=True, timeout=45, check=True
+    )
     return json.loads(result.stdout)
 
 
@@ -35,7 +32,10 @@ def source(repository, path, revision):
 
 def contains(repository, merge, revision):
     comparison = api(f"repos/{repository}/compare/{merge}...{revision}")
-    return comparison.get("status") in ("ahead", "identical") and comparison["merge_base_commit"]["sha"] == merge
+    return (
+        comparison.get("status") in ("ahead", "identical")
+        and comparison["merge_base_commit"]["sha"] == merge
+    )
 
 
 def pin(lock, input_name):
@@ -54,70 +54,30 @@ def source_ref(text):
         return version.group(1)
     if not version or not tag:
         raise ValueError("package source ref is not a literal revision or version tag")
-    return tag.group(1).replace("${finalAttrs.version}", version.group(1)).replace("${version}", version.group(1))
+    return (
+        tag.group(1)
+        .replace("${finalAttrs.version}", version.group(1))
+        .replace("${version}", version.group(1))
+    )
 
 
 def package_contains(package, repository, merge, revision):
-    package_text = source("NixOS/nixpkgs", f"pkgs/by-name/{package[:2]}/{package}/package.nix", revision)
+    package_text = source(
+        "NixOS/nixpkgs", f"pkgs/by-name/{package[:2]}/{package}/package.nix", revision
+    )
     return contains(repository, merge, source_ref(package_text))
 
 
-T3CODE_PACKAGE = "pkgs/by-name/t3/t3code/package.nix"
-
-
-def t3code_browser_wrapped(revision):
-    # The system-wide list is only redundant when upstream's t3code wrapper
-    # itself prefixes LD_LIBRARY_PATH with the browser library set
-    # (NixOS/nixpkgs#575675). A merge that merely touches the package would
-    # leave the downloaded headless browser broken after cleanup.
-    text = source("NixOS/nixpkgs", T3CODE_PACKAGE, revision)
-    return ("LD_LIBRARY_PATH" in text and
-            all(library in text for library in ("libgbm", "nss", "libxkbcommon")))
-
-
 def detect(name, lock):
-    if name == "free-games-claimer":
-        repo = "vogler/free-games-claimer"
-        fix = "ecac99e583d3a100db8668953081c8af1df7356d"
-        release = api(f"repos/{repo}/releases/latest")
-        tag = release["tag_name"]
-        if release["draft"] or release["prerelease"] or not re.fullmatch(r"v[0-9]+(?:\.[0-9]+)*", tag):
-            raise ValueError("unexpected claimer release")
-        if not contains(repo, fix, tag):
-            return "waiting-upstream"
-        package = (ROOT / "modules/_packages/free-games-claimer.nix").read_text()
-        revision = re.search(r'^    rev = "([0-9a-f]{40})";$', package, re.M)
-        if not revision:
-            raise ValueError("unexpected claimer source pin")
-        if "-unstable-" not in package and contains(repo, tag, revision[1]):
-            return "completed"
-        return f"upstream-review-required:{tag}"
-    if name == "tridactyl-reader":
-        pr = api("repos/tridactyl/tridactyl/pulls/5515")
+    if name == "glance-reddit-proxy":
+        pr = api("repos/glanceapp/glance/pulls/1142")
         if not pr.get("merged"):
             return "waiting-upstream"
-        # The browser uses firefox-addons, not Nixpkgs' native messaging host.
-        # Read its selected manifest through Nix; GitHub's contents API omits
-        # the body of this >1 MB generated file.
-        import os
-        expression = '''let f = builtins.getFlake (builtins.getEnv "UPSTREAM_WATCH_ROOT");
-          input = f.inputs.firefox-addons;
-          addons = builtins.fromJSON (builtins.readFile (input.outPath + "/firefox-addons-generated.json"));
-          in { revision = input.rev;
-            addons = builtins.filter (a: a.pname == "tridactyl-vim") addons; }'''
-        result = subprocess.run(
-            ["nix", "eval", "--impure", "--json", "--no-update-lock-file", "--expr", expression],
-            env={**os.environ, "UPSTREAM_WATCH_ROOT": str(ROOT)},
-            capture_output=True, text=True, timeout=120, check=True)
-        selected = json.loads(result.stdout)
-        if selected["revision"] != pin(lock, "firefox-addons") or len(selected["addons"]) != 1:
-            raise ValueError("cannot identify the pinned Tridactyl add-on")
-        addon = selected["addons"][0]
-        version = addon["version"]
-        if (addon["addonId"] != "tridactyl.vim@cmcaine.co.uk" or
-                not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)):
-            raise ValueError("unexpected Tridactyl release metadata")
-        return "PINNED-READY" if contains("tridactyl/tridactyl", pr["merge_commit_sha"], version) else "merged-not-pinned"
+        revision = pin(lock, "nixpkgs")
+        fixed = package_contains(
+            "glance", "glanceapp/glance", pr["merge_commit_sha"], revision
+        )
+        return "PINNED-READY" if fixed else "merged-not-pinned"
     spec = load_registry().get(name, {})
     if "pr" in spec:
         repo = spec["repo"]
@@ -126,18 +86,19 @@ def detect(name, lock):
         pr = api(f"repos/{repo}/pulls/{number}")
         if not pr.get("merged"):
             return "waiting-upstream"
-        return "PINNED-READY" if contains(repo, pr["merge_commit_sha"], pin(lock, input_name)) else "merged-not-pinned"
-    if name == "t3code-browser-libs":
-        pr = api("repos/NixOS/nixpkgs/pulls/575675")
-        if not pr.get("merged"):
-            return "waiting-upstream"
-        revision = pin(lock, "nixpkgs")
-        if not contains("NixOS/nixpkgs", pr["merge_commit_sha"], revision):
-            return "merged-not-pinned"
-        return "PINNED-READY" if t3code_browser_wrapped(revision) else "waiting-source"
+        return (
+            "PINNED-READY"
+            if contains(repo, pr["merge_commit_sha"], pin(lock, input_name))
+            else "merged-not-pinned"
+        )
     revision = pin(lock, "nixpkgs")
     if name == "wpaperd-fix":
-        fixed = package_contains("wpaperd", "danyspin97/wpaperd", "442b962df717dfb6e3d86a3a4bfd1111882323b8", revision)
+        fixed = package_contains(
+            "wpaperd",
+            "danyspin97/wpaperd",
+            "442b962df717dfb6e3d86a3a4bfd1111882323b8",
+            revision,
+        )
     else:
         raise ValueError(f"unknown watcher {name}")
     return "PINNED-READY" if fixed else "merged-not-pinned"
@@ -145,13 +106,16 @@ def detect(name, lock):
 
 def inspect(name, lock):
     try:
-        if name in WORKAROUNDS:
-            relative, marker = WORKAROUNDS[name]
-            path = ROOT / relative
-            if not path.exists() or marker is not None and marker not in path.read_text():
-                return "completed"
+        if not (ROOT / module_path(name)).exists():
+            return "completed"
         return detect(name, lock)
-    except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as error:
+    except (
+        subprocess.SubprocessError,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+    ) as error:
         # Do not echo raw transport output, which can contain credentials.
         return f"unavailable ({type(error).__name__})"
 
@@ -161,7 +125,6 @@ def main():
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     lock = json.loads((ROOT / "flake.lock").read_text())
-    # The registry owns watcher IDs and lifecycle policy. Detection never writes.
     registry = load_registry()
     results = {name: inspect(name, lock) for name in registry}
     if args.json:

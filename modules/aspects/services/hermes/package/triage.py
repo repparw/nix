@@ -18,7 +18,14 @@ from event_ingest import decode_event, ingest_event
 
 MAX_BYTES = 32768
 MAX_PACKAGES = 32
-REQUIRED = {"schema_version", "event_id", "host", "timestamp_us", "revision", "packages"}
+REQUIRED = {
+    "schema_version",
+    "event_id",
+    "host",
+    "timestamp_us",
+    "revision",
+    "packages",
+}
 HOSTS = {"alpha", "pi", "epsilon"}
 
 
@@ -31,13 +38,21 @@ def validate(event):
         raise ValueError("unsupported event schema")
     if not isinstance(event["host"], str) or event["host"] not in HOSTS:
         raise ValueError("unknown host")
-    if not isinstance(event["event_id"], str) or not re.fullmatch(r"[0-9a-f]{64}", event["event_id"]):
+    if not isinstance(event["event_id"], str) or not re.fullmatch(
+        r"[0-9a-f]{64}", event["event_id"]
+    ):
         raise ValueError("invalid event identity")
-    if type(event["timestamp_us"]) is not int or not 1 <= event["timestamp_us"] <= 2**63 - 1:
+    if (
+        type(event["timestamp_us"]) is not int
+        or not 1 <= event["timestamp_us"] <= 2**63 - 1
+    ):
         raise ValueError("invalid timestamp")
     revision = event["revision"]
-    if (not isinstance(revision, str) or not 1 <= len(revision) <= 128
-            or not re.fullmatch(r"[0-9a-zA-Z][0-9a-zA-Z._-]*", revision)):
+    if (
+        not isinstance(revision, str)
+        or not 1 <= len(revision) <= 128
+        or not re.fullmatch(r"[0-9a-zA-Z][0-9a-zA-Z._-]*", revision)
+    ):
         raise ValueError("invalid configuration revision")
     packages = event["packages"]
     if not isinstance(packages, list) or not 1 <= len(packages) <= MAX_PACKAGES:
@@ -48,9 +63,12 @@ def validate(event):
             raise ValueError("invalid package entry")
         for key in ("name", "from", "to"):
             value = package[key]
-            if (not isinstance(value, str) or not 0 <= len(value) <= 128
-                    or value != value.strip()
-                    or any(ord(c) < 32 or ord(c) == 127 for c in value)):
+            if (
+                not isinstance(value, str)
+                or not 0 <= len(value) <= 128
+                or value != value.strip()
+                or any(ord(c) < 32 or ord(c) == 127 for c in value)
+            ):
                 raise ValueError("invalid package field")
         if not package["name"] or package["name"] in seen:
             raise ValueError("invalid or duplicate package name")
@@ -71,7 +89,9 @@ def main():
     parser.add_argument("mode", choices=["ingest"])
     parser.add_argument("--home", type=Path)
     args = parser.parse_args()
-    home = args.home or Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+    home = args.home or Path(
+        os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))
+    )
     os.umask(0o077)
     result = ingest(home, sys.stdin.buffer.read(MAX_BYTES + 1))
     print(json.dumps(result, sort_keys=True))
