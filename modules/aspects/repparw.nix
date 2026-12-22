@@ -70,7 +70,6 @@
           den.aspects.editors
           den.aspects.tmux
           den.aspects.git
-          den.aspects.git-updater
           den.aspects.secrets
           den.aspects.ai
           den.aspects.xdg

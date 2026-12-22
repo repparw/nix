@@ -20,7 +20,7 @@
 
   den.aspects.style = {
     nixos =
-      { pkgs, config, ... }:
+      { pkgs, ... }:
       {
         imports = [ inputs.stylix.nixosModules.stylix ];
 
@@ -36,7 +36,7 @@
             fillColor = "black";
 
             wallpaper = pkgs.runCommand "dimmed-wallpaper.jpg" { } ''
-              ${lib.getExe' pkgs.imagemagick "convert"} "${inputImage}" -brightness-contrast ${toString brightness},${toString contrast} -fill ${fillColor} $out
+              ${lib.getExe pkgs.imagemagick} "${inputImage}" -brightness-contrast ${toString brightness},${toString contrast} -fill ${fillColor} $out
             '';
           in
           {
@@ -96,7 +96,7 @@
                 x11.enable = false;
                 sxiv.enable = false;
                 gtk.flatpakSupport.enable = false;
-                nixvim = {
+                neovim = {
                   transparentBackground = {
                     main = true;
                     numberLine = true;

@@ -1,7 +1,5 @@
 {
-  den,
   lib,
-  pkgs,
   ...
 }:
 {
@@ -162,9 +160,9 @@
               "Mod+Shift+D" = {
                 _props = {
                   repeat = false;
-                  hotkey-overlay-title = "Translate Selection";
+                  hotkey-overlay-title = "Meeting Transcripts";
                 };
-                spawn = [ "translate-selection" ];
+                spawn-sh = [ "hex start && hex window show meetings" ];
               };
               "Mod+Shift+V" = titledSpawn "Send Clipboard or Files to Phone" [
                 "kdeconnect-send-clipboard"
@@ -221,11 +219,7 @@
                 "vicinae://launch/clipboard/history"
               ];
               "Mod+X" = titledSpawn "Tasks" [ "tasks-org" ];
-              "Mod+Y" = titledSpawn "YouTube" [
-                "webapp"
-                "youtube"
-                "https://www.youtube.com"
-              ];
+              "Mod+Y" = titledSpawn "YouTube" [ "helium-youtube" ];
               "Mod+Z" = titledSpawn "MPV Clipboard" [ "mpvclip" ];
 
               "Ctrl+Alt+Shift+A" = spawn [
@@ -435,9 +429,12 @@
               }
               {
                 window-rule = {
-                  # Must match the derived Chromium --app id (native Wayland
-                  # ignores --class): https://www.youtube.com ->
-                  # chrome-www.youtube.com__-Default. See webapp in browser.nix.
+                  # Must match the app-id Chromium derives from the --app
+                  # launch URL (native Wayland ignores --class). The
+                  # helium-youtube launcher in browser.nix always creates the
+                  # window with --app=https://www.youtube.com and navigates
+                  # later watch URLs in place over --remote-debugging-pipe,
+                  # so the id stays chrome-www.youtube.com__-Default.
                   match._props.app-id = "chrome-www.youtube.com__-Default";
                   open-on-output = "HDMI-A-1";
                   default-column-width.proportion = 1.0;

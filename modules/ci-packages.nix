@@ -26,6 +26,9 @@ let
             ) serviceOptions
           )
         )
+    ++ lib.filter lib.isDerivation (
+      lib.concatMap (service: service.path or [ ]) (lib.attrValues (config.systemd.services or { }))
+    )
     ++ lib.concatMap (container: packagesFor container.config serviceOptions) (
       lib.attrValues config.containers
     );
@@ -34,11 +37,19 @@ let
     "pi"
     "epsilon"
   ];
-  # Aspects whose services don't expose enable/package options are invisible
-  # to the collector above. List them explicitly so main-packages pushes them
-  # and pi deploys substitute instead of building the node stacks on target
-  explicitPackages =
-    system: lib.optional (system == "aarch64-linux") inputs.self.packages.${system}.free-games-claimer;
+  # Auto-include custom flake packages (excluding CI helper tools) so aspects
+  # whose services don't expose enable/package options (e.g. free-games-claimer)
+  # are built and cached without manual registration.
+  selfPackages =
+    system:
+    lib.filter lib.isDerivation (
+      lib.attrValues (
+        lib.removeAttrs (inputs.self.packages.${system} or { }) [
+          "cachix"
+          "nix-fast-build"
+        ]
+      )
+    );
   targetsFor =
     system:
     lib.listToAttrs (
@@ -51,7 +62,7 @@ let
           (lib.concatMap (host: packagesFor host.config host.options.services) (
             lib.filter (host: host.config.nixpkgs.hostPlatform.system == system) hosts
           ))
-          ++ (explicitPackages system)
+          ++ (selfPackages system)
         )
     );
 in

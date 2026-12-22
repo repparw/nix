@@ -19,7 +19,7 @@ let
 in
 {
   den.aspects.ssh = {
-    # Fleet health probes and crash delivery authenticate as root.
+    # Crash delivery authenticates as root.
     provides.to-hosts.nixos.users.users.root.openssh.authorizedKeys.keys = authorizedKeys;
 
     user = {

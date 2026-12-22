@@ -2,7 +2,6 @@
   den,
   inputs,
   lib,
-  pkgs,
   ...
 }:
 {
@@ -17,8 +16,6 @@
       flake = false;
     };
   };
-
-  perSystem = { pkgs, ... }: { packages.opencode = pkgs.opencode; };
 
   den.aspects.ai.provides.t3code = {
     # The Stylix theme is a style concern, but it follows this application.
@@ -238,7 +235,7 @@
         programs.t3code = {
           enable = true;
           enableMcpIntegration = true;
-          package = lib.mkDefault (if pkgs ? t3code-desktop then pkgs.t3code-desktop else pkgs.t3code);
+          package = lib.mkDefault pkgs.t3code-desktop;
 
           userSettings.providerInstances = providerInstances;
 
