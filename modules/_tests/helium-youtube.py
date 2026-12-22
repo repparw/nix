@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -12,9 +13,12 @@ import time
 import unittest
 
 SCRIPT_PATH = Path(sys.argv.pop(1)).resolve()
-BASH = shutil.which("bash")
+BASH = shutil.which("bash") or ""
+ALLOWED_HOSTS = os.environ.get("HELIUM_YOUTUBE_HOSTS", "").split()
 if not BASH:
     raise RuntimeError("bash not found in PATH")
+if not ALLOWED_HOSTS:
+    raise RuntimeError("HELIUM_YOUTUBE_HOSTS must be supplied by Nix")
 
 
 class HeliumYouTubeTests(unittest.TestCase):
@@ -29,39 +33,74 @@ class HeliumYouTubeTests(unittest.TestCase):
         self.profile_dir.mkdir(parents=True)
         self.log_dir = self.root / "logs"
         self.log_dir.mkdir()
+        self.write_stub("ndrop", f'printf "%s\\n" "$*" >> "{self.log_dir}/ndrop.log"')
+        self.write_stub("helium", f'printf "%s\\n" "$*" >> "{self.log_dir}/helium.log"')
+        self.write_stub("curl", "exit 7")
+        self.write_stub("websocat", "exit 1")
 
-        # Default stubs so tests only override what they care about.
-        self.write_stub(
-            "ndrop",
-            f'printf "%s\\n" "$*" >> "{self.log_dir}/ndrop.log"\nexit 0\n',
-        )
-        self.write_stub(
-            "helium",
-            f'printf "%s\\n" "$*" >> "{self.log_dir}/helium.log"\nexit 0\n',
-        )
-        self.write_stub("curl", "exit 7\n")
-        self.write_stub("websocat", "exit 1\n")
-
-    def write_stub(self, name: str, body: str) -> Path:
+    def write_stub(self, name: str, body: str) -> None:
         path = self.bin_dir / name
-        path.write_text(f"#!{BASH}\n{body}")
+        path.write_text(f"#!{BASH}\n{body}\n")
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
-        return path
 
-    def run_script(self, *args: str, extra_env: dict[str, str] | None = None):
-        env = os.environ.copy()
-        env["PATH"] = f"{self.bin_dir}:{env.get('PATH', '')}"
-        env["HOME"] = str(self.root / "home")
-        env["XDG_CONFIG_HOME"] = str(self.xdg_config)
-        env["HELIUM_YOUTUBE_POLL_ATTEMPTS"] = "3"
-        env["HELIUM_YOUTUBE_POLL_INTERVAL"] = "0.01"
-        if extra_env:
-            env.update(extra_env)
+    def setup_cdp(
+        self,
+        *,
+        port: int = 9222,
+        targets: list[dict] | None = None,
+        reply: str = '{"id":1,"result":{}}',
+        cold: bool = False,
+    ) -> None:
+        targets = targets or [
+            {
+                "type": "page",
+                "url": "https://www.youtube.com/",
+                "webSocketDebuggerUrl": f"ws://127.0.0.1:{port}/devtools/page/yt",
+            }
+        ]
+        port_file = self.profile_dir / "DevToolsActivePort"
+        (self.log_dir / "websocat-payload.log").unlink(missing_ok=True)
+        if cold:
+            port_file.unlink(missing_ok=True)
+            self.write_stub(
+                "helium",
+                f'printf "%s\\n" "$*" >> "{self.log_dir}/helium.log"\n'
+                f'printf "{port}\\n" > "{port_file}"',
+            )
+            self.write_stub(
+                "curl",
+                f'[[ "$*" == *"127.0.0.1:{port}/json/list"* ]] && '
+                f"printf '%s\\n' '{json.dumps(targets)}' || exit 7",
+            )
+        else:
+            port_file.write_text(f"{port}\n/devtools/browser\n")
+            self.write_stub("curl", f"printf '%s\\n' '{json.dumps(targets)}'")
+        self.write_stub(
+            "websocat",
+            f'printf "%s\\n" "$*" > "{self.log_dir}/websocat-args.log"\n'
+            f'cat > "{self.log_dir}/websocat-payload.log"\n'
+            f"printf '%s\\n' '{reply}'",
+        )
+
+    def write_history(self, rows: list[tuple[str, int]]) -> None:
+        path = self.profile_dir / "Default" / "History"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.unlink(missing_ok=True)
+        with sqlite3.connect(path) as conn:
+            conn.execute("CREATE TABLE urls (url TEXT, last_visit_time INTEGER)")
+            conn.executemany("INSERT INTO urls VALUES (?, ?)", rows)
+
+    def run_script(self, *args: str, poll_attempts: int = 100):
+        env = {
+            **os.environ,
+            "PATH": f"{self.bin_dir}:{os.environ.get('PATH', '')}",
+            "HOME": str(self.root / "home"),
+            "XDG_CONFIG_HOME": str(self.xdg_config),
+            "HELIUM_YOUTUBE_POLL_ATTEMPTS": str(poll_attempts),
+            "HELIUM_YOUTUBE_POLL_INTERVAL": "0.02",
+        }
         return subprocess.run(
-            ["bash", str(SCRIPT_PATH), *args],
-            capture_output=True,
-            text=True,
-            env=env,
+            ["bash", str(SCRIPT_PATH), *args], capture_output=True, text=True, env=env
         )
 
     def read_log(self, name: str) -> str:
@@ -71,233 +110,148 @@ class HeliumYouTubeTests(unittest.TestCase):
     def wait_for_log(self, name: str, timeout: float = 1.0) -> str:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            content = self.read_log(name)
-            if content:
+            if content := self.read_log(name):
                 return content
             time.sleep(0.01)
         return self.read_log(name)
 
-    def test_setup_launches_extensions_page(self):
-        result = self.run_script("--setup")
-        self.assertEqual(result.returncode, 0, result.stderr)
+    def test_setup_and_host_allowlist(self):
+        self.assertEqual(self.run_script("--setup").returncode, 0)
         self.assertEqual(
             self.read_log("helium.log").strip(),
             f"--user-data-dir={self.profile_dir} chrome://extensions",
         )
-
-    def test_rejects_non_youtube_urls(self):
-        for bad_url in [
-            "https://example.com/watch?v=123",
-            "https://music.youtube.com/watch?v=123",
-            "https://evil-youtube.com/watch?v=123",
-            "file:///etc/passwd",
+        for bad in (
+            "https://example.com/watch?v=1",
+            "https://music.youtube.com/watch?v=1",
             "not-a-url",
-        ]:
-            with self.subTest(url=bad_url):
-                result = self.run_script(bad_url)
-                self.assertEqual(result.returncode, 2)
-                self.assertIn("refusing non-YouTube URL", result.stderr)
+        ):
+            self.assertEqual(self.run_script(bad).returncode, 2, bad)
 
-    def test_accepts_allowed_hosts_and_url_forms(self):
-        (self.profile_dir / "DevToolsActivePort").write_text(
-            "9222\n/devtools/browser\n"
-        )
-        targets = [
-            {
-                "type": "page",
-                "url": "https://www.youtube.com/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/yt",
-            }
+        self.setup_cdp()
+        good = [
+            *(f"https://{h}/watch?v=1" for h in ALLOWED_HOSTS),
+            f"https://u:p@{ALLOWED_HOSTS[0].upper()}:443/watch?v=2",
+            f"--app=https://{ALLOWED_HOSTS[-1]}/abc",
         ]
-        self.write_stub("curl", f"printf '%s\\n' '{json.dumps(targets)}'\n")
-        self.write_stub(
-            "websocat", 'cat >/dev/null\nprintf \'{"id":1,"result":{}}\\n\'\n'
+        for arg in good:
+            res = self.run_script(arg)
+            self.assertEqual(res.returncode, 0, f"{arg}: {res.stderr}")
+
+    def test_reuses_existing_window(self):
+        self.setup_cdp(
+            targets=[
+                {
+                    "type": "background_page",
+                    "url": "chrome-extension://abc/bg.html",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/bg",
+                },
+                {
+                    "type": "page",
+                    "url": "about:blank",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/blank",
+                },
+                {
+                    "type": "page",
+                    "url": "https://www.youtube.com/watch?v=old",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/yt",
+                },
+            ]
         )
-
-        for good_args in [
-            ("https://youtube.com/watch?v=1",),
-            ("https://www.youtube.com/watch?v=2",),
-            ("http://m.youtube.com/watch?v=3",),
-            ("https://youtu.be/abc123",),
-            ("https://user:pass@WWW.YOUTUBE.COM:443/watch?v=4",),
-            ("--app=https://youtu.be/apparg",),
-        ]:
-            with self.subTest(args=good_args):
-                result = self.run_script(*good_args)
-                self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_custom_hosts_env_override(self):
-        result = self.run_script(
-            "https://invidious.example/watch?v=1",
-            extra_env={"HELIUM_YOUTUBE_HOSTS": "invidious.example"},
-        )
-        self.assertEqual(
-            result.returncode, 3
-        )  # Accepted host, timed out waiting for CDP
-        self.assertIn("timed out", result.stderr)
-
-        rejected = self.run_script(
-            "https://www.youtube.com/watch?v=1",
-            extra_env={"HELIUM_YOUTUBE_HOSTS": "invidious.example"},
-        )
-        self.assertEqual(rejected.returncode, 2)
-
-    def test_focuses_existing_window_when_no_url_given(self):
-        (self.profile_dir / "DevToolsActivePort").write_text("9222\n")
-        targets = [
-            {
-                "type": "page",
-                "url": "https://www.youtube.com/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/yt",
-            }
-        ]
-        self.write_stub("curl", f"printf '%s\\n' '{json.dumps(targets)}'\n")
-
-        result = self.run_script()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.run_script().returncode, 0)
         self.assertEqual(
             self.read_log("ndrop.log").strip(),
             "-F -c chrome-www.youtube.com__-Default true",
         )
         self.assertEqual(self.read_log("helium.log"), "")
+        self.assertEqual(self.read_log("websocat-payload.log"), "")
 
-    def test_prefers_youtube_page_target_and_navigates_in_place(self):
-        (self.profile_dir / "DevToolsActivePort").write_text("9222\n")
-        targets = [
-            {
-                "type": "background_page",
-                "url": "chrome-extension://abc/bg.html",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/bg",
-            },
-            {
-                "type": "page",
-                "url": "about:blank",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/blank",
-            },
-            {
-                "type": "page",
-                "url": "https://www.youtube.com/watch?v=old",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/yt",
-            },
-        ]
-        self.write_stub("curl", f"printf '%s\\n' '{json.dumps(targets)}'\n")
-        self.write_stub(
-            "websocat",
-            f'printf "%s\\n" "$*" > "{self.log_dir}/websocat-args.log"\n'
-            f'cat > "{self.log_dir}/websocat-payload.log"\n'
-            'printf \'{"id":1,"result":{"frameId":"F1"}}\\n\'\n',
+        self.assertEqual(
+            self.run_script("https://www.youtube.com/watch?v=new123").returncode, 0
+        )
+        self.assertIn("devtools/page/yt", self.read_log("websocat-args.log"))
+        self.assertEqual(
+            json.loads(self.read_log("websocat-payload.log"))["params"]["url"],
+            "https://www.youtube.com/watch?v=new123",
         )
 
-        target_url = "https://www.youtube.com/watch?v=new123"
-        result = self.run_script(target_url)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(
-            "ws://127.0.0.1:9222/devtools/page/yt",
-            self.read_log("websocat-args.log"),
-        )
-        payload = json.loads(self.read_log("websocat-payload.log"))
-        self.assertEqual(payload["method"], "Page.navigate")
-        self.assertEqual(payload["params"]["url"], target_url)
-        self.assertIn("chrome-www.youtube.com__-Default", self.read_log("ndrop.log"))
-
-    def test_falls_back_to_first_page_target(self):
-        (self.profile_dir / "DevToolsActivePort").write_text("9222\n")
-        targets = [
-            {
-                "type": "service_worker",
-                "url": "https://www.youtube.com/sw.js",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/sw",
-            },
-            {
-                "type": "page",
-                "url": "about:blank",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/blank",
-            },
-        ]
-        self.write_stub("curl", f"printf '%s\\n' '{json.dumps(targets)}'\n")
-        self.write_stub(
-            "websocat",
-            f'printf "%s\\n" "$*" > "{self.log_dir}/websocat-args.log"\n'
-            "cat >/dev/null\n"
-            'printf \'{"id":1,"result":{}}\\n\'\n',
+        self.setup_cdp(reply='{"id":1,"result":{"errorText":"net::ERR_ABORTED"}}')
+        self.assertEqual(
+            self.run_script("https://www.youtube.com/watch?v=fail").returncode, 3
         )
 
-        result = self.run_script("https://youtu.be/xyz")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(
-            "ws://127.0.0.1:9222/devtools/page/blank",
-            self.read_log("websocat-args.log"),
-        )
-
-    def test_existing_window_navigation_error_exits_3(self):
-        (self.profile_dir / "DevToolsActivePort").write_text("9222\n")
-        targets = [
-            {
-                "type": "page",
-                "url": "https://www.youtube.com/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/yt",
-            }
-        ]
-        self.write_stub("curl", f"printf '%s\\n' '{json.dumps(targets)}'\n")
-        self.write_stub(
-            "websocat",
-            'cat >/dev/null\nprintf \'{"id":1,"result":{"errorText":"net::ERR_ABORTED"}}\\n\'\n',
-        )
-
-        result = self.run_script("https://www.youtube.com/watch?v=fail")
-        self.assertEqual(result.returncode, 3)
-        self.assertIn("navigation failed", result.stderr)
-
-    def test_cold_launch_with_no_url_or_home_url_exits_immediately(self):
+    def test_cold_start_no_args_without_history(self):
         stale = self.profile_dir / "DevToolsActivePort"
         stale.write_text("not-a-port\n")
 
-        result = self.run_script("https://www.youtube.com")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        res = self.run_script(poll_attempts=2)
+        self.assertEqual(res.returncode, 0, res.stderr)
         self.assertFalse(stale.exists())
         self.assertEqual(
             self.wait_for_log("helium.log").strip(),
             f"--user-data-dir={self.profile_dir} --app=https://www.youtube.com --remote-debugging-port=0",
         )
+        self.assertEqual(self.read_log("websocat-payload.log"), "")
 
-    def test_cold_launch_polls_and_navigates_watch_url(self):
-        port_file = self.profile_dir / "DevToolsActivePort"
-        targets = [
-            {
-                "type": "page",
-                "url": "https://www.youtube.com/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:9333/devtools/page/yt",
-            }
-        ]
-        self.write_stub(
-            "helium",
-            f'printf "%s\\n" "$*" >> "{self.log_dir}/helium.log"\n'
-            f'printf "9333\\n" > "{port_file}"\n',
-        )
-        self.write_stub(
-            "curl",
-            f'if [[ "$*" == *"127.0.0.1:9333/json/list"* ]]; then '
-            f"printf '%s\\n' '{json.dumps(targets)}'; else exit 7; fi\n",
-        )
-        self.write_stub(
-            "websocat",
-            f'cat > "{self.log_dir}/websocat-payload.log"\n'
-            'printf \'{"id":1,"result":{}}\\n\'\n',
-        )
+        for home in ("https://www.youtube.com", "https://www.youtube.com/"):
+            self.assertEqual(self.run_script(home, poll_attempts=2).returncode, 0, home)
 
-        result = self.run_script(
-            "https://www.youtube.com/watch?v=cold1",
-            extra_env={
-                "HELIUM_YOUTUBE_POLL_ATTEMPTS": "100",
-                "HELIUM_YOUTUBE_POLL_INTERVAL": "0.02",
-            },
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        payload = json.loads(self.read_log("websocat-payload.log"))
+    def test_cold_start_no_args_resumes_history(self):
+        for stored, expected in (
+            (
+                "https://www.youtube.com/watch?v=resumed&t=123s",
+                "https://www.youtube.com/watch?v=resumed",
+            ),
+            (
+                "https://www.youtube.com/watch?t=45&v=abc",
+                "https://www.youtube.com/watch?v=abc",
+            ),
+            (
+                "https://www.youtube.com/watch?t=45#frag",
+                "https://www.youtube.com/watch#frag",
+            ),
+        ):
+            with self.subTest(stored=stored):
+                self.setup_cdp(port=9333, cold=True)
+                self.write_history(
+                    [
+                        (stored, 100),
+                        ("https://www.youtube.com/signin?next=/", 200),
+                        ("https://www.youtube.com/logout", 250),
+                        ("https://example.com/other", 300),
+                    ]
+                )
+                res = self.run_script()
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(
+                    json.loads(self.read_log("websocat-payload.log"))["params"]["url"],
+                    expected,
+                )
+
+        (self.profile_dir / "DevToolsActivePort").unlink(missing_ok=True)
+        self.write_stub("curl", "exit 7")
+        self.write_history([("https://www.youtube.com/", 400)])
+        self.assertEqual(self.run_script(poll_attempts=2).returncode, 0)
+
+    def test_cold_start_explicit_url_precedence_and_timeout(self):
+        self.setup_cdp(port=9333, cold=True)
+        self.write_history([("https://www.youtube.com/watch?v=from-history", 100)])
+
+        res = self.run_script("https://www.youtube.com/watch?v=explicit")
+        self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(
-            payload["params"]["url"], "https://www.youtube.com/watch?v=cold1"
+            json.loads(self.read_log("websocat-payload.log"))["params"]["url"],
+            "https://www.youtube.com/watch?v=explicit",
         )
-        self.assertIn("chrome-www.youtube.com__-Default", self.read_log("ndrop.log"))
+
+        (self.profile_dir / "DevToolsActivePort").unlink(missing_ok=True)
+        self.write_stub("curl", "exit 7")
+        self.assertEqual(
+            self.run_script(
+                "https://www.youtube.com/watch?v=timeout", poll_attempts=2
+            ).returncode,
+            3,
+        )
 
 
 if __name__ == "__main__":

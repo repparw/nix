@@ -18,6 +18,8 @@ let
     "youtu.be"
   ];
 
+  youtubeHostsEnv = lib.concatStringsSep " " youtubeHosts;
+
   # YouTube-only extensions (SponsorBlock, DeArrow, ImprovedTube). These
   # are installed only in the isolated helium-youtube profile through
   # External Extensions files (see xdg.configFile below), not by the
@@ -82,7 +84,9 @@ in
               pkgs.coreutils
               pkgs.jq
               pkgs.python3
+              pkgs.sqlite
             ];
+            HELIUM_YOUTUBE_HOSTS = youtubeHostsEnv;
           }
           ''
             PYTHONDONTWRITEBYTECODE=1 python3 ${../../_tests/helium-youtube.py} ${../../scripts/helium-youtube.sh}
@@ -163,9 +167,10 @@ in
             pkgs.curl
             pkgs.jq
             pkgs.ndrop
+            pkgs.sqlite
             pkgs.websocat
           ];
-          runtimeEnv.HELIUM_YOUTUBE_HOSTS = lib.concatStringsSep " " youtubeHosts;
+          runtimeEnv.HELIUM_YOUTUBE_HOSTS = youtubeHostsEnv;
           text = builtins.readFile ../../scripts/helium-youtube.sh;
         };
 
