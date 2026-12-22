@@ -1,6 +1,10 @@
 _: {
-  den.aspects.nix.nixos = {
+  den.aspects.nix.nixos = { pkgs, ... }: {
     programs.nh.enable = true;
+    environment.systemPackages = [
+      pkgs.nix-output-monitor
+      pkgs.nvd
+    ];
 
     # Nix's default build-dir is /tmp, which is a tmpfs on this fleet
     # (boot.tmp.useTmpfs). Build trees are then bounded by half of RAM

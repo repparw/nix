@@ -1,5 +1,4 @@
 {
-  den,
   inputs,
   lib,
   ...
@@ -7,14 +6,32 @@
 let
   heliumExtensionIds = [
     "nngceckbapebfimnlniiiahkandclblb"
+    "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
+  ];
+
+  # YouTube-only extensions (SponsorBlock, DeArrow, ImprovedTube). These
+  # are installed only in the isolated helium-youtube profile through
+  # External Extensions files (see xdg.configFile below), not by the
+  # global policy in /etc/chromium/policies/managed/helium-nixos.json.
+  heliumYouTubeExtensionIds = [
     "mnjggcdmjocbbbhaepdhchncahnbgone"
     "enamippconapkdmgfgjchkhakpfinmaj"
     "bnomihfieiccainjcjblhegjgglakjdd"
-    "dbepggeogbaibhgnhhndojpepiihcmeb"
   ];
 
 in
 {
+  flake-file.inputs.ardia = {
+    url = "github:ardia-browser/ardia";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  flake-file.inputs.ardia-hm = {
+    url = "github:DnzzL/ardia-flake";
+    inputs.nixpkgs.follows = "nixpkgs";
+    inputs.home-manager.follows = "home-manager";
+  };
+
   flake-file.inputs.firefox-addons = {
     url = "github:petrkozorezov/firefox-addons-nix";
     inputs.flake-utils.follows = "flake-utils";
@@ -24,6 +41,28 @@ in
   flake-file.inputs.helium-nix = {
     url = "github:oxcl/nix-flake-helium-browser";
     inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  perSystem = { pkgs, ... }: {
+    packages = lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+      ardia = inputs.ardia.packages.x86_64-linux.default;
+    };
+
+    checks.chromium-policy-mode =
+      let
+        etc = inputs.self.nixosConfigurations.alpha.config.environment.etc;
+        copied =
+          name:
+          let
+            path = "chromium/policies/managed/${name}.json";
+          in
+          lib.assertMsg (etc.${path}.mode == "0644") "Alpha must copy /etc/${path} for policy reloads";
+      in
+      assert lib.all copied [
+        "extra"
+        "helium-nixos"
+      ];
+      pkgs.runCommand "check-chromium-policy-mode" { } "touch $out";
   };
 
   den.aspects.gui.provides.browser = {
@@ -48,12 +87,17 @@ in
       environment.etc."chromium/policies/managed/helium-nixos.json".text = builtins.toJSON {
         BrowserSignin = 0;
         PasswordManagerEnabled = false;
-        ExtensionSettings = lib.genAttrs heliumExtensionIds (_: {
-          installation_mode = "normal_installed";
-          # Helium rewrites this Web Store URL to its extension proxy. The
-          # Google URL bypasses that rewrite and stalls policy installs.
-          update_url = "https://update-url-to-be-replaced.qjz9zk";
-        });
+        ExtensionSettings =
+          lib.genAttrs heliumExtensionIds (_: {
+            installation_mode = "normal_installed";
+            # Helium rewrites this Web Store URL to its extension proxy. The
+            # Google URL bypasses that rewrite and stalls policy installs.
+            update_url = "https://update-url-to-be-replaced.qjz9zk";
+          })
+          // {
+            # Retire Vimium in existing profiles so both extensions cannot handle the same keys.
+            "dbepggeogbaibhgnhhndojpepiihcmeb".installation_mode = "removed";
+          };
       };
     };
 
@@ -66,7 +110,11 @@ in
         ...
       }:
       let
-        ndrop = pkgs.callPackage ../../_packages/ndrop.nix { };
+        ardiaPackage = inputs.ardia.packages.x86_64-linux.default;
+        ardiaExtensions = [
+          "nngceckbapebfimnlniiiahkandclblb" # Bitwarden
+          "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
+        ];
         heliumPackage =
           (inputs.helium-nix.packages.${pkgs.stdenv.hostPlatform.system}.helium.override {
             flags = config.programs.helium.flags;
@@ -76,6 +124,147 @@ in
                 sed -i '/^MimeType=/d' "$out/share/applications/helium.desktop"
               '';
             });
+
+        # Owns the dedicated YouTube Helium --app window. Always launches with
+        # --app=https://www.youtube.com so its Wayland app-id stays
+        # chrome-www.youtube.com__-Default (niri rule + ndrop matching), and
+        # navigates later watch URLs in place over CDP (--remote-debugging-port=0).
+        heliumYouTube = pkgs.writeShellApplication {
+          name = "helium-youtube";
+          runtimeInputs = [
+            heliumPackage
+            pkgs.coreutils
+            pkgs.curl
+            pkgs.jq
+            pkgs.ndrop
+            pkgs.sqlite
+            pkgs.websocat
+          ];
+          text = ''
+            profile_dir="''${XDG_CONFIG_HOME:-$HOME/.config}/helium-youtube"
+            home_url="https://www.youtube.com"
+            app_id="chrome-www.youtube.com__-Default"
+
+            if [[ "''${1:-}" == "--setup" ]]; then
+              exec helium --user-data-dir="$profile_dir" chrome://extensions
+            fi
+
+            url=""
+            for arg in "$@"; do
+              case "$arg" in
+                --app=*) url="''${arg#--app=}" ;;
+                -*) ;;
+                *) url="$arg" ;;
+              esac
+            done
+
+            if [[ -n "$url" ]]; then
+              host=""
+              if [[ "$url" =~ ^https?://([^/?#]+) ]]; then
+                host="''${BASH_REMATCH[1]}"
+              fi
+              host="''${host##*@}"
+              host="''${host%%:*}"
+              host="''${host,,}"
+              case "$host" in
+                youtube.com | www.youtube.com | m.youtube.com | youtu.be) ;;
+                *)
+                  printf 'helium-youtube: refusing non-YouTube URL: %s\n' "$url" >&2
+                  exit 2
+                  ;;
+              esac
+            fi
+
+            get_ws_url() {
+              local port
+              [[ -r "$profile_dir/DevToolsActivePort" ]] || return 1
+              read -r port < "$profile_dir/DevToolsActivePort" || return 1
+              [[ "$port" =~ ^[0-9]+$ ]] || return 1
+              curl -fsS --max-time 1 "http://127.0.0.1:$port/json/list" 2>/dev/null \
+                | jq -re '(map(select(.type == "page" and (.url | contains("youtube.com"))))[0] // map(select(.type == "page"))[0]).webSocketDebuggerUrl // empty' 2>/dev/null
+            }
+
+            focus_window() {
+              ndrop -F -c "$app_id" true >/dev/null 2>&1 || true
+            }
+
+            navigate() {
+              local ws="$1" target="$2" payload reply
+              payload=$(jq -nc --arg url "$target" '{id: 1, method: "Page.navigate", params: {url: $url}}')
+              reply=$(printf '%s\n' "$payload" | websocat -1 --text --no-close "$ws" 2>/dev/null) || return 1
+              [[ -n "$reply" ]] || return 1
+              jq -e '(.error == null) and (.result.errorText == null)' <<<"$reply" >/dev/null 2>&1
+            }
+
+            if ws=$(get_ws_url); then
+              if [[ -z "$url" ]]; then
+                focus_window
+                exit 0
+              fi
+              if navigate "$ws" "$url"; then
+                focus_window
+                exit 0
+              fi
+              echo "helium-youtube: navigation failed" >&2
+              exit 3
+            fi
+
+            if [[ -z "$url" && -r "$profile_dir/Default/History" ]]; then
+              url=$(sqlite3 -readonly "$profile_dir/Default/History" \
+                "SELECT url FROM urls
+                 WHERE (url LIKE 'https://www.youtube.com/%' OR url LIKE 'https://m.youtube.com/%' OR url LIKE 'https://youtube.com/%')
+                   AND url NOT LIKE 'https://www.youtube.com/signin%'
+                   AND url NOT LIKE 'https://www.youtube.com/logout%'
+                 ORDER BY last_visit_time DESC LIMIT 1;" 2>/dev/null || true)
+              if [[ -n "$url" ]]; then
+                url=$(jq -rn --arg u "$url" '$u | sub("&t=[^&#]*"; "") | sub("\\?t=[^&#]*&"; "?") | sub("\\?t=[^&#]*(?=#|$)"; "")')
+              fi
+            fi
+
+            rm -f "$profile_dir/DevToolsActivePort"
+            nohup helium --user-data-dir="$profile_dir" --app="$home_url" --remote-debugging-port=0 >/dev/null 2>&1 &
+
+            if [[ -z "$url" || "''${url%/}" == "$home_url" ]]; then
+              exit 0
+            fi
+
+            for _ in $(seq 1 60); do
+              if ws=$(get_ws_url) && navigate "$ws" "$url"; then
+                focus_window
+                exit 0
+              fi
+              sleep 0.25
+            done
+
+            echo "helium-youtube: timed out waiting for YouTube window" >&2
+            exit 3
+          '';
+        };
+
+        # Default handler for http/https links opened by other apps
+        # (for example ZapFast via xdg-open). YouTube links open as a
+        # frameless --app window in the isolated helium-youtube
+        # profile; music.youtube.com is excluded and falls through to
+        # Firefox with every other host.
+        urlRouter = pkgs.writeShellScriptBin "url-router" ''
+          for url in "$@"; do
+            host=""
+            if [[ $url =~ ^[A-Za-z][A-Za-z0-9+.-]*://([^/?#]+) ]]; then
+              host="''${BASH_REMATCH[1]}"
+            fi
+            host="''${host##*@}"
+            host="''${host%%:*}"
+            host="''${host,,}"
+            case "$host" in
+              youtube.com | www.youtube.com | m.youtube.com | youtu.be)
+                ${heliumYouTube}/bin/helium-youtube "$url"
+                ;;
+              *)
+                nohup firefox "$url" >/dev/null 2>&1 &
+                ;;
+            esac
+          done
+        '';
 
         hasStylix = config.lib ? stylix;
         readerColors = if hasStylix then config.lib.stylix.colors.withHashtag else null;
@@ -142,217 +331,32 @@ in
                   --p-spacing: 1rem;
               }
 
-              html {
-                  font-family: var(--sans-font);
-              }
-
-              body#tridactyl-reader {
-                  background-color: var(--bg);
-                  color: var(--text);
-                  font-family: var(--sans-font);
-                  font-size: var(--font-size);
-                  line-height: var(--line-height);
-                  text-align: left;
-                  hyphens: none;
-                  margin: 0;
-                  padding: 0;
-                  -webkit-font-smoothing: antialiased;
-              }
-
-              ::selection {
-                  background-color: var(--selection);
-              }
-
-              body#tridactyl-reader > header {
-                  background-color: transparent;
-                  border-bottom: 0;
-                  text-align: left;
-                  padding: max(4rem, 4vh) 0 0;
-                  width: var(--content-width);
-                  max-width: calc(100% - 2rem);
-                  margin: 0 auto max(2rem, 3vh);
-              }
-
-              body#tridactyl-reader > header h1 {
-                  font-size: 1.6em;
-                  font-weight: 700;
-                  letter-spacing: -0.02em;
-                  line-height: 1.2;
-                  margin: 0 0 0.5em;
-                  max-width: none;
-                  text-wrap: pretty;
-              }
-
-              body#tridactyl-reader > header p {
-                  color: var(--text-muted);
-                  font-size: 0.9em;
-                  line-height: 1.5;
-                  margin: 0 0 0.25em;
-                  max-width: none;
-              }
-
-              body#tridactyl-reader > header p:first-of-type:not(:last-of-type) {
-                  color: var(--text);
-                  font-weight: 500;
-              }
-
-              body#tridactyl-reader > main {
-                  width: var(--content-width);
-                  max-width: calc(100% - 2rem);
-                  margin: 0 auto;
-                  padding: 0 0 4rem;
-              }
-
-              h1, h2, h3, h4, h5, h6 {
-                  color: var(--text);
-                  font-weight: 700;
-                  text-wrap: pretty;
-                  overflow-wrap: break-word;
-              }
-
-              h1 { font-size: 1.6em; letter-spacing: -0.02em; line-height: 1.2; margin: 0 0 0.5em; }
-              h2 { font-size: 1.3em; letter-spacing: -0.015em; line-height: 1.2; margin: 1.8em 0 0.5em; }
-              h3 { font-size: 1.225em; line-height: 1.3; margin: 2em 0 0.5em; }
-              h4 { font-size: 1.15em; line-height: 1.4; margin: 2em 0 0; }
-              h5 { font-size: 1em; line-height: 1.6; margin: 0 0 1em; }
-              h6 { font-size: 1em; line-height: 1.6; text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 1em; }
-
-              h1 + h2, h2 + h2, h2 + h3, h3 + h4 { margin-top: 0; }
-
-              p { margin: 0 0 var(--p-spacing); }
-
-              a, a:visited { color: var(--accent); text-decoration: underline; }
-              a:hover { color: var(--accent-hover); text-decoration: underline; }
-              sup a { color: var(--text-muted); text-decoration: none; }
-
-              ol, ul {
-                  padding: 0.5rem 0 1rem 0;
-                  padding-inline-start: 1em;
-                  margin: 0;
-                  margin-inline-start: 0.5em;
-              }
-
-              ol > li, ul > li { padding: 0.15rem 0; }
-              ol > li::marker, ul > li::marker { color: var(--text-faint); }
-              ul > li { list-style: disc; }
-              ul > li::marker { font-size: 95%; }
-              ol > li p, ul > li p { margin-top: 0; margin-bottom: 0; }
-
-              blockquote {
-                  margin: var(--p-spacing) 0;
-                  padding-inline-start: 1.5rem;
-                  border-left: 2px solid var(--text-faint);
-                  color: inherit;
-                  font-style: normal;
-              }
-
-              hr {
-                  background-color: var(--border);
-                  width: 100%;
-                  border: 0;
-                  height: 1px;
-                  margin: 1.5em 0;
-              }
-
-              code, pre, kbd, samp, tt {
-                  font-family: var(--mono-font);
-                  font-size: 0.8em;
-                  color: var(--text);
-                  background-color: var(--code-bg);
-                  border: 1px solid var(--code-border);
-                  border-radius: 4px;
-              }
-
-              code, kbd, samp, tt { padding: 0.1em 0.25em; }
-
-              pre {
-                  white-space: pre;
-                  max-width: 100%;
-                  overflow-x: auto;
-                  padding: 0.75rem 1rem;
-                  margin: var(--p-spacing) 0;
-              }
-
-              pre code, pre pre, pre kbd, pre samp, pre tt {
-                  font-size: inherit;
-                  border: 0;
-                  background-color: transparent;
-                  padding: 0;
-              }
-
-              table {
-                  font-size: 0.9em;
-                  line-height: calc(var(--line-height) * 0.9);
-                  border-collapse: collapse;
-                  max-width: 100%;
-                  width: auto;
-                  margin: 1.5rem 0;
-              }
-
-              table tr td, table tr th {
-                  padding: 0.25em 0.5em;
-                  border: 1px solid var(--border);
-                  text-align: left;
-              }
-
-              table th { font-weight: 700; background-color: transparent; }
-              table tr:nth-child(even) { background-color: transparent; }
-
-              table caption {
-                  font-weight: 700;
-                  margin-bottom: 0.5rem;
-                  color: var(--text);
-                  text-align: left;
-              }
-
-              img, video { max-width: 100%; height: auto; border-radius: var(--radius); }
-              figure { margin: 1em 0; overflow-x: auto; }
-
-              figcaption, caption {
-                  color: var(--text-muted);
-                  font-size: 85%;
-                  line-height: calc(var(--line-height) * 0.9);
-                  margin-top: 0.5em;
-                  margin-bottom: 1em;
-                  text-align: left;
-              }
-
-              small[class*="caption"] { color: var(--text-muted); font-size: 85%; }
-
-              mark {
-                  color: var(--text);
-                  background-color: transparent;
-                  padding: 0;
-                  border-radius: 0;
-              }
-
-              article, section, fieldset { border: 0; border-radius: 0; padding: 0; margin: 0; }
-
-              aside {
-                  float: none;
-                  width: auto;
-                  margin: var(--p-spacing) 0;
-                  padding: 0;
-                  background-color: transparent;
-                  border: 0;
-                  border-radius: 0;
-                  font-size: inherit;
-              }
-
-              details, summary { background-color: transparent; border: 0; padding: 0; margin: 0; }
-              summary { font-weight: 700; cursor: pointer; }
-            '';
+            ''
+            + builtins.readFile ./tridactyl-reader.css;
       in
       {
-        imports = [ inputs.helium-nix.homeModules.default ];
+        imports = [
+          inputs.helium-nix.homeModules.default
+          inputs.ardia-hm.homeModules.default
+        ];
 
-        home.packages = [
+        # Keep bookmarks, preferences and sessions without cookies or tracking databases.
+        home.backup.paths = [
+          ".config/net.imput.helium/Default/Bookmarks"
+          ".config/net.imput.helium/Default/Preferences"
+          ".config/net.imput.helium/Default/Sessions"
+          ".config/net.imput.helium/Local State"
+        ];
+
+        home.packages = lib.optional (pkgs.stdenv.hostPlatform.system == "x86_64-linux") ardiaPackage ++ [
           (pkgs.writeShellScriptBin "helium-ecoportal" ''
             exec ${heliumPackage}/bin/helium \
               --user-data-dir="''${XDG_CONFIG_HOME:-$HOME/.config}/helium-ecoportal" \
               --class=helium-ecoportal \
               "$@"
           '')
+          heliumYouTube
+          urlRouter
           (pkgs.writers.writePython3Bin "webapp" { flakeIgnore = [ "E501" ]; } ''
             import os
             import sys
@@ -367,7 +371,7 @@ in
                 host = f"[{host}]"
             app_name = f"{host}_{parsed.path or '/'}".replace("/", "_").replace(" ", "_")
             chrome_id = f"chrome-{app_name}-Default" if host else app_id
-            os.execv("${ndrop}/bin/ndrop", [
+            os.execv("${pkgs.ndrop}/bin/ndrop", [
                 "ndrop", "-F", "-c", chrome_id,
                 "${heliumPackage}/bin/helium", f"--app={url}", *flags,
             ])
@@ -388,7 +392,68 @@ in
           settings.StartupWMClass = "helium-ecoportal";
         };
 
+        xdg.desktopEntries.helium-youtube = {
+          name = "Helium (YouTube)";
+          genericName = "Web Browser";
+          comment = "Isolated Helium profile for YouTube";
+          exec = "helium-youtube %U";
+          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
+          terminal = false;
+          categories = [
+            "Network"
+            "WebBrowser"
+          ];
+          # The launcher always creates the window with --app=https://www.youtube.com,
+          # so Chromium derives this app-id for it.
+          settings.StartupWMClass = "chrome-www.youtube.com__-Default";
+          actions.setup = {
+            name = "Set up Helium and manage YouTube extensions";
+            exec = "helium-youtube --setup";
+          };
+        };
+
+        xdg.desktopEntries.url-router = {
+          name = "URL Router";
+          genericName = "Web Browser";
+          comment = "Route YouTube links to isolated Helium, other links to Firefox";
+          exec = "${urlRouter}/bin/url-router %U";
+          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
+          terminal = false;
+          categories = [
+            "Network"
+            "WebBrowser"
+          ];
+          mimeType = [
+            "x-scheme-handler/http"
+            "x-scheme-handler/https"
+          ];
+          settings.NoDisplay = "true";
+        };
+
+        xdg.mimeApps = {
+          enable = true;
+          defaultApplications = {
+            "x-scheme-handler/http" = "url-router.desktop";
+            "x-scheme-handler/https" = "url-router.desktop";
+          };
+        };
+
+        # Chromium reads <user-data-dir>/External Extensions/<id>.json
+        # for per-profile installs. The helium-youtube wrapper points
+        # --user-data-dir at this directory, so these three extensions
+        # install only there. The placeholder update URL mirrors the
+        # global policy above.
+        xdg.configFile =
+          lib.genAttrs (map (id: "helium-youtube/External Extensions/${id}.json") heliumYouTubeExtensionIds)
+            (_: {
+              text = builtins.toJSON {
+                external_update_url = "https://update-url-to-be-replaced.qjz9zk";
+              };
+            });
+
         home.file = {
+          # Import manually in personal Helium. Extension policy applies to every profile.
+          ".config/vimium-c/settings.json".source = ./vimium-c.json;
           ".config/tridactyl/themes/stylix.css" = lib.mkIf hasStylix {
             text = tridactylReaderCss;
           };
@@ -408,6 +473,9 @@ in
 
             " Binds
             bind ;c hint -c [class*="expand"],[class*="togg"],[class="comment_folder"]
+
+            alias xdgopen js -p tri.excmds.shellescape(JS_ARG).then(url => tri.excmds.exclaim_quiet('xdg-open ' + url))
+            bind ;y hint -W xdgopen
 
             unbind <F1>
             unbind <C-e>
@@ -470,139 +538,146 @@ in
               };
             };
 
-            profiles =
-              let
-                commonProfile = {
-                  userChrome = ''
-                    #sidebar-button { display: none !important; }
-                  '';
-                  extensions = with pkgs.firefox-addons; {
-                    force = true;
-                    settings = {
-                      "${ublock-origin.addonId}".settings = {
-                        "selectedFilterLists" = [
-                          "user-filters"
-                          "ublock-filters"
-                          "ublock-badware"
-                          "ublock-privacy"
-                          "ublock-quick-fixes"
-                          "ublock-unbreak"
-                          "easylist"
-                          "easyprivacy"
-                          "urlhaus-1"
-                          "plowe-0"
-                          "adguard-other-annoyances"
-                          "adguard-popup-overlays"
-                          "adguard-widgets"
-                        ];
-                        "whitelist" = [
-                          "chrome-extension-scheme"
-                          "meet.google.com"
-                          "moz-extension-scheme"
-                        ];
-                      };
+            profiles = {
+              default = {
+                id = 0;
+                path = "default";
+                userChrome = ''
+                  #sidebar-button { display: none !important; }
+                '';
+                extensions = with pkgs.firefox-addons; {
+                  force = true;
+                  settings = {
+                    "uBlock0@raymondhill.net".settings = {
+                      "selectedFilterLists" = [
+                        "user-filters"
+                        "ublock-filters"
+                        "ublock-badware"
+                        "ublock-privacy"
+                        "ublock-quick-fixes"
+                        "ublock-unbreak"
+                        "easylist"
+                        "easyprivacy"
+                        "urlhaus-1"
+                        "plowe-0"
+                        "adguard-other-annoyances"
+                        "adguard-popup-overlays"
+                        "adguard-widgets"
+                      ];
+                      "whitelist" = [
+                        "chrome-extension-scheme"
+                        "meet.google.com"
+                        "moz-extension-scheme"
+                      ];
                     };
-                    packages = [
-                      tridactyl-vim
-                      ublock-origin
-                    ];
+                    "addon@darkreader.org".settings = {
+                      schemeVersion = 0;
+                      enabled = true;
+                      fetchNews = true;
+                      theme = {
+                        mode = 1;
+                        brightness = 100;
+                        contrast = 100;
+                        grayscale = 0;
+                        sepia = 0;
+                        useFont = false;
+                        textStroke = 0;
+                        engine = "dynamicTheme";
+                        darkSchemeBackgroundColor = "#181a1b";
+                        darkSchemeTextColor = "#e8e6e3";
+                        lightSchemeBackgroundColor = "#dcdad7";
+                        lightSchemeTextColor = "#181a1b";
+                        scrollbarColor = "";
+                        selectionColor = "auto";
+                        styleSystemControls = false;
+                        lightColorScheme = "Default";
+                        darkColorScheme = "Default";
+                        immediateModify = false;
+                      };
+                      presets = [ ];
+                      customThemes = [ ];
+                      enabledByDefault = true;
+                      enabledFor = [ ];
+                      disabledFor = [ ];
+                      changeBrowserTheme = false;
+                      syncSettings = true;
+                      syncSitesFixes = true;
+                      automation.enabled = false;
+                      previewNewDesign = true;
+                      previewNewestDesign = false;
+                      enableForPDF = true;
+                      enableForProtectedPages = false;
+                      enableContextMenus = false;
+                      detectDarkTheme = true;
+                      notifyOfNews = false;
+                    };
                   };
+                  packages = [
+                    tridactyl-vim
+                    ublock-origin
+                    darkreader
+                    bitwarden-password-manager
+                    refined-github-
+                    raindropio
+                    # ActivityWatch web extension: enrolled only in this
+                    # personal Firefox profile, never by global policy
+                    # (Helium gets no enrollment). Its bucket id is the
+                    # same for every Firefox profile on this host, so
+                    # never enable it in a work profile: bucket filtering
+                    # cannot separate mixed profiles after the fact.
+                    aw-watcher-web
+                  ];
                 };
-              in
-              {
-                default = commonProfile // {
-                  id = 0;
-                  path = "default";
-                  extensions = with pkgs.firefox-addons; {
-                    force = true;
-                    settings = {
-                      "addon@darkreader.org".settings = {
-                        schemeVersion = 0;
-                        enabled = true;
-                        fetchNews = true;
-                        theme = {
-                          mode = 1;
-                          brightness = 100;
-                          contrast = 100;
-                          grayscale = 0;
-                          sepia = 0;
-                          useFont = false;
-                          textStroke = 0;
-                          engine = "dynamicTheme";
-                          darkSchemeBackgroundColor = "#181a1b";
-                          darkSchemeTextColor = "#e8e6e3";
-                          lightSchemeBackgroundColor = "#dcdad7";
-                          lightSchemeTextColor = "#181a1b";
-                          scrollbarColor = "";
-                          selectionColor = "auto";
-                          styleSystemControls = false;
-                          lightColorScheme = "Default";
-                          darkColorScheme = "Default";
-                          immediateModify = false;
-                        };
-                        presets = [ ];
-                        customThemes = [ ];
-                        enabledByDefault = true;
-                        enabledFor = [ ];
-                        disabledFor = [ ];
-                        changeBrowserTheme = false;
-                        syncSettings = true;
-                        syncSitesFixes = true;
-                        automation.enabled = false;
-                        previewNewDesign = true;
-                        previewNewestDesign = false;
-                        enableForPDF = true;
-                        enableForProtectedPages = false;
-                        enableContextMenus = false;
-                        detectDarkTheme = true;
-                        notifyOfNews = false;
-                      };
+                search = {
+                  force = true;
+                  engines = {
+                    "Nix options" = {
+                      urls = [ { template = "https://mynixos.com/search?q={searchTerms}"; } ];
+                      definedAliases = [ "n" ];
                     };
-                    packages = [
-                      darkreader
-                      bitwarden-password-manager
-                      refined-github-
-                      raindropio
-                      # ActivityWatch web extension: enrolled only in this
-                      # personal Firefox profile, never by global policy
-                      # (Helium gets no enrollment). Its bucket id is the
-                      # same for every Firefox profile on this host, so
-                      # never enable it in a work profile: bucket filtering
-                      # cannot separate mixed profiles after the fact.
-                      aw-watcher-web
-                    ];
-                  };
-                  search = {
-                    force = true;
-                    engines = {
-                      "Nix options" = {
-                        urls = [ { template = "https://mynixos.com/search?q={searchTerms}"; } ];
-                        definedAliases = [ "n" ];
-                      };
-                      "Nixpkgs" = {
-                        urls = [ { template = "https://search.nixos.org/packages?channel=unstable&query={searchTerms}"; } ];
-                        definedAliases = [
-                          "np"
-                          ","
-                        ];
-                      };
-                      "IMDb" = {
-                        urls = [ { template = "https://www.imdb.com/find?q={searchTerms}&s=all"; } ];
-                        definedAliases = [ "imdb" ];
-                      };
-                      "youtube" = {
-                        urls = [ { template = "https://www.youtube.com/results?search_query={searchTerms}"; } ];
-                        definedAliases = [ "y" ];
-                      };
-                      "GitHub" = {
-                        urls = [ { template = "https://github.com/search?q={searchTerms}"; } ];
-                        definedAliases = [ "gh" ];
-                      };
+                    "Nixpkgs" = {
+                      urls = [ { template = "https://search.nixos.org/packages?channel=unstable&query={searchTerms}"; } ];
+                      definedAliases = [
+                        "np"
+                        ","
+                      ];
                     };
-                    default = "google";
+                    "IMDb" = {
+                      urls = [ { template = "https://www.imdb.com/find?q={searchTerms}&s=all"; } ];
+                      definedAliases = [ "imdb" ];
+                    };
+                    "youtube" = {
+                      urls = [ { template = "https://www.youtube.com/results?search_query={searchTerms}"; } ];
+                      definedAliases = [ "y" ];
+                    };
+                    "GitHub" = {
+                      urls = [ { template = "https://github.com/search?q={searchTerms}"; } ];
+                      definedAliases = [ "gh" ];
+                    };
                   };
+                  default = "google";
                 };
               };
+            };
+          };
+
+          ardia = lib.mkIf (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+            enable = true;
+            # The module overrides commandLineArgs, which the official flake does
+            # not accept. Install it directly and use its CLI for space sync.
+            package = null;
+            sync.cli = lib.getExe ardiaPackage;
+
+            # Keep each space on its own Chromium profile. Space sync prompts
+            # for missing extensions once command-line control is enabled.
+            spaces = {
+              Personal = {
+                default = true;
+                extensions = ardiaExtensions;
+              };
+              ecoPortal.extensions = ardiaExtensions;
+              YouTube.extensions = ardiaExtensions ++ heliumYouTubeExtensionIds;
+            };
           };
 
           helium = {

@@ -1,6 +1,5 @@
 {
   den,
-  lib,
   ...
 }:
 {
@@ -31,26 +30,93 @@
       let
         home = config.users.users.repparw.home;
         btrfsRootDevice = "/dev/disk/by-uuid/1337eff3-56ef-4918-8726-b5d0f3c3c041";
-        stateRoot = "/run/home-state-backup";
-        persistentStateDir = "/var/lib/home-state-backup";
-        prepareHomeState = import ../_scripts/prepare-home-state.nix { inherit pkgs lib; } {
-          inherit home stateRoot persistentStateDir;
-          paths = config.modules.backup.homeState;
-          excludes = config.modules.backup.homeStateExcludes;
-          criticalPaths = config.modules.backup.homeStateCritical;
+        mkBtrfsSubvol = subvol: {
+          device = btrfsRootDevice;
+          fsType = "btrfs";
+          options = [
+            "subvol=${subvol}"
+            "noatime"
+            "compress=zstd"
+            "discard=async"
+          ];
         };
-        stageLockedRestic = import ../_scripts/stage-locked-restic.nix { inherit pkgs lib; } {
-          lockFile = "${stateRoot}/.stage.lock";
+        homeBackup = config.home-manager.users.repparw.home.backup;
+        projectState = [
+          # Cloudflare encrypts its state, so the plaintext OpenTofu checks do not apply.
+          "Projects/nix/infra/cloudflare/terraform.tfstate"
+          "Projects/nix/infra/router/inventory.auto.tfvars"
+          "Projects/work/ecoportal"
+        ];
+        criticalHomeState = [
+          "Projects/nix/infra/terraform.tfstate"
+          "Projects/nix/infra/router/terraform.tfstate"
+        ];
+        snapshotRoot = "/persist/.restic-home-snapshots";
+        snapshot = job: "${snapshotRoot}/${job}";
+        snapshotHome = job: "${snapshot job}/${lib.removePrefix "/home/" home}";
+        btrfs = lib.getExe pkgs.btrfs-progs;
+        cleanupSnapshot = job: ''
+          target=${lib.escapeShellArg (snapshot job)}
+          if [[ -L ${lib.escapeShellArg snapshotRoot} ]]; then
+            echo "Refusing to use a symlink as the snapshot directory" >&2
+            exit 1
+          fi
+          if [[ -e "$target" || -L "$target" ]]; then
+            if [[ -L "$target" ]] || [[ "$(${btrfs} property get -ts "$target" ro)" != ro=true ]]; then
+              echo "Refusing to delete unexpected snapshot path: $target" >&2
+              exit 1
+            fi
+            ${btrfs} subvolume delete "$target"
+          fi
+        '';
+        homeSnapshotBackup = job: {
+          backupPrepareCommand = ''
+            #!${pkgs.bash}/bin/bash
+            set -euo pipefail
+            ${cleanupSnapshot job}
+            ${pkgs.coreutils}/bin/install -d -m 0700 ${lib.escapeShellArg snapshotRoot}
+            ${btrfs} subvolume snapshot -r /home "$target"
+
+            # Reuse the seen markers so loss of previously selected state still fails the job.
+            markers=/var/lib/home-state-backup/.critical-seen
+            for relative in ${lib.escapeShellArgs criticalHomeState}; do
+              marker="$markers/''${relative//\//__}"
+              state=${lib.escapeShellArg (snapshotHome job)}/"$relative"
+              if [[ ! -e "$state" && ! -L "$state" && ! -e "$marker" ]]; then
+                continue
+              fi
+              if [[ "$(realpath -e -- "$state")" != "$state" ]] ||
+                 [[ ! -f "$state" || -e "''${state%/*}/.''${state##*/}.lock.info" ]] ||
+                 ! ${lib.getExe pkgs.jq} -se '
+                   length == 1 and (.[0] |
+                     (.version | type == "number") and
+                     (.serial | type == "number") and
+                     (.resources | type == "array")
+                   )
+                 ' "$state" >/dev/null; then
+                echo "OpenTofu state is missing, locked, or invalid: $state" >&2
+                exit 1
+              fi
+              ${pkgs.coreutils}/bin/install -d -m 0700 "$markers"
+              ${pkgs.coreutils}/bin/touch "$marker"
+            done
+          '';
+          backupCleanupCommand = ''
+            #!${pkgs.bash}/bin/bash
+            set -euo pipefail
+            ${cleanupSnapshot job}
+          '';
+          dynamicFilesFrom = import ../_home-backup.nix {
+            inherit lib pkgs;
+            home = snapshotHome job;
+            inherit (homeBackup) requiredDirectories;
+            paths = homeBackup.paths ++ projectState ++ criticalHomeState;
+            extraPaths = [ "${snapshot job}/containers/config" ];
+          };
         };
       in
       {
         imports = [ (modulesPath + "/installer/scan/not-detected.nix") ];
-
-        modules.fleet-unit-state.retainedJobs = [
-          "btrfs-health-root"
-          "btrfs-scrub@"
-          "jellyfin-backup"
-        ];
 
         nix.settings = {
           max-jobs = 2;
@@ -60,81 +126,27 @@
         };
 
         modules.backup = {
+          liveHome = false;
           paths = [
-            "/home/containers/backup"
-            "/home/repparw/Pictures"
-            "/home/repparw/Documents"
-            "${stateRoot}/offsite"
+            "/var/lib/bluetooth"
+            "/var/lib/fail2ban"
+            "/var/lib/fleet-health"
+            "/var/lib/fleet-unit-state"
+            "/var/lib/home-state-backup"
+            "/var/lib/iwd"
+            "/var/lib/tailscale"
           ];
-          excludes = [
-            "${config.users.users.repparw.home}/.config/heroic/**"
-            "${config.users.users.repparw.home}/Documents/Memorias/**"
-            "${config.users.users.repparw.home}/Projects/work/*/sandbox/tickets/**"
-            "${config.users.users.repparw.home}/Projects/work/**/*.raw.*"
-            "${config.users.users.repparw.home}/Projects/work/**/*vault*.json"
-          ];
-          homeState = [
-            ".config/moonshine/"
-            ".config/kdeconnect/"
-            ".config/vicinae/settings.json"
-            ".config/unity3d/"
-            ".config/Wasteland3/"
-            ".config/Loop_Hero/"
-            ".config/Zelda64Recompiled/"
-            ".config/godot/"
-            ".config/vesktop/settings.json"
-            ".config/vesktop/settings/"
-            ".config/Moonlight Game Streaming Project/"
-            ".config/codex/config.toml"
-            ".config/codex/skills/"
-            ".config/codex/plugins/"
-            ".config/codex/goals_1.sqlite"
-            ".config/opencode/plugins/"
-            # Only personal Helium state worth recovering. Excludes cookies,
-            # DIPS, caches and other live Chromium databases.
-            ".config/net.imput.helium/Default/Bookmarks"
-            ".config/net.imput.helium/Default/Preferences"
-            ".config/net.imput.helium/Default/Sessions/"
-            ".config/net.imput.helium/Local State"
-            ".config/fish/fish_variables"
-            ".config/mpv/watch_later"
-            ".config/Raspberry Pi/Raspberry Pi Imager.conf"
-            ".local/share/vicinae/metadata.json"
-            ".local/share/vicinae/script-metadata.json"
-            ".local/share/fish/fish_history"
-            ".local/share/tmux/resurrect/"
-            ".local/state/nvim/undo/"
-            ".local/state/nvim/shada"
-            ".local/state/nvim/file_frecency.bin"
-            ".local/state/nvim/avante/"
-            ".local/share/shadPS4/savedata/"
-            ".local/share/shadPS4/keys.json"
-            ".config/bbport-launcher/"
-            "Games/bbport/source/data/bbport.ini"
-            "Games/bbport/source/data/user/"
-            "Projects/nix/infra/terraform.tfstate"
-            "Projects/nix/infra/cloudflare/terraform.tfstate"
-            "Projects/nix/infra/router/terraform.tfstate"
-            "Projects/nix/infra/router/inventory.auto.tfvars"
-            "Projects/work/ecoportal/"
-            ".local/share/opencode/"
-          ];
-          homeStateExcludes = [
-            "/.local/share/opencode/log/"
-            "/.local/share/opencode/tool-output/"
-            "/Projects/work/ecoportal/sandbox/tickets/"
-          ];
-          homeStateCritical = [
-            "Projects/nix/infra/terraform.tfstate"
-            "Projects/nix/infra/router/terraform.tfstate"
-          ];
-          homeStateExportScript = prepareHomeState;
-          exports = {
-            alpha-home = {
-              unit = "home-state-backup-offsite.service";
-              statusFile = "/run/home-state-backup/offsite/.export-status.json";
-            };
-          };
+          excludes = map (suffix: "${snapshotHome "*"}/${suffix}") (
+            homeBackup.excludes
+            ++ [
+              "Documents/Memorias/**"
+              "Projects/work/*/sandbox/tickets/**"
+              "Projects/work/**/*.raw.*"
+              "Projects/work/**/*vault*.json"
+              "Projects/work/**/.env*"
+              "**/*-shm"
+            ]
+          );
         };
 
         modules.coredump-watch = {
@@ -239,60 +251,17 @@
         };
 
         fileSystems = {
-          # Keep SQLite VACUUM INTO exports in RAM, with bounded usage and
-          # no swap writes. Ordinary home files go straight into Restic.
-          # Sized for two simultaneous generations (published + staging) before
-          # atomic swap; opencode.db alone is ~1.8 GiB.
-          "${stateRoot}" = {
-            device = "tmpfs";
-            fsType = "tmpfs";
-            options = [
-              "size=8G"
-              "mode=0700"
-              "noswap"
-              "nodev"
-              "nosuid"
-              "noexec"
-            ];
-          };
-
           "/" = {
             device = btrfsRootDevice;
             fsType = "btrfs";
           };
 
-          "/home" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
-            options = [
-              "subvol=@home"
-              "noatime"
-              "compress=zstd"
-              "discard=async"
-            ];
-          };
+          "/home" = mkBtrfsSubvol "@home";
 
-          "/nix" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
-            options = [
-              "subvol=@nix"
-              "noatime"
-              "compress=zstd"
-              "discard=async"
-            ];
-          };
+          "/nix" = mkBtrfsSubvol "@nix";
 
-          "/persist" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
+          "/persist" = mkBtrfsSubvol "@persist" // {
             neededForBoot = true;
-            options = [
-              "subvol=@persist"
-              "noatime"
-              "compress=zstd"
-              "discard=async"
-            ];
           };
 
           # Separate subvolume so an active swapfile never blocks snapshots of `@`.
@@ -373,33 +342,15 @@
 
         };
 
-        # Back up selected ordinary home files in place. The exporter writes
-        # this NUL-delimited list and the SQLite-only snapshot directory.
-        # Claro inherits offsite's extraBackupArgs.
-        services.restic.backups.offsite.extraBackupArgs = lib.mkAfter [
-          "--files-from-raw=${stateRoot}/offsite/.home-files"
-          "--exclude-file=${stateRoot}/offsite/.home-excludes"
+        services.restic.backups = lib.genAttrs [ "offsite" "claro" ] homeSnapshotBackup;
+        systemd.services.restic-backups-offsite.unitConfig.RequiresMountsFor = [
+          "/home"
+          "/persist"
         ];
-        # Only the small SQLite export can be replaced during an upload.
-        services.restic.backups.offsite.package = stageLockedRestic;
-        services.restic.backups.claro.package = stageLockedRestic;
-
-        # The mount must exist before the exporter or either Restic unit
-        # can read its SQLite snapshots and generated file list.
-        systemd.services.home-state-backup-offsite = {
-          unitConfig.RequiresMountsFor = stateRoot;
-          serviceConfig = {
-            Type = "oneshot";
-            StateDirectory = "home-state-backup";
-            StateDirectoryMode = "0700";
-            # Claro can hold the shared snapshot lock for the full upload.
-            # Do not kill an otherwise safe publish while that reader runs.
-            TimeoutStartSec = "infinity";
-            ExecStart = "${prepareHomeState}";
-          };
-        };
-        systemd.services.restic-backups-offsite.unitConfig.RequiresMountsFor = stateRoot;
-        systemd.services.restic-backups-claro.unitConfig.RequiresMountsFor = stateRoot;
+        systemd.services.restic-backups-claro.unitConfig.RequiresMountsFor = [
+          "/home"
+          "/persist"
+        ];
 
         # The WD80EAZZ ignores the ATA standby timer (hdparm -S and smartctl
         # --set standby are clamped by a vendor minimum that never engages);
