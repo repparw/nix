@@ -152,19 +152,33 @@ to a running host. Recreate swap rather than restoring its contents.
 
 ## Recovery after losing the whole fleet
 
-The personal Age recipient in `.sops.yaml` matches the Age conversion of
-alpha's user SSH public key, `~/.ssh/id_ed25519.pub`. Its corresponding private
-SSH key can recreate the Age identity. A separate Age key file is unnecessary.
-The P-384 login key cannot recreate that identity. The host Ed25519 key in
-`/etc/ssh` decrypts secrets on Alpha, but a copy inside Restic cannot unlock
-the repository that contains it. Test an independent copy of the personal
-Ed25519 key retrieved from the vault.
+Retrieve the **SOPS — repparw_alpha — PQ** Secure Note from Bitwarden on
+an independent trusted machine. Save the note body as a private age identity
+file (mode `0600` inside a `0700` directory). The SSH key cannot recreate
+this identity. Keep the previous identity for historical revisions.
 
-Locate that identity in a password manager or offline storage. Compare its
-derived public recipient with `.sops.yaml`, and test decryption of the backup,
-rclone and host bootstrap SOPS files on an independent machine, redirecting
-plaintext away from logs. Also retain access to the Git repository and Google
-account/recovery factors. Do not paste private keys or passwords into chat.
+Use `age-keygen -y` on that file and compare its public recipient with
+`repparw_alpha` in [the recipient policy](../../.sops.yaml). From the repository
+root, set `identity` to the absolute path of the restored file and verify
+recovery without falling back to local SSH or age identities.
+
+```sh
+(
+  set -eu
+  empty=$(mktemp -d)
+  trap 'rmdir "$empty"' EXIT
+  for file in secrets/backup.sops.yaml secrets/rclone.sops.yaml secrets/*/users.sops.yaml; do
+    env -i HOME="$empty" SOPS_AGE_KEY_FILE="$identity" "$(command -v sops)" decrypt "$file" >/dev/null
+  done
+)
+```
+
+Keep Git, Bitwarden and Google recovery factors accessible outside the fleet.
+The host key inside Restic cannot unlock its own backup. Restore
+`etc/sops/age/keys.txt` from the correct host snapshot into the target's
+persistent `/etc` tree before boot. Require root ownership and mode `0600`.
+Verify the recipient against the matching host anchor and repeat the
+decryption test with only that host's user file and the shared files.
 
 If the identity cannot be found, create a replacement on the independent
 machine, store it there securely, add its public recipient to the appropriate
