@@ -12,10 +12,18 @@ let
 
     # shellcheck disable=SC1091
     source /run/secrets/hermes-env
-    if [ -z "''${DISCORD_BOT_TOKEN:-}" ]; then
+    token="''${DISCORD_BOT_TOKEN:-}"
+    token="''${token%$'\r'}"
+    if [ -z "$token" ]; then
       echo "discord-notify: DISCORD_BOT_TOKEN missing (hermes-env unreadable?)" >&2
       exit 1
     fi
+    case "$token" in
+      *$'\n'* | *$'\r'*)
+        echo "discord-notify: DISCORD_BOT_TOKEN contains invalid control characters" >&2
+        exit 1
+        ;;
+    esac
     if [ -z "''${DISCORD_CHANNEL_ID:-}" ]; then
       echo "discord-notify: DISCORD_CHANNEL_ID not set" >&2
       exit 1
@@ -26,9 +34,10 @@ let
       post)
         content="''${1:-}"
         resp=$(curl -s -m 15 -w '\n%{http_code}' -X POST \
-          -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
+          --header @- \
           -H "Content-Type: application/json" \
-          -d "$(jq -n --arg c "$content" '{content: $c}')" "$api" || true)
+          -d "$(jq -n --arg c "$content" '{content: $c}')" "$api" \
+          <<< "Authorization: Bot $token" || true)
         code=$(printf '%s' "$resp" | tail -n 1)
         mid=$(printf '%s' "$resp" | sed '$d' | jq -r '.id // empty' 2>/dev/null || true)
         if [ -n "$mid" ]; then
@@ -42,7 +51,9 @@ let
       delete)
         id="''${1:-}"
         code=$(curl -s -m 15 -o /dev/null -w '%{http_code}' -X DELETE \
-          -H "Authorization: Bot $DISCORD_BOT_TOKEN" "$api/messages/$id" || echo curl-fail)
+          --header @- \
+          "$api/messages/$id" \
+          <<< "Authorization: Bot $token" || echo curl-fail)
         case "$code" in
           200 | 204)
             echo "discord-notify: deleted msg $id (http $code)" >&2
@@ -68,9 +79,7 @@ let
       service = cfg.definitions.${name};
       target =
         if service.host != cfg.hostName then
-          "${cfg.hostAddresses.${service.host}}:${
-            toString (if service.publishedPort != null then service.publishedPort else service.port)
-          }"
+          "${cfg.hostAddresses.${service.host}}:${toString service.port}"
         else if
           lib.hasAttr name hostConfig.containers && hostConfig.containers.${name}.localAddress != null
         then
@@ -81,39 +90,21 @@ let
     "http://${target}";
 
   backupServices = cfg: lib.filterAttrs (_: service: service.backup != null) cfg.definitions;
-
-  backupMountUnit = name: "home-containers-backup-${name}.mount";
-
-  publicHealthUrl =
-    cfg: hostConfig: name:
-    let
-      service = cfg.definitions.${name};
-    in
-    if service.healthcheck != null then
-      "https://${service.hostname}.${cfg.domain}${service.healthcheck}"
-    else
-      serviceUrl cfg hostConfig name;
 in
 {
-  inherit serviceUrl publicHealthUrl;
+  inherit serviceUrl;
 
   mkDiscordNotify =
-    pkgs_: channel:
-    pkgs_.writeShellApplication {
+    channel:
+    pkgs.writeShellApplication {
       name = "discord-notify";
-      runtimeInputs = with pkgs_; [
+      runtimeInputs = with pkgs; [
         curl
         jq
         gnused
       ];
       text = "export DISCORD_CHANNEL_ID=" + lib.escapeShellArg channel + "\n" + discordNotifyText;
     };
-
-  serviceHosts =
-    cfg:
-    lib.mapAttrsToList (_: service: "${service.hostname}.${cfg.domain}") (
-      lib.filterAttrs (_: service: service.hostname != null) cfg.definitions
-    );
 
   monitorSites =
     cfg: hostConfig:
@@ -170,16 +161,15 @@ in
   containerBackupAfters =
     cfg:
     lib.mapAttrs' (
-      name: _: lib.nameValuePair "container@${name}" { after = [ (backupMountUnit name) ]; }
+      name: _:
+      lib.nameValuePair "container@${name}" {
+        after = [ "home-containers-backup-${name}.mount" ];
+      }
     ) (backupServices cfg);
-
-  backupAfter = names: map backupMountUnit names;
 
   mkContainer =
     {
       cfg,
-      name,
-      hostAddress ? null,
       privateUsers ? null,
       bindMounts ? { },
       allowedDevices ? [ ],
@@ -190,14 +180,16 @@ in
       extraOptions ? { },
       imports ? [ ],
     }:
-    let
-      effectiveHost = if hostAddress != null then hostAddress else "${cfg.bridgePrefix}.1";
-    in
     {
       autoStart = true;
       privateNetwork = true;
-      hostAddress = lib.mkDefault effectiveHost;
-      inherit extraFlags;
+      hostAddress = lib.mkDefault "${cfg.bridgePrefix}.1";
+      inherit
+        bindMounts
+        allowedDevices
+        extraFlags
+        forwardPorts
+        ;
       config =
         { pkgs, ... }@args:
         {
@@ -206,7 +198,7 @@ in
             {
               services = serviceConfig;
               networking.useHostResolvConf = false;
-              networking.nameservers = lib.mkDefault [ effectiveHost ];
+              networking.nameservers = lib.mkDefault [ "${cfg.bridgePrefix}.1" ];
               system.stateVersion = "26.05";
             }
             (if builtins.isFunction extraConfig then extraConfig args else extraConfig)
@@ -214,9 +206,6 @@ in
         };
     }
     // lib.optionalAttrs (privateUsers != null) { inherit privateUsers; }
-    // lib.optionalAttrs (bindMounts != { }) { inherit bindMounts; }
-    // lib.optionalAttrs (allowedDevices != [ ]) { inherit allowedDevices; }
-    // lib.optionalAttrs (forwardPorts != [ ]) { inherit forwardPorts; }
     // extraOptions;
 
   mkBackupJob =
@@ -227,10 +216,6 @@ in
       filePattern,
       createBackup,
       owner ? null,
-      group ? owner,
-      retention ? 7,
-      onCalendar ? null,
-      randomizedDelaySec ? "30min",
       serviceConfig ? { },
     }:
     let
@@ -245,14 +230,14 @@ in
           cd "${backupDir}"
           find . -maxdepth 1 -type f -name '${filePattern}' -printf '%T@ %p\0' \
             | sort -z -rn \
-            | tail -z -n +${toString (retention + 1)} \
+            | tail -z -n +8 \
             | cut -z -d ' ' -f 2- \
             | xargs -0 -r rm -v
         '';
       };
 
       installBackupDir = lib.optionalAttrs (owner != null) {
-        ExecStartPre = "+${lib.getExe' pkgs.coreutils "install"} -d -m 0750 -o ${owner} -g ${group} ${backupDir}";
+        ExecStartPre = "+${lib.getExe' pkgs.coreutils "install"} -d -m 0750 -o ${owner} -g ${owner} ${backupDir}";
       };
     in
     {
@@ -265,19 +250,6 @@ in
         }
         // installBackupDir
         // serviceConfig;
-        wantedBy = [ ];
-      };
-
-      systemd.timers = lib.optionalAttrs (onCalendar != null) {
-        "${name}-backup" = {
-          description = "Run ${description} backup";
-          wantedBy = [ "timers.target" ];
-          timerConfig = {
-            OnCalendar = onCalendar;
-            Persistent = true;
-            RandomizedDelaySec = randomizedDelaySec;
-          };
-        };
       };
     };
 }

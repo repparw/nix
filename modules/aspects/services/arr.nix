@@ -1,5 +1,4 @@
 {
-  den,
   lib,
   ...
 }:
@@ -29,7 +28,6 @@
       {
         containers.prowlarr = servicesLib.mkContainer {
           inherit cfg;
-          name = "prowlarr";
           privateUsers = "identity";
           serviceConfig.prowlarr = {
             enable = true;

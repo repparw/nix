@@ -120,7 +120,6 @@ let
       ];
     };
     environment.systemPackages = [
-      inputs.self.nixosConfigurations.alpha.config.modules.fleet-cli.package
       pkgs.sops
       pkgs.ssh-to-age
       pkgs.restic

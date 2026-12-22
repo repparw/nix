@@ -1,5 +1,4 @@
 {
-  den,
   lib,
   ...
 }:
@@ -42,7 +41,6 @@
 
         containers.archisteamfarm = servicesLib.mkContainer {
           inherit cfg;
-          name = "archisteamfarm";
           bindMounts = {
             "/var/lib/archisteamfarm" = {
               hostPath = "${cfg.configDir}/archisteamfarm";
