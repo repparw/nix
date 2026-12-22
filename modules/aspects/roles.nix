@@ -1,6 +1,10 @@
 { den, ... }:
 {
   den.aspects.workstation = {
+    provides.to-users.homeManager.home.backup.requiredDirectories = [
+      "Documents"
+      "Pictures"
+    ];
     includes = [
       den.aspects.desktop
       den.aspects.gaming
@@ -23,6 +27,13 @@
     provides.to-users.homeManager =
       { pkgs, ... }:
       {
+        home.backup.requiredDirectories = [
+          ".ssh"
+        ];
+        home.backup.paths = [
+          "Documents"
+          "Pictures"
+        ];
         programs.t3code.package = pkgs.t3code-cli;
       };
   };
