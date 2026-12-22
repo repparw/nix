@@ -1,0 +1,53 @@
+{
+  "name": "Vimium C",
+  "vimSync": false,
+  "autoDarkMode": 1,
+  "exclusionRules": [
+    {
+      "passKeys": "",
+      "pattern": ":https://mail.google.com/"
+    },
+    {
+      "passKeys": "c x z",
+      "pattern": ":https://www.youtube.com/"
+    },
+    {
+      "passKeys": "",
+      "pattern": ":https://web.whatsapp.com/"
+    },
+    {
+      "passKeys": "j k",
+      "pattern": ":https://x.com/"
+    }
+  ],
+  "keyMappings": [
+    "map J nextTab wrap=false",
+    "map K previousTab wrap=false",
+    "map gd moveTabToNewWindow",
+    "map ;c LinkHints.activate clickable=\"[class*=\\\"expand\\\"],[class*=\\\"togg\\\"],[class=\\\"comment_folder\\\"]\"",
+    "unmap <f1>",
+    "unmap <c-e>",
+    "",
+    "# Tridactyl: on youtube watch pages, `yy` yanks a youtu.be short link",
+    "# (video ID only) instead of the full watch URL.",
+    "map yy copyCurrentUrl type=\"url\" sed=\"s@^https://www[.]youtube[.]com/watch[?]v=([^&]+).*@https://youtu.be/$1@\"",
+    "",
+    "# Tridactyl: on www.youtube.com, `gm` switches the www host to music.",
+    "map gm toggleUrl sed=\"s@^https://www[.]youtube[.]com/@https://music.youtube.com/@\""
+  ],
+  "newTabUrl": "about:blank",
+  "searchEngines": [
+    "g|go|google: https://www.google.com/search?q=$s \\",
+    "  blank=https://www.google.com/ Google",
+    "y|yt: https://www.youtube.com/results?search_query=$s \\",
+    "  blank=https://www.youtube.com/ YouTube",
+    "gh|github: https://github.com/search?q=$s GitHub",
+    "imdb: https://www.imdb.com/find?q=$s&s=all IMDb",
+    "n: https://mynixos.com/search?q=$s Nix options",
+    "np|,: https://search.nixos.org/packages?channel=unstable&query=$s Nixpkgs",
+    "w|wiki: https://www.wikipedia.org/w/index.php?search=$s Wikipedia",
+    "ddg|dd: https://duckduckgo.com/?q=$s DuckDuckGo",
+    "bi|bing: https://www.bing.com/search?q=$s Bing"
+  ],
+  "smoothScroll": true
+}

@@ -1,3 +1,12 @@
+---
+type: Architecture Concept
+title: Vercel Board pilot
+description: Compare task recovery after a worker stops with and without a shared board.
+when: Read when evaluating cross-agent handoff for interrupted work.
+resource: .agents/skills/verify-fleet-change/SKILL.md
+tags: [agents, handoff, pilot]
+---
+
 # Vercel Board pilot
 
 Test one thing: when an agent stops mid-task, can a different agent find the

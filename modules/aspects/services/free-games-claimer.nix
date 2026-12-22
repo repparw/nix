@@ -1,5 +1,4 @@
 {
-  den,
   inputs,
   lib,
   ...
@@ -26,7 +25,7 @@
         stateDir = "${cfg.configDir}/free-games-claimer";
         claimer = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.free-games-claimer;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
-        discordNotify = servicesLib.mkDiscordNotify pkgs cfg.discordChannelId;
+        discordNotify = servicesLib.mkDiscordNotify cfg.discordChannelId;
         claimDiff = pkgs.writeText "claim-diff.jq" (builtins.readFile ./free-games-claimer/claim-diff.jq);
 
         claimScript = pkgs.writeShellApplication {
