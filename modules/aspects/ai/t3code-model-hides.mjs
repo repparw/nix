@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 const base = join(homedir(), ".t3");
 const byQuality = (a, b) => b.quality - a.quality || a.cost - b.cost ||
@@ -61,7 +62,7 @@ async function metadata() {
     get("https://models.dev/api.json"),
   ]);
   // Never mix indexes or assign a bare name shared by different publishers.
-  const scores = new Map();
+  const scores = Object.create(null);
   for (const { id, canonical_slug: slug, benchmarks } of data) {
     const quality = benchmarks?.artificial_analysis?.intelligence_index;
     if (!Number.isFinite(quality) || quality < 0 || quality > 100 || id.includes(":")) continue;
@@ -69,9 +70,9 @@ async function metadata() {
     const date = slug.slice(name.length + 1);
     const bare = name.split("/").at(-1);
     for (const key of [slug, id, name, bare, bare.replaceAll(".", "-")]) {
-      const prior = scores.get(key);
-      if (prior === null || (prior && prior.name !== name)) scores.set(key, null);
-      else if (!prior || prior.date < date) scores.set(key, { name, quality, date });
+      const prior = scores[key];
+      if (prior === null || (prior && prior.name !== name)) scores[key] = null;
+      else if (!prior || prior.date < date) scores[key] = { name, quality, date };
     }
   }
   // Use the listed route's own USD per million tokens, including free tiers.
@@ -83,8 +84,8 @@ async function metadata() {
       }
     }
   }
-  if (!scores.size || !Object.keys(costs).length) throw new Error("Missing scores or prices");
-  return { scores: Object.fromEntries(scores), costs };
+  if (!Object.keys(scores).length || !Object.keys(costs).length) throw new Error("Missing scores or prices");
+  return { scores, costs };
 }
 
 function catalog(id, driver) {
@@ -98,8 +99,7 @@ function catalog(id, driver) {
 }
 
 function plan(policy, catalogs, { scores, costs }) {
-  const pools = new Map();
-  let highest = 0;
+  const candidates = [];
   for (const [instance, ids] of Object.entries(catalogs)) {
     const { subscription } = policy.instances[instance];
     for (const id of ids) {
@@ -110,15 +110,13 @@ function plan(policy, catalogs, { scores, costs }) {
       if (!Number.isFinite(score?.quality) || !Number.isFinite(cost)) continue;
       const kind = subscription ? "subscription" : cost === 0 ? "free" : "metered";
       const pool = [instance, route, kind].filter(Boolean).join("/");
-      if (!pools.has(pool)) pools.set(pool, []);
-      pools.get(pool).push({ id, instance, kind, cost, ...score });
-      highest = Math.max(highest, score.quality);
+      candidates.push({ id, instance, kind, pool, cost, ...score });
     }
   }
 
   const picks = {}, decisions = {}, roles = {}, selected = [];
-  const floor = highest * policy.minQualityRatio;
-  for (const [pool, models] of pools) {
+  const floor = Math.max(0, ...candidates.map(m => m.quality)) * policy.minQualityRatio;
+  for (const [pool, models] of Map.groupBy(candidates, m => m.pool)) {
     const eligible = models.filter(m => m.quality >= floor && m.cost <= policy.maxCost);
     const keep = selectPicks(eligible, floor, policy.maxCost);
     if (!keep.length) continue;
@@ -155,7 +153,7 @@ async function main(args) {
   }
   // Health and usage probes also rewrite provider caches. Only react to model changes.
   const changed = Object.keys(catalogs).filter(id =>
-    !watch || JSON.stringify(last.catalogs?.[id]) !== JSON.stringify(catalogs[id]));
+    !watch || !isDeepStrictEqual(last.catalogs?.[id], catalogs[id]));
   if (watch && !changed.length) return;
   let snapshot = last.snapshot;
   if (!watch) {
@@ -189,7 +187,7 @@ async function main(args) {
   mkdirSync(dir, { recursive: true });
   const published = { ...last.roles };
   for (const [key, value] of Object.entries(roles)) {
-    if (watch && JSON.stringify(published[key]) === JSON.stringify(value)) continue;
+    if (watch && isDeepStrictEqual(published[key], value)) continue;
     try {
       execFileSync(t3, ["workflow", "store", "set", "roles/" + key, JSON.stringify(value)],
         { timeout: 10000, stdio: "pipe" });

@@ -11,30 +11,45 @@ const Model = Schema.Struct({
   }))),
 });
 
+function zero(value: unknown) {
+  return value === 0 || (typeof value === "string" && /^0(?:\.0+)?$/.test(value));
+}
+
 function allZero(value: unknown): boolean {
-  if (value === 0) return true;
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return zero(value);
   const parts = Object.values(value);
   return parts.length > 0 && parts.every(allZero);
 }
 
-async function selectFree(preferred: readonly string[]) {
-  const [local, response] = await Promise.all([
-    exec("opencode", ["models", "--standalone"], { timeout: 60_000, maxBuffer: 4_000_000 }),
-    fetch("https://opencode.ai/zen/v1/models", { cache: "no-store", signal: AbortSignal.timeout(15_000) }),
-  ]);
-  if (!response.ok) throw new Error("Zen catalog HTTP " + response.status);
-  const available = new Set(local.stdout.trim().split(/\s+/));
-  const free: string[] = [];
+// Only the provider can confirm current charges. A free label alone is insufficient.
+async function verified(provider: string, url: string, eligible: (m: any) => boolean) {
+  const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error(provider + " HTTP " + response.status);
+  const ids: string[] = [];
   for (const m of (await response.json()).data) {
-    if (typeof m?.id !== "string" || !/^[a-z0-9._-]+-free$/.test(m.id)) continue;
-    const id = "opencode/" + m.id;
-    if (available.has(id) && m.type === "chat" && m.status !== "deprecated" &&
-        m.capabilities?.tools?.supported === true && m.cost?.text?.input?.price === 0 &&
-        m.cost?.text?.output?.price === 0 && allZero(m.cost)) free.push(id);
+    if (typeof m?.id === "string" && m.status !== "deprecated" && eligible(m)) ids.push(provider + "/" + m.id);
   }
+  return ids;
+}
+
+async function selectFree(preferred: readonly string[]) {
+  const [local, catalogs] = await Promise.all([
+    exec("opencode", ["models", "--standalone"], { timeout: 60_000, maxBuffer: 4_000_000 }),
+    Promise.allSettled([
+      verified("opencode", "https://opencode.ai/zen/v1/models", m =>
+        /^[a-z0-9._-]+-free$/.test(m.id) && m.type === "chat" && m.capabilities?.tools?.supported === true &&
+        zero(m.cost?.text?.input?.price) && zero(m.cost?.text?.output?.price) && allZero(m.cost)),
+      verified("openrouter", "https://openrouter.ai/api/v1/models", m =>
+        /^[a-z0-9._-]+\/[a-z0-9._-]+:free$/.test(m.id) && m.expiration_date == null &&
+        Array.isArray(m.architecture?.output_modalities) && m.architecture.output_modalities.includes("text") &&
+        Array.isArray(m.supported_parameters) && m.supported_parameters.includes("tools") &&
+        zero(m.pricing?.prompt) && zero(m.pricing?.completion) && allZero(m.pricing)),
+    ]),
+  ]);
+  const verifiedIds = new Set(catalogs.flatMap(c => c.status === "fulfilled" ? c.value : []));
+  const free = local.stdout.trim().split(/\s+/).filter(id => verifiedIds.has(id));
   const model = preferred.find(id => free.includes(id)) ?? free.sort()[0];
-  if (!model) throw new Error("No installed tool-capable Zen model with verified zero pricing");
+  if (!model) throw new Error("No installed tool-capable model with verified zero pricing");
   return { instanceId: "opencode", model };
 }
 
