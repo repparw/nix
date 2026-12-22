@@ -206,6 +206,10 @@ in
                 mode = "0700";
               }
             ]
+            ++ lib.optional (!cfg.mutableAccounts) {
+              directory = "/etc/sops/age";
+              mode = "0700";
+            }
             ++ lib.optionals config.services.timesyncd.enable [
               {
                 directory = "/var/lib/systemd/timesync";
@@ -231,9 +235,7 @@ in
               ++ map toImpermanenceFile cfg.files;
           };
 
-          sops.age.sshKeyPaths = lib.mkIf cfg.enable (
-            lib.mkForce [ "/persist/etc/ssh/ssh_host_ed25519_key" ]
-          );
+          sops.age.keyFile = lib.mkIf cfg.enable "/persist/etc/sops/age/keys.txt";
           fileSystems."/".neededForBoot = lib.mkIf cfg.enable true;
           boot.initrd.systemd.services.check-persistence-state = lib.mkIf cfg.enable {
             requiredBy = [ "initrd-nixos-activation.service" ];
@@ -243,6 +245,11 @@ in
             unitConfig.DefaultDependencies = false;
             serviceConfig.Type = "oneshot";
             script = ''
+              key=/sysroot/persist/etc/sops/age/keys.txt
+              if ! test -s "$key" || ! test "$(${pkgs.coreutils}/bin/stat -c %u:%g:%a "$key")" = 0:0:600; then
+                echo 'Missing or unsafe persistent SOPS identity; refusing activation.' >&2
+                exit 1
+              fi
               if ! test -s /sysroot/persist/etc/machine-id \
                 || ! test -s /sysroot/persist/etc/ssh/ssh_host_ed25519_key \
                 || ! test -d /sysroot/persist/var/lib/nixos \

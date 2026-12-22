@@ -80,8 +80,8 @@ let
       persistence = config.environment.persistence."/persist";
     in
     assert require host (
-      config.sops.age.sshKeyPaths == [ "/persist/etc/ssh/ssh_host_ed25519_key" ]
-    ) "SOPS must read the SSH host key from /persist";
+      config.sops.age.keyFile == "/persist/etc/sops/age/keys.txt"
+    ) "SOPS must read the native identity from /persist";
     assert require host (lib.any (
       mount: mount.where == "/etc" && mount.what == "/persist/etc"
     ) mounts) "/etc must mount from /persist/etc";
@@ -113,7 +113,7 @@ let
     );
     {
       persistentMounts = map (mount: mount.where) mounts;
-      earlySopsKey = builtins.head config.sops.age.sshKeyPaths;
+      earlySopsKey = config.sops.age.keyFile;
     };
   piResult =
     assert assertPersistenceWiring piHost;
@@ -133,6 +133,30 @@ let
     ) epsilonHost.mounts) "/home/repparw must have a persistence mount";
     mkPersistenceResult epsilonHost;
 in
+assert lib.all
+  (
+    host:
+    let
+      config = hosts.${host}.config;
+    in
+    require host (
+      config.sops.age.sshKeyPaths == [ ]
+      && !config.sops.age.generateKey
+      && config.sops.secrets.repparwPasswordHash.neededForUsers
+      && lib.all (job: lib.elem "/etc" config.services.restic.backups.${job}.paths) [
+        "offsite"
+        "claro"
+      ]
+    ) "the pre-provisioned age identity must support early users and recovery without SSH"
+  )
+  [
+    "alpha"
+    "pi"
+    "epsilon"
+  ];
+assert require "alpha" (
+  hosts.alpha.config.sops.age.keyFile == "/etc/sops/age/keys.txt"
+) "SOPS must read the native identity from /etc";
 assert require "alpha" (
   !(hosts.alpha.config.environment ? persistence)
   && !(hosts.alpha.config.modules.persistence.enable or false)
