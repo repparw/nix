@@ -3,7 +3,6 @@
 import json
 import os
 from pathlib import Path
-import shutil
 import socket
 import sqlite3
 import subprocess
@@ -203,7 +202,20 @@ else:
             databases, ["services/hass/home-assistant_v2.db", "services/jobs.db"]
         )
         restore = self.root / "restore"
-        restore.mkdir()
+        env = dict(
+            os.environ,
+            RESTIC_REPOSITORY=str(self.root / "repo"),
+            RESTIC_PASSWORD="fixture",
+        )
+
+        def restic(*args):
+            subprocess.run(
+                ["restic", "--no-cache", *args], cwd=current, env=env, check=True
+            )
+
+        restic("init")
+        restic("backup", ".")
+        restic("restore", "--verify", "latest", "--target", restore)
         for name, query, expected in [
             ("jobs.db", "SELECT id FROM jobs", 42),
             (
@@ -214,8 +226,7 @@ else:
         ]:
             for suffix in ("-wal", "-shm"):
                 self.assertFalse((current / (name + suffix)).exists())
-            target = shutil.copyfile(current / name, restore / Path(name).name)
-            with closing(sqlite3.connect(target)) as db:
+            with closing(sqlite3.connect(restore / name)) as db:
                 self.assertEqual(
                     db.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
                 )

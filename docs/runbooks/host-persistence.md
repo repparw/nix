@@ -72,8 +72,8 @@ nix build --no-link --no-update-lock-file '.#checks.x86_64-linux.host-persistenc
 The [evaluation checks](../../modules/_tests/host-persistence.nix) cover inventory,
 account consent, mount ordering, and backup coverage. The
 [VM test](../../modules/_tests/host-persistence-vm.nix) exercises passwords,
-identity, SOPS, application state, incomplete exports, isolated restores, and
-failed-boot recovery. It uses disposable x86 credentials and storage. Real ARM
+identity, SOPS, mount boundaries, a restore after a root reset, and failed-boot
+recovery. It uses disposable credentials and storage. Real ARM
 firmware, production services, device attachment, and interactive logins still
 need their own validation. Use the [verification skill](../../.agents/skills/verify-fleet-change/SKILL.md)
 for builds and the [fleet skill](../../.agents/skills/fleet-operations/SKILL.md)
