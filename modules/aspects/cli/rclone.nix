@@ -1,6 +1,4 @@
 {
-  den,
-  lib,
   ...
 }:
 {
@@ -34,7 +32,6 @@
       {
         osConfig,
         config,
-        lib,
         ...
       }:
       let
