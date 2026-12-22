@@ -26,7 +26,12 @@
 
         stylix =
           let
-            theme = "${pkgs.base16-schemes}/share/themes/tokyodark-terminal.yaml";
+            style = import ./_style.nix;
+            theme = style.schemeYamlFor pkgs;
+            sansFont = {
+              name = style.sansFontName;
+              package = pkgs.nerd-fonts.googlesanscode;
+            };
 
             # Original generated image from the repparw/wallpapers input.
             inputImage = "${inputs.wallpapers}/wallpapers/sci-fi/violet-monolith.png";
@@ -47,14 +52,8 @@
             image = wallpaper;
 
             fonts = {
-              sansSerif = {
-                name = "GoogleSansCode Nerd Font";
-                package = pkgs.nerd-fonts.googlesanscode;
-              };
-              serif = {
-                name = "GoogleSansCode Nerd Font";
-                package = pkgs.nerd-fonts.googlesanscode;
-              };
+              sansSerif = sansFont;
+              serif = sansFont;
               monospace = {
                 name = "GoogleSansCode Nerd Font Mono";
                 package = pkgs.nerd-fonts.googlesanscode;
