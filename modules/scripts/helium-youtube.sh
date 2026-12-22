@@ -22,28 +22,9 @@ for arg in "$@"; do
   esac
 done
 
-is_youtube_host() {
-  local candidate="$1" allowed
-  local -a hosts
-  read -r -a hosts <<<"${HELIUM_YOUTUBE_HOSTS:?HELIUM_YOUTUBE_HOSTS must be set}"
-  for allowed in "${hosts[@]}"; do
-    [[ "$candidate" == "$allowed" ]] && return 0
-  done
-  return 1
-}
-
-if [[ -n "$url" ]]; then
-  host=""
-  if [[ "$url" =~ ^https?://([^/?#]+) ]]; then
-    host="${BASH_REMATCH[1]}"
-  fi
-  host="${host##*@}"
-  host="${host%%:*}"
-  host="${host,,}"
-  if ! is_youtube_host "$host"; then
-    printf 'helium-youtube: refusing non-YouTube URL: %s\n' "$url" >&2
-    exit 2
-  fi
+if [[ -n "$url" ]] && ! is_youtube_url "$url"; then
+  printf 'helium-youtube: refusing non-YouTube URL: %s\n' "$url" >&2
+  exit 2
 fi
 
 get_ws_url() {

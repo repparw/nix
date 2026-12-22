@@ -4,32 +4,47 @@
   ...
 }:
 let
-  heliumExtensionIds = [
-    "nngceckbapebfimnlniiiahkandclblb"
+  chromiumExtensionIds = [
+    "nngceckbapebfimnlniiiahkandclblb" # Bitwarden
     "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
   ];
 
-  heliumUpdateUrl = "https://update-url-to-be-replaced.qjz9zk";
+  # YouTube-only extensions (SponsorBlock, DeArrow, ImprovedTube). These
+  # are installed only in the isolated helium-youtube profile through
+  # External Extensions files (see xdg.configFile below) and Ardia's
+  # YouTube space, not by the global policy in
+  # /etc/chromium/policies/managed/helium-nixos.json.
+  youTubeExtensionIds = [
+    "mnjggcdmjocbbbhaepdhchncahnbgone"
+    "enamippconapkdmgfgjchkhakpfinmaj"
+    "bnomihfieiccainjcjblhegjgglakjdd"
+  ];
 
-  youtubeHosts = [
+  youTubeHosts = [
     "youtube.com"
     "www.youtube.com"
     "m.youtube.com"
     "youtu.be"
   ];
 
-  youtubeHostsEnv = lib.concatStringsSep " " youtubeHosts;
+  mkIsYouTubeUrl = schemeRegex: ''
+    is_youtube_url() {
+      local url="$1" host=""
+      if [[ "$url" =~ ${schemeRegex}([^/?#]+) ]]; then
+        host="''${BASH_REMATCH[1]}"
+      fi
+      host="''${host##*@}"
+      host="''${host%%:*}"
+      host="''${host,,}"
+      case "$host" in
+        ${lib.concatStringsSep " | " youTubeHosts}) return 0 ;;
+        *) return 1 ;;
+      esac
+    }
+  '';
 
-  # YouTube-only extensions (SponsorBlock, DeArrow, ImprovedTube). These
-  # are installed only in the isolated helium-youtube profile through
-  # External Extensions files (see xdg.configFile below), not by the
-  # global policy in /etc/chromium/policies/managed/helium-nixos.json.
-  heliumYouTubeExtensionIds = [
-    "mnjggcdmjocbbbhaepdhchncahnbgone"
-    "enamippconapkdmgfgjchkhakpfinmaj"
-    "bnomihfieiccainjcjblhegjgglakjdd"
-  ];
-
+  heliumUpdateUrl = "https://update-url-to-be-replaced.qjz9zk";
+  youtubeLauncher = mkIsYouTubeUrl "^https?://" + builtins.readFile ../../scripts/helium-youtube.sh;
 in
 {
   flake-file.inputs.ardia = {
@@ -86,10 +101,9 @@ in
               pkgs.python3
               pkgs.sqlite
             ];
-            HELIUM_YOUTUBE_HOSTS = youtubeHostsEnv;
           }
           ''
-            PYTHONDONTWRITEBYTECODE=1 python3 ${../../_tests/helium-youtube.py} ${../../scripts/helium-youtube.sh}
+            PYTHONDONTWRITEBYTECODE=1 python3 ${../../_tests/helium-youtube.py} ${pkgs.writeText "helium-youtube.sh" youtubeLauncher}
             touch $out
           '';
     };
@@ -118,7 +132,7 @@ in
         BrowserSignin = 0;
         PasswordManagerEnabled = false;
         ExtensionSettings =
-          lib.genAttrs heliumExtensionIds (_: {
+          lib.genAttrs chromiumExtensionIds (_: {
             installation_mode = "normal_installed";
             # Helium rewrites this Web Store URL to its extension proxy. The
             # Google URL bypasses that rewrite and stalls policy installs.
@@ -141,10 +155,6 @@ in
       }:
       let
         ardiaPackage = inputs.ardia.packages.x86_64-linux.default;
-        ardiaExtensions = [
-          "nngceckbapebfimnlniiiahkandclblb" # Bitwarden
-          "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
-        ];
         heliumPackage =
           (inputs.helium-nix.packages.${pkgs.stdenv.hostPlatform.system}.helium.override {
             flags = config.programs.helium.flags;
@@ -155,10 +165,6 @@ in
               '';
             });
 
-        # Owns the dedicated YouTube Helium --app window. Always launches with
-        # --app=https://www.youtube.com so its Wayland app-id stays
-        # chrome-www.youtube.com__-Default (niri rule + ndrop matching), and
-        # navigates later watch URLs in place over CDP (--remote-debugging-port=0).
         heliumYouTube = pkgs.writeShellApplication {
           name = "helium-youtube";
           runtimeInputs = [
@@ -170,8 +176,7 @@ in
             pkgs.sqlite
             pkgs.websocat
           ];
-          runtimeEnv.HELIUM_YOUTUBE_HOSTS = youtubeHostsEnv;
-          text = builtins.readFile ../../scripts/helium-youtube.sh;
+          text = youtubeLauncher;
         };
 
         # Default handler for http/https links opened by other apps
@@ -180,37 +185,26 @@ in
         # profile; music.youtube.com is excluded and falls through to
         # Firefox with every other host.
         urlRouter = pkgs.writeShellScriptBin "url-router" ''
+          ${mkIsYouTubeUrl "^[A-Za-z][A-Za-z0-9+.-]*://"}
+
           for url in "$@"; do
-            host=""
-            if [[ $url =~ ^[A-Za-z][A-Za-z0-9+.-]*://([^/?#]+) ]]; then
-              host="''${BASH_REMATCH[1]}"
+            if is_youtube_url "$url"; then
+              ${heliumYouTube}/bin/helium-youtube "$url"
+            else
+              nohup firefox "$url" >/dev/null 2>&1 &
             fi
-            host="''${host##*@}"
-            host="''${host%%:*}"
-            host="''${host,,}"
-            case "$host" in
-              ${lib.concatStringsSep " | " youtubeHosts})
-                ${heliumYouTube}/bin/helium-youtube "$url"
-                ;;
-              *)
-                nohup firefox "$url" >/dev/null 2>&1 &
-                ;;
-            esac
           done
         '';
 
-        mkBrowserDesktopEntry =
-          attrs:
-          {
-            genericName = "Web Browser";
-            icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
-            terminal = false;
-            categories = [
-              "Network"
-              "WebBrowser"
-            ];
-          }
-          // attrs;
+        browserDesktopEntryDefaults = {
+          genericName = "Web Browser";
+          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
+          terminal = false;
+          categories = [
+            "Network"
+            "WebBrowser"
+          ];
+        };
 
         hasStylix = config.lib ? stylix;
         readerColors = if hasStylix then config.lib.stylix.colors.withHashtag else null;
@@ -324,14 +318,14 @@ in
           '')
         ];
 
-        xdg.desktopEntries.helium-ecoportal = mkBrowserDesktopEntry {
+        xdg.desktopEntries.helium-ecoportal = browserDesktopEntryDefaults // {
           name = "Helium (ecoPortal)";
           comment = "Isolated Helium profile for ecoPortal work";
           exec = "helium-ecoportal %U";
           settings.StartupWMClass = "helium-ecoportal";
         };
 
-        xdg.desktopEntries.helium-youtube = mkBrowserDesktopEntry {
+        xdg.desktopEntries.helium-youtube = browserDesktopEntryDefaults // {
           name = "Helium (YouTube)";
           comment = "Isolated Helium profile for YouTube";
           exec = "helium-youtube %U";
@@ -344,7 +338,7 @@ in
           };
         };
 
-        xdg.desktopEntries.url-router = mkBrowserDesktopEntry {
+        xdg.desktopEntries.url-router = browserDesktopEntryDefaults // {
           name = "URL Router";
           comment = "Route YouTube links to isolated Helium, other links to Firefox";
           exec = "${urlRouter}/bin/url-router %U";
@@ -369,7 +363,7 @@ in
         # install only there. The placeholder update URL mirrors the
         # global policy above.
         xdg.configFile =
-          lib.genAttrs (map (id: "helium-youtube/External Extensions/${id}.json") heliumYouTubeExtensionIds)
+          lib.genAttrs (map (id: "helium-youtube/External Extensions/${id}.json") youTubeExtensionIds)
             (_: {
               text = builtins.toJSON {
                 external_update_url = heliumUpdateUrl;
@@ -598,10 +592,10 @@ in
             spaces = {
               Personal = {
                 default = true;
-                extensions = ardiaExtensions;
+                extensions = chromiumExtensionIds;
               };
-              ecoPortal.extensions = ardiaExtensions;
-              YouTube.extensions = ardiaExtensions ++ heliumYouTubeExtensionIds;
+              ecoPortal.extensions = chromiumExtensionIds;
+              YouTube.extensions = chromiumExtensionIds ++ youTubeExtensionIds;
             };
           };
 

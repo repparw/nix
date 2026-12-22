@@ -14,11 +14,8 @@ import unittest
 
 SCRIPT_PATH = Path(sys.argv.pop(1)).resolve()
 BASH = shutil.which("bash") or ""
-ALLOWED_HOSTS = os.environ.get("HELIUM_YOUTUBE_HOSTS", "").split()
 if not BASH:
     raise RuntimeError("bash not found in PATH")
-if not ALLOWED_HOSTS:
-    raise RuntimeError("HELIUM_YOUTUBE_HOSTS must be supplied by Nix")
 
 
 class HeliumYouTubeTests(unittest.TestCase):
@@ -130,9 +127,10 @@ class HeliumYouTubeTests(unittest.TestCase):
 
         self.setup_cdp()
         good = [
-            *(f"https://{h}/watch?v=1" for h in ALLOWED_HOSTS),
-            f"https://u:p@{ALLOWED_HOSTS[0].upper()}:443/watch?v=2",
-            f"--app=https://{ALLOWED_HOSTS[-1]}/abc",
+            "https://youtube.com/watch?v=1",
+            "https://u:p@WWW.YOUTUBE.COM:443/watch?v=2",
+            "http://m.youtube.com/watch?v=3",
+            "--app=https://youtu.be/abc",
         ]
         for arg in good:
             res = self.run_script(arg)
