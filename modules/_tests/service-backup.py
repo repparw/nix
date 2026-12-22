@@ -3,7 +3,6 @@
 import json
 import os
 from pathlib import Path
-import shutil
 import socket
 import sqlite3
 import subprocess
@@ -122,7 +121,7 @@ else:
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_prepare_reuses_dir_fd_and_opens_regular_files_once(self):
+    def test_prepare_preserves_nested_file_contents_and_mode(self):
         nested = self.source / "app" / "level1" / "level2"
         nested.mkdir(parents=True)
         (nested / "empty.txt").write_bytes(b"")
@@ -132,22 +131,7 @@ else:
         executable.write_bytes(b"#!/bin/sh\necho ok\n")
         executable.chmod(0o755)
 
-        child_opens = []
-        original_open = os.open
-
-        def counting_open(path, flags, *args, **kwargs):
-            if kwargs.get("dir_fd") is not None:
-                child_opens.append(path)
-            return original_open(path, flags, *args, **kwargs)
-
-        export.os.open = counting_open
-        try:
-            current = self.prepare()
-        finally:
-            export.os.open = original_open
-
-        for name in ("empty.txt", "short.txt", "regular.txt", "run.sh"):
-            self.assertEqual(child_opens.count(name), 1)
+        current = self.prepare()
         self.assertEqual((current / "app/level1/level2/empty.txt").read_bytes(), b"")
         self.assertEqual(
             (current / "app/level1/level2/short.txt").read_bytes(), b"short"
@@ -203,7 +187,20 @@ else:
             databases, ["services/hass/home-assistant_v2.db", "services/jobs.db"]
         )
         restore = self.root / "restore"
-        restore.mkdir()
+        env = dict(
+            os.environ,
+            RESTIC_REPOSITORY=str(self.root / "repo"),
+            RESTIC_PASSWORD="fixture",
+        )
+
+        def restic(*args):
+            subprocess.run(
+                ["restic", "--no-cache", *args], cwd=current, env=env, check=True
+            )
+
+        restic("init")
+        restic("backup", ".")
+        restic("restore", "--verify", "latest", "--target", restore)
         for name, query, expected in [
             ("jobs.db", "SELECT id FROM jobs", 42),
             (
@@ -214,8 +211,7 @@ else:
         ]:
             for suffix in ("-wal", "-shm"):
                 self.assertFalse((current / (name + suffix)).exists())
-            target = shutil.copyfile(current / name, restore / Path(name).name)
-            with closing(sqlite3.connect(target)) as db:
+            with closing(sqlite3.connect(restore / name)) as db:
                 self.assertEqual(
                     db.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
                 )

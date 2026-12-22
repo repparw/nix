@@ -1,4 +1,4 @@
-{ lib, ... }:
+{ den, lib, ... }:
 {
   den.aspects.locations = {
     provides.home =
@@ -67,6 +67,16 @@
         dhcpV6Config.UseDNS = false;
         ipv6AcceptRAConfig.UseDNS = false;
       };
+    };
+
+    provides.oci-micro = {
+      includes = [
+        den.aspects.locations._.oci
+        den.aspects.server
+        den.aspects.low-memory
+      ];
+
+      nixos.nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
     };
   };
 }

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const documentation = 'formatting agent-docs';
-const lightweight = 'formatting automations agent-docs check-flake-file ci-workflow cloudflare-ingress-drift home-state-backup';
+const lightweight = 'formatting hex-annotate-t3 automations agent-docs check-flake-file ci-workflow cloudflare-ingress-drift home-state-backup';
 const isolated = 'host-persistence-vm';
 
 const full = reason => ({
@@ -22,20 +22,14 @@ const documentationOnly = path =>
   (path.startsWith('.agents/') && path.endsWith('.md')) ||
   ['AGENTS.md', 'README.md', 'CONTRIBUTING.md'].includes(path);
 
-// Match the inputs actually used by the persistence/recovery VM, plus host
-// boot/storage changes and tooling that could affect how it is evaluated.
-// Prefix rules cover future hosts, backup aspects and workflows without
-// enumerating every file in those trees.
-const affectsPersistence = path =>
-  ['flake.nix', 'flake.lock', 'modules/checks.nix', 'modules/entities.nix',
-    'modules/pi-image.nix', 'modules/aspects/nix.nix',
-    'modules/aspects/nixpkgs.nix'].includes(path) ||
-  path.startsWith('modules/hosts/') ||
-  path.startsWith('modules/aspects/persistence') ||
-  path.startsWith('modules/_tests/host-persistence') ||
-  path.startsWith('.github/workflows/') ||
-  path.startsWith('.github/scripts/ci-impact') ||
-  (!documentationOnly(path) && /(^|\/)[^/]*backup/.test(path));
+// The VM boots a fixture. Host declarations and backup hooks have separate checks.
+const persistenceInputs = new Set([
+  'flake.nix', 'flake.lock', 'modules/checks.nix',
+  'modules/aspects/persistence.nix', 'modules/_tests/host-persistence-vm.nix',
+  '.github/workflows/ci.yml', '.github/workflows/revision-validation.yml',
+  '.github/actions/nix-setup/action.yml', '.github/scripts/run-checks.sh',
+  '.github/scripts/ci-impact.mjs',
+]);
 
 // Watcher fixtures are relevant when their own code or the pinned inputs move.
 const affectsUpstream = path =>
@@ -73,7 +67,7 @@ export function classifyChanges(paths, eventName = 'pull_request') {
     };
   }
   return {
-    runPersistenceVm: paths.some(affectsPersistence),
+    runPersistenceVm: paths.some(path => persistenceInputs.has(path)),
     runUpstreamTests: paths.some(affectsUpstream),
     runTofu: paths.some(affectsTofu),
     checkMatrix: full().checkMatrix,

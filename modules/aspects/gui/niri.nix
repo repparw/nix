@@ -191,6 +191,10 @@
               "Mod+B" = titledSpawn "Bluetooth Toggle" [ "bttoggle" ];
               "Mod+C" = titledSpawn "WhatsApp (ZapFast)" [ "zapfast" ];
               "Mod+D" = noRepeat (titledSpawn "Dictate" [ "hex-toggle" ]);
+              "Mod+Ctrl+D" = titledSpawn "Open Hex" [
+                "hex"
+                "app"
+              ];
               "Mod+Shift+D" = noRepeat {
                 _props.hotkey-overlay-title = "Meeting Transcripts";
                 spawn-sh = [ "hex start && hex window show meetings" ];
