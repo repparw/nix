@@ -11,7 +11,7 @@ documentation.
   and pull-based `system.autoUpgrade` with automatic rollback for reproducible
   host configuration and updates.
 - **Service operations:** systemd services, systemd-nspawn containers, HTTPS
-  ingress, and [Authelia](https://www.authelia.com/) authentication.
+  ingress, and Cloudflare Access authentication.
 - **Observability and recovery:** fleet monitoring in Grafana Cloud, documented
   alerting and troubleshooting, and encrypted offsite backups with Restic.
 - **Security and maintenance:** secrets managed with `sops-nix`, distinct
@@ -22,11 +22,11 @@ hosting platform. The repository is public; operational secrets are not.
 
 ## Hosts
 
-| Host      | Role                                                                                                                                                      |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `alpha`   | Desktop workstation with backend services, game streaming, and backups                                                                                    |
-| `pi`      | Raspberry Pi 5 home server running Home Assistant, LAN HTTPS ingress, fleet monitoring, deployment control, and the free-games claimer                    |
-| `epsilon` | aarch64 VPS providing public HTTPS ingress, Authelia, and services including Miniflux, Glance, Hermes, ArchiSteamFarm, and Paperless in nspawn containers |
+| Host      | Role                                                                                                                                           |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `alpha`   | Desktop workstation with backend services, game streaming, and backups                                                                         |
+| `pi`      | Raspberry Pi 5 home server running Home Assistant, LAN HTTPS ingress, fleet monitoring, deployment control, and the free-games claimer         |
+| `epsilon` | aarch64 VPS providing public HTTPS ingress and services including Miniflux, Glance, Hermes, ArchiSteamFarm, and Paperless in nspawn containers |
 
 `beta` is parked: `modules/entities.nix` currently has no host entry for the laptop.
 

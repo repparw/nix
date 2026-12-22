@@ -1,19 +1,17 @@
 {
-  den,
-  pkgs,
-  config,
   ...
 }:
 {
   den.aspects.editors = {
     homeManager =
+      { pkgs, ... }:
       {
-        pkgs,
-        config,
-        lib,
-        ...
-      }:
-      {
+        home.backup.paths = [
+          ".local/state/nvim/undo"
+          ".local/state/nvim/shada"
+          ".local/state/nvim/file_frecency.bin"
+        ];
+
         home.sessionVariables = {
           MANPAGER = "nvim +Man!";
           EDITOR = "nvim";
@@ -21,15 +19,13 @@
         };
 
         home.packages =
-          lib.optional (pkgs ? repparw-neovim) (
-            pkgs.repparw-neovim.extend (config.stylix.targets.nixvim.exportedModule or { })
-          )
-          ++ (with pkgs; [
+          (with pkgs; [
             curl
             wget
             jq
             libnotify
             nodejs_24
+            (python3.withPackages (ps: [ ps.pyyaml ]))
 
             unzip
             trashy

@@ -1,4 +1,4 @@
-{ den, lib, ... }:
+{ ... }:
 {
   den.aspects.nixos-services.provides.reddit-proxy = {
     service-registry = [
@@ -34,7 +34,10 @@
             };
           };
 
-          systemd.services.tinyproxy.after = [ "tailscaled.service" ];
+          systemd.services.tinyproxy = {
+            after = [ "tailscaled.service" ];
+            serviceConfig.RestartSec = "10s";
+          };
         };
       };
   };

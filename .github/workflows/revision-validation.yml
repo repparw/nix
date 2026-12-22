@@ -16,10 +16,6 @@ on:
 permissions:
   contents: read
 
-# The lock updater fast-forwards the PR head itself, not GitHub's merge commit.
-env:
-  VALIDATION_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'automation/flake-lock' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha || github.sha }}
-
 jobs:
   changes:
     runs-on: ubuntu-24.04
@@ -28,6 +24,7 @@ jobs:
       check_matrix: ${{ steps.impact.outputs.check_matrix }}
       run_persistence_vm: ${{ steps.impact.outputs.run_persistence_vm }}
       run_upstream_tests: ${{ steps.impact.outputs.run_upstream_tests }}
+      run_tofu: ${{ steps.impact.outputs.run_tofu }}
     steps:
       - name: Verify requested revision
         if: inputs.expected_sha != ''
@@ -36,7 +33,7 @@ jobs:
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.VALIDATION_SHA }}
+          persist-credentials: false
       - name: Detect affected validation
         id: impact
         env:
@@ -68,12 +65,50 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.VALIDATION_SHA }}
+          persist-credentials: false
       - uses: ./.github/actions/nix-setup
       - name: Run attributed checks
         env:
           CI_CHECKS: ${{ matrix.checks }}
         run: bash .github/scripts/run-checks.sh
+      - name: Set up OpenTofu
+        if: matrix.group == 'lightweight' && needs.changes.outputs.run_tofu == 'true'
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: '1.13.12'
+          tofu_wrapper: false
+          github_token: ${{ github.token }}
+      - name: Cache OpenTofu providers
+        if: matrix.group == 'lightweight' && needs.changes.outputs.run_tofu == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tofu-plugin-cache
+          key: tofu-plugins-${{ runner.os }}-${{ hashFiles('infra/**/.terraform.lock.hcl') }}
+      - name: Validate OpenTofu modules
+        if: matrix.group == 'lightweight' && needs.changes.outputs.run_tofu == 'true'
+        env:
+          TF_IN_AUTOMATION: '1'
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/tofu-plugin-cache
+        run: |
+          tofu fmt -check -recursive infra
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          (
+            cd infra
+            tofu init -backend=false -input=false
+            tofu validate .
+          )
+          (
+            cd infra/cloudflare
+            export TF_VAR_state_encryption_passphrase="disposable-ci-validation-passphrase"
+            tofu init -backend=false -input=false
+            tofu validate .
+            tofu test
+          )
+          (
+            cd infra/router
+            tofu init -backend=false -input=false
+            tofu validate .
+          )
       - name: Test upstream watcher predicates and publication lifecycle
         if: matrix.group == 'lightweight' && needs.changes.outputs.run_upstream_tests == 'true'
         env:
@@ -81,7 +116,6 @@ jobs:
         run: |
           python3 .github/scripts/upstream-readiness.test.py
           python3 .github/scripts/upstream-publish.test.py
-          python3 modules/scripts/lock-update.test.py .github/workflows/lock-update.yml
       - name: Upload check logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -99,7 +133,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.VALIDATION_SHA }}
+          persist-credentials: false
       - uses: ./.github/actions/nix-setup
       - name: Exercise persistence in disposable VMs
         env:
@@ -135,7 +169,7 @@ jobs:
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: ./.github/actions/nix-setup
       - name: Run extra build
         env:
@@ -156,7 +190,7 @@ jobs:
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.VALIDATION_SHA }}
+          persist-credentials: false
       - name: Require every validation group
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}

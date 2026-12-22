@@ -1,13 +1,11 @@
 {
   den,
-  pkgs,
   ...
 }:
 {
   den.aspects.ai = {
     includes = with den.aspects.ai._; [
       mcp
-      opencode
       rules
       skills
       t3code

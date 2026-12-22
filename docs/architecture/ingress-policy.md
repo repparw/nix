@@ -9,13 +9,12 @@ tags: [architecture, services, proxy, authentication]
 
 # Ingress policy decisions
 
-Routing and authorization must come from the same validated service
-definitions. Otherwise a Traefik route could bypass a separate Authelia policy,
-or a newly exposed service could silently inherit the wrong access rule.
-[The ingress policy](../../modules/_services/ingress-policy.nix) generates both
-the routes and the authorization rules from one source. It rejects unsupported
-external authentication modes instead of guessing a fallback. Its default
-authorization policy is deny.
+[The ingress policy](../../modules/_services/ingress-policy.nix) generates
+Traefik routes and the service inputs for [Cloudflare Access](../../infra/cloudflare/).
+Keep these in sync so that a protected route cannot reach the backend through
+an unprotected entry point. Cloudflare Access checks the user's identity.
+The tunnel connector validates the token for the specific application before
+forwarding it to Traefik's loopback listener. A header alone cannot prove identity.
 
 Authentication exceptions and health-check bypasses are security decisions.
 Before you broaden one, review its intended consumers and its explicit route and
@@ -24,5 +23,5 @@ one-off proxy routes in a service module.
 
 Public ingress normally uses Cloudflare Tunnel, with separate direct paths only
 where their purpose requires them. Local access, DNS, certificate handling, and
-the actual allowlists live in the Nix modules. Do not maintain a second list of
+the Access allowlist are managed across Nix and OpenTofu. Do not maintain a second list of
 public endpoints or firewall ports in this document.

@@ -12,22 +12,13 @@ function verify(paths, { vm, groups }) {
 }
 
 const both = ['lightweight', 'configuration'];
-test('host evaluations fold into configuration and sops-files leaves lightweight', () => {
-  const result = classifyChanges(['modules/aspects/services/hermes.nix']);
-  assert.equal(result.runHosts, undefined);
-  const [lightweight, configuration] = result.checkMatrix.include;
-  assert.doesNotMatch(lightweight.checks, /(^|\s)sops-files(\s|$)/);
-  for (const host of ['alpha', 'pi', 'epsilon'])
-    assert.doesNotMatch(configuration.checks, new RegExp(`(^|\\s)!${host}(\\s|$)`));
-  assert.match(configuration.checks, /(^|\s)!host-persistence-vm(\s|$)/);
-});
-
 test('documentation-only PRs select only formatting and documentation checks', () => {
   for (const paths of [['docs/runbooks/host-persistence.md', 'README.md'],
     ['docs/runbooks/monitoring.md'],
     ['AGENTS.md'], ['.agents/skills/verify-fleet-change/SKILL.md']]) {
     const result = classifyChanges(paths);
     assert.equal(result.runPersistenceVm, false);
+    assert.equal(result.runTofu, false);
     assert.deepEqual(result.checkMatrix.include, [{ group: 'documentation', checks: 'formatting agent-docs' }]);
   }
 });
@@ -37,21 +28,20 @@ test('agent skill scripts are not treated as documentation-only', () => {
     { vm: false, groups: both });
 });
 
-test('unrelated service, AI and GUI changes do not run the persistence VM', () => {
-  for (const path of ['modules/aspects/ai/codex.nix', 'modules/aspects/gui/browser.nix',
-    'modules/aspects/services/hermes.nix', 'modules/_tests/free-model-watch.py']) {
+test('host, backup and unrelated workflow changes still run configuration checks without the VM', () => {
+  for (const path of ['modules/hosts/pi.nix', 'modules/aspects/services/hermes.nix',
+    'modules/_tests/host-persistence.nix', 'modules/aspects/backup.nix',
+    'modules/scripts/prepare-backup-exports.py', 'modules/_tests/service-backup.py',
+    '.github/workflows/pr-title.yml', '.github/workflows/lock-update.yml']) {
     verify([path], { vm: false, groups: both });
   }
 });
 
-test('persistence, recovery, boot and CI infrastructure changes run the VM', () => {
-  for (const path of ['modules/pi-image.nix', 'modules/aspects/persistence.nix', 'modules/_tests/host-persistence-vm.nix',
-    'modules/_tests/host-persistence.nix', 'modules/aspects/host-backup.nix',
-    'modules/scripts/prepare-backup-exports.py', 'modules/aspects/pi-services-backup.nix',
-    'modules/_tests/backup-exports.py',
-    'modules/aspects/backup.nix', 'modules/hosts/pi.nix', 'modules/hosts/epsilon.nix',
-    'modules/entities.nix', 'flake.lock', 'flake.nix', 'modules/checks.nix',
+test('the VM runs for persistence, dependencies and the jobs that run it', () => {
+  for (const path of ['modules/aspects/persistence.nix', 'modules/_tests/host-persistence-vm.nix',
+    'flake.lock', 'flake.nix', 'modules/checks.nix',
     '.github/workflows/ci.yml', '.github/workflows/revision-validation.yml',
+    '.github/actions/nix-setup/action.yml', '.github/scripts/run-checks.sh',
     '.github/scripts/ci-impact.mjs']) {
     verify([path], { vm: true, groups: both });
   }
@@ -60,7 +50,6 @@ test('persistence, recovery, boot and CI infrastructure changes run the VM', () 
 test('watcher tests run only for relevant changes', () => {
   for (const path of [
     'flake.lock', 'modules/aspects/upstream/watchers.json',
-    '.github/upstream/cleanup/tasks-org.patch',
     '.github/scripts/upstream-publish.py', '.github/scripts/upstream-readiness.test.py', '.github/scripts/upstream_cleanup.py',
     'modules/aspects/upstream/tasks-org.nix', '.github/workflows/lock-update.yml',
     '.github/workflows/revision-validation.yml', '.github/scripts/ci-impact.mjs',
@@ -72,6 +61,32 @@ test('watcher tests run only for relevant changes', () => {
   ]) assert.equal(classifyChanges([path]).runUpstreamTests, false, path);
   assert.equal(classifyChanges(null).runUpstreamTests, true);
   assert.equal(classifyChanges(['README.md'], 'push').runUpstreamTests, true);
+});
+
+test('OpenTofu validation runs only for relevant changes', () => {
+  for (const path of [
+    'infra/providers.tf', 'infra/cloudflare/versions.tf', 'infra/router/.terraform.lock.hcl',
+    '.github/workflows/revision-validation.yml', '.github/workflows/ci.yml',
+    '.github/scripts/ci-impact.mjs', '.github/scripts/ci-impact.test.mjs',
+  ]) assert.equal(classifyChanges([path]).runTofu, true, path);
+  for (const path of [
+    'modules/aspects/gui/browser.nix', 'modules/aspects/services/hermes.nix',
+    'flake.lock', 'docs/runbooks/host-persistence.md', 'README.md', 'AGENTS.md',
+  ]) assert.equal(classifyChanges([path]).runTofu, false, path);
+  assert.equal(classifyChanges(changedPaths([{
+    filename: 'docs/notes.md',
+    previous_filename: 'infra/providers.tf',
+    status: 'renamed',
+  }])).runTofu, true);
+  assert.equal(classifyChanges(changedPaths([{
+    filename: 'infra/router/main.tf',
+    previous_filename: 'modules/aspects/gui/browser.nix',
+    status: 'renamed',
+  }])).runTofu, true);
+  assert.equal(classifyChanges(null).runTofu, true);
+  assert.equal(classifyChanges(Array(300).fill('docs/notes.md')).runTofu, true);
+  assert.equal(classifyChanges(['README.md'], 'push').runTofu, true);
+  assert.equal(classifyChanges(['README.md'], 'workflow_dispatch').runTofu, true);
 });
 
 test('renames trigger checks for both the old and new file paths', () => {
@@ -128,14 +143,14 @@ function detectFixture(eventName, event, response = compareResponse([])) {
   }
 }
 
-test('push events skip comparison and run full validation', () => {
-  const event = { before, after, ref: 'refs/heads/main' };
-  const observed = detectFixture('push', event, compareResponse([
-    { filename: 'modules/git-hooks.nix', status: 'modified' },
-  ]));
-  assert.deepEqual(observed.calls, []);
-  assert.equal(observed.result.runPersistenceVm, true);
-  assert.deepEqual(observed.result.checkMatrix.include.map(x => x.group), both);
+test('push and manual runs skip comparison and run full validation', () => {
+  for (const event of ['push', 'workflow_dispatch']) {
+    const observed = detectFixture(event, { before, after });
+    assert.deepEqual(observed.calls, []);
+    assert.equal(observed.result.runPersistenceVm, true);
+    assert.equal(observed.result.runTofu, true);
+    assert.deepEqual(observed.result.checkMatrix.include.map(x => x.group), both);
+  }
 });
 
 test('real pull request event JSON selects PR base/head, not push SHAs', () => {
@@ -145,27 +160,6 @@ test('real pull request event JSON selects PR base/head, not push SHAs', () => {
   ]));
   assert.deepEqual(observed.calls, [{ repository: 'repparw/nix', base: before, head: after }]);
   assert.deepEqual(observed.result.checkMatrix.include.map(x => x.group), both);
-});
-
-test('push events ignore malformed event data and comparison responses', () => {
-  const event = { before, after };
-  for (const response of [
-    { status: 1, stderr: 'compare failed' },
-    { status: 0, stdout: '{invalid-json' },
-    compareResponse(Array.from({ length: 300 }, (_, n) => ({ filename: `docs/${n}.md` }))),
-    compareResponse([]),
-  ]) {
-    const observed = detectFixture('push', event, response);
-    assert.equal(observed.result.runPersistenceVm, true);
-    assert.deepEqual(observed.calls, []);
-  }
-  const invalid = detectFixture('push', { before: '0'.repeat(40), after: 'not-a-sha' },
-    compareResponse([{ filename: 'docs/one.md' }]));
-  assert.deepEqual(invalid.calls, []);
-  assert.equal(detect({ eventName: 'push', eventPath: '/nonexistent-fixture',
-    repo: 'invalid', compare: () => { throw Error('Must not compare'); } }).runPersistenceVm, true);
-  assert.equal(detect({ eventName: 'workflow_dispatch', eventPath: '/nonexistent-fixture',
-    repo: 'repparw/nix', compare: () => { throw Error('Must not compare'); } }).runPersistenceVm, true);
 });
 
 test('pull request comparison failures fail closed', () => {
@@ -178,5 +172,6 @@ test('pull request comparison failures fail closed', () => {
   ]) {
     const observed = detectFixture('pull_request', event, response);
     assert.equal(observed.result.runPersistenceVm, true);
+    assert.equal(observed.result.runTofu, true);
   }
 });

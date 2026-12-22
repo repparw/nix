@@ -1,4 +1,4 @@
-"""Exercise the real free-model watcher with stubbed opencode and Discord."""
+"""Exercise the real free-model watcher with a T3 cache fixture and stubbed Discord."""
 
 import json
 import os
@@ -20,8 +20,12 @@ BODY = "set -euo pipefail\n" + "\n".join(LINES[CUT:])
 
 
 def instance(ids):
-    """A /api/model snapshot in the shape the watcher consumes."""
-    return {"data": [{"id": i, "enabled": True, "status": "active"} for i in ids]}
+    return {
+        "instanceId": "opencode",
+        "enabled": True,
+        "status": "ready",
+        "models": [{"slug": slug} for slug in ids],
+    }
 
 
 INSTANCE = instance(
@@ -50,17 +54,13 @@ BASELINE = [
     "opencode/model-b-free",
 ]
 
-OPENCODE = """#!/usr/bin/env bash
-case "$*" in
-  *"/api/model"*)
-    [ -r "$INSTANCE_FIXTURE" ] || exit 7
-    cat "$INSTANCE_FIXTURE" ;;
-  *) exit 7 ;;
-esac
+ID = """#!/usr/bin/env bash
+[ "$*" = "-g repparw" ] || exit 80
+echo "$PRIMARY_GID"
 """
 
 SETPRIV = """#!/usr/bin/env bash
-[ "$1" = "--reuid=repparw" ] && [ "$2" = "--regid=repparw" ] &&
+[ "$1" = "--reuid=repparw" ] && [ "$2" = "--regid=$PRIMARY_GID" ] &&
   [ "$3" = "--init-groups" ] && [ "$4" = "--" ] || exit 81
 shift 4
 exec "$@"
@@ -86,7 +86,7 @@ class FreeModelWatch(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(prefix="free-model-watch-test-"))
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.root)]))
         for name, text in (
-            ("opencode", OPENCODE),
+            ("id", ID),
             ("setpriv", SETPRIV),
             ("discord-notify", NOTIFY),
         ):
@@ -103,17 +103,12 @@ class FreeModelWatch(unittest.TestCase):
             "CALLS": str(self.calls),
             "STATE_DIRECTORY": str(self.root / "state"),
             "HOSTNAME": "test-host",
-            "INSTANCE_FIXTURE": str(self.root / "absent"),
-            "OPENCODE_BIN": str(self.root / "bin" / "opencode"),
-            "OPENCODE_HOME": str(self.root),
-            # Keep the unavailable-catalog retry instant in tests.
-            "RETRY_SECS": "0",
+            "PRIMARY_GID": "7301",
+            "T3_OPENCODE_CACHE": str(self.root / "opencode.json"),
         }
 
     def fixture(self, payload):
-        path = self.root / "instance.json"
-        path.write_text(json.dumps(payload))
-        self.env["INSTANCE_FIXTURE"] = str(path)
+        Path(self.env["T3_OPENCODE_CACHE"]).write_text(json.dumps(payload))
 
     def run_watch(self, *, fail_post=False):
         env = self.env | {"FAIL_POST": "1" if fail_post else "0"}
@@ -132,37 +127,40 @@ class FreeModelWatch(unittest.TestCase):
     def snapshot(self):
         return (Path(self.env["STATE_DIRECTORY"]) / "instance-free.list").read_text()
 
-    def scripted_instance(self, responses):
-        """Supply a sequence of model responses to the same CLI stub."""
-        directory = self.root / "sequence"
-        directory.mkdir(exist_ok=True)
-        for i, response in enumerate(responses, start=1):
-            (directory / f"{i}.json").write_text(
-                response if isinstance(response, str) else json.dumps(response)
-            )
-        stub = self.root / "bin" / "sequence-opencode"
-        stub.write_text(
-            f"""#!/usr/bin/env bash
-count=$(cat "$SEQUENCE_COUNT" 2>/dev/null || echo 0)
-count=$((count + 1))
-echo "$count" > "$SEQUENCE_COUNT"
-if [ "$count" -gt {len(responses)} ]; then count={len(responses)}; fi
-cat "$SEQUENCE_DIR/$count.json"
-""".replace("#!/usr/bin/env bash", f"#!{shutil.which('bash')}")
-        )
-        stub.chmod(0o755)
-        self.env["SEQUENCE_DIR"] = str(directory)
-        self.env["SEQUENCE_COUNT"] = str(self.root / "sequence-count")
-        self.env["OPENCODE_BIN"] = str(stub)
-
     def assert_unavailable_keeps_baseline(self):
         result = self.run_watch()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("instance-free catalog unavailable", result.stderr)
+        self.assertIn("T3 OpenCode cache unavailable", result.stderr)
         self.assertEqual(self.snapshot().splitlines(), BASELINE)
-        self.assertEqual(
-            [line for line in self.actions() if line.startswith("post")], []
+        self.assertEqual(self.actions(), [])
+
+    def test_provider_identity_and_primary_group(self):
+        self.env["PRIMARY_GID"] = "9202"
+        self.fixture(
+            instance(("a/vendor/model:free", "b/vendor/model:free", "free/paid"))
         )
+        result = self.run_watch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.snapshot().splitlines(), ["a/vendor/model:free", "b/vendor/model:free"]
+        )
+
+    def test_empty_or_unqualified_catalog_is_not_a_removal(self):
+        self.fixture(INSTANCE)
+        self.assertEqual(self.run_watch().returncode, 0)
+        for payload in (
+            instance(()),
+            instance(("model:free",)),
+            instance(("ok/model:free", None)),
+            instance(("bad/model:free\nextra",)),
+            INSTANCE_NEW | {"status": "warning"},
+            INSTANCE_NEW | {"enabled": False},
+            INSTANCE_NEW | {"instanceId": "other"},
+            {"models": [{"slug": "vendor/model:free"}]},
+        ):
+            with self.subTest(payload=payload):
+                self.fixture(payload)
+                self.assert_unavailable_keeps_baseline()
 
     def test_appearance_and_disappearance_notify(self):
         self.fixture(INSTANCE)
@@ -285,87 +283,38 @@ cat "$SEQUENCE_DIR/$count.json"
         self.assertEqual(len(posts), 1)
         self.assertLessEqual(len(posts[0]), 2000)
 
-    def test_endpoint_failure_keeps_previous_snapshot(self):
+    def test_missing_or_malformed_cache_recovers_on_next_run(self):
+        cache = Path(self.env["T3_OPENCODE_CACHE"])
+        self.assertEqual(self.run_watch().returncode, 0)
+        self.assertFalse(
+            (Path(self.env["STATE_DIRECTORY"]) / "instance-free.list").exists()
+        )
         self.fixture(INSTANCE)
         self.assertEqual(self.run_watch().returncode, 0)
-
-        Path(self.env["INSTANCE_FIXTURE"]).unlink()
+        cache.unlink()
+        self.assert_unavailable_keeps_baseline()
+        cache.write_text(json.dumps(INSTANCE_NEW)[:-5])
+        self.assert_unavailable_keeps_baseline()
+        cache.write_text(json.dumps(INSTANCE_NEW) * 2)
         self.assert_unavailable_keeps_baseline()
 
-    def test_truncated_catalog_is_not_mistaken_for_removals(self):
-        """The CLI intermittently cuts its JSON mid-body. jq streams, so a
-        truncated document would still emit a partial id list; a snapshot
-        must never be built from one."""
-        self.fixture(INSTANCE)
-        self.assertEqual(self.run_watch().returncode, 0)
-
-        valid = json.dumps(INSTANCE_NEW)
-        # Cut mid-record: the surviving prefix still parses as far as
-        # "nous-portal/three:free" under a streaming parser.
-        truncated = valid[: valid.index("opencode/model-newthing-free") - 2]
-        path = self.root / "truncated.json"
-        path.write_text(truncated)
-        self.env["INSTANCE_FIXTURE"] = str(path)
-
-        self.assert_unavailable_keeps_baseline()
-
-    def test_truncated_catalog_recovers_after_a_good_retry(self):
-        """Retries within the same run answer with the full catalog, so one
-        truncated response does not push the update out by a full interval."""
-        self.fixture(INSTANCE)
-        self.assertEqual(self.run_watch().returncode, 0)
-
-        valid = json.dumps(INSTANCE_NEW)
-        truncated = valid[: valid.index("opencode/model-newthing-free") - 2]
-        self.scripted_instance([truncated, INSTANCE_NEW, INSTANCE_NEW])
-
+        self.fixture(INSTANCE_NEW | {"checkedAt": "2000-01-01T00:00:00Z"})
         result = self.run_watch()
         self.assertEqual(result.returncode, 0, result.stderr)
-        posts = [line for line in self.actions() if line.startswith("post ")]
-        self.assertEqual(len(posts), 1, result.stdout + result.stderr)
-        self.assertIn("opencode/model-newthing-free", posts[0])
+        self.assertEqual(len(self.actions()), 1)
         self.assertIn("opencode/model-newthing-free", self.snapshot())
-
-    def test_incomplete_startup_catalog_waits_for_plugins(self):
-        self.fixture(INSTANCE)
-        self.assertEqual(self.run_watch().returncode, 0)
-        self.calls.write_text("")
-        partial = instance(("opencode/model-a-free",))
-        self.scripted_instance([partial, INSTANCE_NEW, INSTANCE_NEW])
-        result = self.run_watch()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.root / "sequence-count").read_text().strip(), "3")
-        posts = [line for line in self.actions() if line.startswith("post ")]
-        self.assertEqual(len(posts), 1)
-        self.assertIn("opencode/model-newthing-free", posts[0])
-        self.assertIn("opencode/model-newthing-free", self.snapshot())
-
-    def test_unsettled_catalog_keeps_previous_snapshot(self):
-        self.fixture(INSTANCE)
-        self.assertEqual(self.run_watch().returncode, 0)
-        self.calls.write_text("")
-        partial = instance(("opencode/model-a-free",))
-        self.scripted_instance([partial, INSTANCE_NEW, partial])
-        self.assert_unavailable_keeps_baseline()
 
     def test_empty_free_model_list_reports_removals(self):
         self.fixture(INSTANCE)
         self.assertEqual(self.run_watch().returncode, 0)
         self.calls.write_text("")
-        self.fixture(instance(()))
+        self.fixture(instance(("opencode/paid",)))
         result = self.run_watch()
         self.assertEqual(result.returncode, 0, result.stderr)
         posts = [line for line in self.actions() if line.startswith("post ")]
         self.assertEqual(len(posts), 1)
         self.assertIn("gone: nous-portal/one:free", posts[0])
         self.assertEqual(self.snapshot(), "")
-
-    def test_invalid_response_shape_keeps_previous_snapshot(self):
-        self.fixture(INSTANCE)
-        self.assertEqual(self.run_watch().returncode, 0)
-        self.calls.write_text("")
-        self.scripted_instance(['{"data":[{"bad":true}]}'] * 3)
-        self.assert_unavailable_keeps_baseline()
 
     def test_post_failure_leaves_state_without_msgid(self):
         self.fixture(INSTANCE)

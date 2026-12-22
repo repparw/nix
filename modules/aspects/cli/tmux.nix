@@ -1,13 +1,10 @@
 {
-  den,
-  pkgs,
-  lib,
   ...
 }:
 {
   den.aspects.tmux = {
     homeManager =
-      { pkgs, lib, ... }:
+      { pkgs, ... }:
       {
         programs.tmux = {
           enable = true;
@@ -32,19 +29,7 @@
                 set -g @tmux_power_left_arrow_icon      ' '
               '';
             }
-            {
-              plugin = resurrect;
-              extraConfig = ''set -g @resurrect-dir "$XDG_DATA_HOME/tmux/resurrect" '';
-            }
-            {
-              plugin = continuum;
-              extraConfig = ''
-                set -g @continuum-restore 'on'
-              '';
-            }
-
             pain-control
-
             vim-tmux-navigator
             yank
           ];

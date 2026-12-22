@@ -1,5 +1,6 @@
 """Regression checks for Browse MCP lazy startup."""
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -95,6 +96,7 @@ class StdioTest(unittest.TestCase):
                     str(fake),
                     str(fake_helium),
                     str(root / "profile"),
+                    "/missing-systemd-run",
                 ],
                 input=request_line("initialize", {}, 1)
                 + request_line("tools/list", {}, 2),
@@ -125,6 +127,7 @@ class StdioTest(unittest.TestCase):
                     browse_bin,
                     "/missing-helium",
                     f"{directory}/.config/net.imput.helium",
+                    "/missing-systemd-run",
                 ],
                 input=(
                     request_line(
@@ -175,20 +178,87 @@ class EnsureBrowserTest(unittest.TestCase):
             real_sleep(0.02)
 
         with (
-            mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": directory}),
+            mock.patch.dict(
+                os.environ, {"XDG_RUNTIME_DIR": directory, "DISPLAY": ":1"}
+            ),
             mock.patch.object(browse.time, "monotonic", side_effect=fake_monotonic),
             mock.patch.object(browse.time, "sleep", side_effect=fake_sleep),
         ):
             browse.ensure_browser(
-                str(browse_script), str(helium_script), str(profile_dir)
+                str(browse_script),
+                str(helium_script),
+                str(profile_dir),
+                "/missing-systemd-run",
             )
 
-    def start_dummy_helium(self):
-        return subprocess.Popen(
+    def test_filtered_mcp_environment_launches_in_desktop_session(self):
+        with (
+            mock.patch.dict(os.environ, {"HOME": "/home/test"}, clear=True),
+            mock.patch.object(browse.subprocess, "run") as run,
+            mock.patch.object(browse.subprocess, "Popen") as popen,
+        ):
+            browse.launch_helium("/helium", "/systemd-run")
+            popen.assert_not_called()
+            run.assert_called_once()
+            args = run.call_args.args[0]
+            self.assertEqual(args[0], "/systemd-run")
+            self.assertIn("--user", args)
+            self.assertEqual(args[-1], "/helium")
+            self.assertEqual(
+                run.call_args.kwargs["env"]["XDG_RUNTIME_DIR"],
+                f"/run/user/{os.getuid()}",
+            )
+
+    def test_wayland_environment_launches_directly(self):
+        with (
+            mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-2"}, clear=True),
+            mock.patch.object(browse.subprocess, "run") as run,
+            mock.patch.object(browse.subprocess, "Popen") as popen,
+        ):
+            browse.launch_helium("/helium", "/systemd-run")
+            run.assert_not_called()
+            self.assertEqual(popen.call_args.args[0], ["/helium"])
+
+    def write_fake_helium(self, root, log):
+        return self.write_executable(
+            root / "helium",
+            f"""import pathlib
+with pathlib.Path({str(log)!r}).open("a") as f:
+    f.write("helium\\n")
+""",
+        )
+
+    def write_fake_browse(self, root, log, status_body=None):
+        if status_body is None:
+            status_body = '    print(json.dumps({"connected": "relay" in events and "helium" in events}))\n'
+        return self.write_executable(
+            root / "browse",
+            f"""import json, pathlib, sys
+log = pathlib.Path({str(log)!r})
+events = log.read_text().splitlines() if log.exists() else []
+if sys.argv[1:] == ["tabs"]:
+    with log.open("a") as f:
+        f.write("relay\\n")
+    print(json.dumps({{"tabs": []}}))
+elif sys.argv[1:] == ["status", "--json"]:
+{status_body}""",
+        )
+
+    @contextlib.contextmanager
+    def dummy_helium(self, profile_dir):
+        dummy = subprocess.Popen(
             [sys.executable, "-c", "import time; time.sleep(30)", "helium"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        try:
+            (profile_dir / "SingletonLock").symlink_to(
+                f"{socket.gethostname()}-{dummy.pid}"
+            )
+            yield dummy
+        finally:
+            dummy.terminate()
+            dummy.wait(timeout=5)
 
     def test_starts_relay_when_helium_already_running(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -197,17 +267,10 @@ class EnsureBrowserTest(unittest.TestCase):
             profile_dir.mkdir()
             log = root / "events.log"
             probes = root / "probes.log"
-            fake_browse = self.write_executable(
-                root / "browse",
-                f"""import json, pathlib, sys
-log = pathlib.Path({str(log)!r})
-probes = pathlib.Path({str(probes)!r})
-events = log.read_text().splitlines() if log.exists() else []
-if sys.argv[1:] == ["tabs"]:
-    with log.open("a") as f:
-        f.write("relay\\n")
-    print(json.dumps({{"tabs": []}}))
-elif sys.argv[1:] == ["status", "--json"]:
+            fake_browse = self.write_fake_browse(
+                root,
+                log,
+                status_body=f"""    probes = pathlib.Path({str(probes)!r})
     if "relay" in events:
         with probes.open("a") as f:
             f.write("probe\\n")
@@ -217,22 +280,9 @@ elif sys.argv[1:] == ["status", "--json"]:
         print(json.dumps({{"relay": {{"running": False}}}}))
 """,
             )
-            fake_helium = self.write_executable(
-                root / "helium",
-                f"""import pathlib
-with pathlib.Path({str(log)!r}).open("a") as f:
-    f.write("helium\\n")
-""",
-            )
-            dummy = self.start_dummy_helium()
-            try:
-                (profile_dir / "SingletonLock").symlink_to(
-                    f"{socket.gethostname()}-{dummy.pid}"
-                )
+            fake_helium = self.write_fake_helium(root, log)
+            with self.dummy_helium(profile_dir):
                 self.run_ensure(directory, fake_browse, fake_helium, profile_dir)
-            finally:
-                dummy.terminate()
-                dummy.wait(timeout=5)
             events = log.read_text().splitlines() if log.exists() else []
             self.assertEqual(events, ["relay"])
 
@@ -242,29 +292,8 @@ with pathlib.Path({str(log)!r}).open("a") as f:
             profile_dir = root / "browse-profile"
             profile_dir.mkdir()
             log = root / "events.log"
-            fake_browse = self.write_executable(
-                root / "browse",
-                f"""import json, pathlib, sys
-log = pathlib.Path({str(log)!r})
-events = log.read_text().splitlines() if log.exists() else []
-if sys.argv[1:] == ["tabs"]:
-    with log.open("a") as f:
-        f.write("relay\\n")
-    print(json.dumps({{"tabs": []}}))
-elif sys.argv[1:] == ["status", "--json"]:
-    if "relay" in events and "helium" in events:
-        print(json.dumps({{"connected": True}}))
-    else:
-        print(json.dumps({{"connected": False}}))
-""",
-            )
-            fake_helium = self.write_executable(
-                root / "helium",
-                f"""import pathlib
-with pathlib.Path({str(log)!r}).open("a") as f:
-    f.write("helium\\n")
-""",
-            )
+            fake_browse = self.write_fake_browse(root, log)
+            fake_helium = self.write_fake_helium(root, log)
 
             self.run_ensure(directory, fake_browse, fake_helium, profile_dir)
             events = log.read_text().splitlines() if log.exists() else []
@@ -278,35 +307,10 @@ with pathlib.Path({str(log)!r}).open("a") as f:
             browse_profile.mkdir()
             work_profile.mkdir()
             log = root / "events.log"
-            fake_browse = self.write_executable(
-                root / "browse",
-                f"""import json, pathlib, sys
-log = pathlib.Path({str(log)!r})
-events = log.read_text().splitlines() if log.exists() else []
-if sys.argv[1:] == ["tabs"]:
-    with log.open("a") as f:
-        f.write("relay\\n")
-    print(json.dumps({{"tabs": []}}))
-elif sys.argv[1:] == ["status", "--json"]:
-    print(json.dumps({{"connected": "relay" in events and "helium" in events}}))
-""",
-            )
-            fake_helium = self.write_executable(
-                root / "helium",
-                f"""import pathlib
-with pathlib.Path({str(log)!r}).open("a") as f:
-    f.write("helium\\n")
-""",
-            )
-            dummy = self.start_dummy_helium()
-            try:
-                (work_profile / "SingletonLock").symlink_to(
-                    f"{socket.gethostname()}-{dummy.pid}"
-                )
+            fake_browse = self.write_fake_browse(root, log)
+            fake_helium = self.write_fake_helium(root, log)
+            with self.dummy_helium(work_profile):
                 self.run_ensure(directory, fake_browse, fake_helium, browse_profile)
-            finally:
-                dummy.terminate()
-                dummy.wait(timeout=5)
             events = log.read_text().splitlines() if log.exists() else []
             self.assertEqual(events, ["relay", "helium"])
 
