@@ -7,9 +7,17 @@ const hashComments = /\.(nix|py|sh|bash|ya?ml|toml|cfg|ini|envrc|gitignore|tf|tf
 const slashComments = /\.([cm]?[jt]sx?|scss|rs|go|c|h|cpp|java|tf|tfvars|hcl)$/;
 const pinnedAction = /^\s*-?\s*uses:\s+\S+@[a-f\d]{40}\s+#\s*v?\d+(?:\.\d+)*(?:-[\w.]+)?\s*$/i;
 
+function stripQuotes(file, line) {
+  const isNixOrRust = /\.(nix|rs)$/.test(file);
+  const pattern = isNixOrRust
+    ? /"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g
+    : /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g;
+  return line.replace(pattern, '""');
+}
+
 function hasComment(file, line) {
   if (line.trimStart().startsWith('#!') || pinnedAction.test(line)) return false;
-  const code = line.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g, '""');
+  const code = stripQuotes(file, line);
   return (hashComments.test(file) && /(^|[\s;)}\]])#/.test(code))
     || (slashComments.test(file) && /(^|[\s;)}\],])\/\//.test(code))
     || ((slashComments.test(file) || /\.(nix|css)$/.test(file)) && /(^|\s)\/\*(?![/.])/.test(code));
@@ -33,6 +41,8 @@ for (const raw of readFileSync(0, 'utf8').split('\n')) {
       after = path;
       if (before === '/dev/null' && testFile.test(after) && !ignored.test(after)) newFiles.push(after);
     }
+  } else if (raw.startsWith(' ') && line !== undefined) {
+    line++;
   } else if (raw.startsWith('+') || raw.startsWith('-')) {
     const plus = raw[0] === '+';
     const file = plus ? after : before;
@@ -41,7 +51,7 @@ for (const raw of readFileSync(0, 'utf8').split('\n')) {
 
     const content = raw.slice(1);
     const check = (file.endsWith('.nix') && /^\s*checks\.(?:[\w-]+|"[^"]+")\s*=/.test(content))
-      || (file === 'modules/checks.nix' && /^ {10}(?:[a-z][a-z0-9-]*|"[^"]+")\s*=/.test(content));
+      || (file === 'modules/checks.nix' && /^\s*(?:[a-zA-Z][\w-]*|"[^"]+")\s*=/.test(content));
     if (check || testFile.test(file)) {
       const count = plus ? added : removed;
       count.lines++;
@@ -72,7 +82,7 @@ if (comments.length) {
     summary.push(`- ${code(file)} L${start}${end === start ? '' : '-' + end}`);
   }
   for (const { file, start, end } of comments.slice(0, 10)) {
-    const path = file.replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C').replaceAll('\r', '%0D');
+    const path = file.replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
     console.log(`::warning file=${path},line=${start},endLine=${end},title=New comment::Keep comments that explain why the code works this way.`);
   }
 }
