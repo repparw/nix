@@ -174,11 +174,16 @@ for store in epic-games gog; do
   if [ "$status" != 0 ]; then
     lines+=("Store $store run failed (status $status). Check the free-games-claimer service journal and $store.log.")
     if read_fgc_file "$logs/$store.log"; then
-      if grep -q "Not signed in anymore" <<<"$FGC_FILE_CONTENT"; then
-        lines+=("$store needs login: tunnel ssh -N -L 5900:127.0.0.1:5900 pi, then connect a VNC viewer during the run.")
+      recovery_env="FGC_ENABLE_VNC=1"
+      if [ "$store" = "gog" ]; then
+        recovery_env+=" and SHOW=1"
+      fi
+      recovery="rerun with $recovery_env, tunnel ssh -N -L 5900:127.0.0.1:5900 pi, and connect a VNC viewer."
+      if grep -Eq 'Not signed in anymore|GOG: saved session expired; headed login required[.]' <<<"$FGC_FILE_CONTENT"; then
+        lines+=("$store needs login: $recovery")
       fi
       if grep -qi "captcha" <<<"$FGC_FILE_CONTENT"; then
-        lines+=("$store encountered a captcha. Connect a VNC viewer over SSH while the run is waiting.")
+        lines+=("$store encountered a captcha: $recovery")
       fi
     fi
   fi

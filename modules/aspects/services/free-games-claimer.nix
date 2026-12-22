@@ -96,6 +96,7 @@
             FGC_DATA_DIR = "${stateDir}/data";
             EG_MOBILE = "0";
             FGC_CHROME_PATH = "${pkgs.chromium}/bin/chromium";
+            FGC_ENABLE_VNC = "0";
             SHOW = "0";
             WIDTH = "1920";
             HEIGHT = "1080";
