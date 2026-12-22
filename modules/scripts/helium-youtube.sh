@@ -80,11 +80,6 @@ if ws=$(get_ws_url); then
   exit 3
 fi
 
-# When cold-starting without an explicit URL (e.g. Mod+Y), resume
-# the last YouTube URL from Chromium's History DB before launching
-# (since launching --app=home_url records a fresh visit to home).
-# Strip any stale t= query param so YouTube resumes from account
-# watch progress instead of rewinding to an older timestamp.
 if [[ -z "$url" && -r "$profile_dir/Default/History" ]]; then
   url=$(sqlite3 -readonly "$profile_dir/Default/History" \
     "SELECT url FROM urls

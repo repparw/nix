@@ -215,6 +215,7 @@ class HeliumYouTubeTests(unittest.TestCase):
                 self.setup_cdp(port=9333, cold=True)
                 self.write_history(
                     [
+                        ("https://www.youtube.com/watch?v=older", 50),
                         (stored, 100),
                         ("https://www.youtube.com/signin?next=/", 200),
                         ("https://www.youtube.com/logout", 250),
