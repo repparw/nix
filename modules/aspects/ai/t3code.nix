@@ -126,7 +126,7 @@
             enabled = true;
             config = {
               enabled = true;
-              binaryPath = "${config.programs.opencode.package}/bin/opencode";
+              binaryPath = lib.getExe pkgs.opencode;
             };
           };
         };
@@ -200,6 +200,7 @@
 
         programs.opencode = {
           enable = true;
+          package = null;
           mutableSettings = true;
           settings = {
             disabled_providers = [ "opencode-go" ];
