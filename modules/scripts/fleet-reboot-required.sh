@@ -5,9 +5,7 @@
 # system.autoUpgrade.allowReboot: switch-to-configuration already activated
 # userspace, so only the boot chain decides whether a reboot is owed.
 #
-# This file is the single implementation behind every caller: the health
-# collector (fleet_reboot_required metric), the headless reboot sequence,
-# and fleet debug.
+# The health collector and headless reboot sequence share this predicate.
 usage="usage: fleet-reboot-required [--booted DIR] [--staged DIR]"
 
 booted=/run/booted-system

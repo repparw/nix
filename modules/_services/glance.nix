@@ -12,7 +12,6 @@ in
 {
   containers.glance = servicesLib.mkContainer {
     inherit cfg;
-    name = "glance";
     privateUsers = "pick";
     bindMounts = {
       "/assets" = {

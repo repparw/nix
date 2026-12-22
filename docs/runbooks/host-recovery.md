@@ -1,10 +1,10 @@
 ---
 type: Runbook
 title: Restore host state from offsite backups
-description: Inspect and restore pi or epsilon state with native Restic, independently of persistence.
-when: Read before testing an offsite host restore or changing pi or epsilon boot storage.
+description: Inspect and restore host state with native Restic, independently of persistence.
+when: Read before testing an offsite host restore or changing boot storage.
 resource: modules/aspects/backup.nix
-tags: [runbook, recovery, backups, pi, epsilon, impermanence]
+tags: [runbook, recovery, backups, alpha, pi, epsilon, impermanence]
 ---
 
 # Restore host state from offsite backups
@@ -20,18 +20,17 @@ Before a storage change, inspect the evaluated job and the live mount layout:
 
 ```sh
 nix eval --json --no-update-lock-file '.#nixosConfigurations.pi.config.services.restic.backups.offsite.paths'
+nix eval --raw --no-update-lock-file '.#nixosConfigurations.pi.config.services.restic.backups.offsite.dynamicFilesFrom'
 nix eval --json --no-update-lock-file '.#nixosConfigurations.pi.config.services.restic.backups.offsite.exclude'
 findmnt
 ```
 
-Pi and Epsilon compose [host-backup](../../modules/aspects/host-backup.nix).
-It supplies identity and account
-files under `/etc`, `/root`, the whole user home, container roots, NixOS UID
-allocation, timer stamps, legacy recovery artifacts, and Traefik state.
-Host-specific additions cover bound application state and controller state.
-Alpha keeps its separate, narrower policy with prepared application backups.
-Alpha includes curated OpenTofu state in its home backup; see
-[Restore the OpenTofu state](#restore-the-opentofu-state).
+All three hosts use [backup](../../modules/aspects/backup.nix).
+Pi and Epsilon select files from the live home and stage `~/services`
+separately. Restore that tree from the [service export](restore-service-backups.md).
+Alpha selects files from a
+read-only snapshot of `/home`. Check `dynamicFilesFrom` as well as `paths`
+and inspect the archive with `restic ls` before relying on it.
 
 Daily jobs use `--one-file-system`. Restic compares device IDs: it traverses
 same-device bind mounts but skips nested filesystems on other devices unless
@@ -51,7 +50,7 @@ Use native application backups or exports for consistent database restoration.
 The [scheduled offsite operation](fleet-operations.md) refreshes its registered
 native producers before upload. Start `restic-backups-offsite.service` to run
 that same path manually.
-Other live pi and epsilon filesystem copies do not stop databases. Old
+Live filesystem copies do not stop databases. Old
 `application-state.tar` checkpoints, when present, describe their capture time.
 This change does not refresh them. See [Restore service backups](restore-service-backups.md).
 Before repartitioning or discarding state beyond daily scope, make and verify
@@ -79,8 +78,13 @@ snapshot over an import, which can adopt out-of-band drift as the new baseline.
 Use `restic ls "$SNAPSHOT_ID"` to identify the layout before restoring into
 an isolated directory. New archives keep selected home files together under
 `persist/.restic-home-snapshots/<job>/repparw/`, where `<job>` is `offsite`
-or `claro`. Restic groups snapshots by host and path list for retention, so
-the old layout can retain its own recovery points after the switch.
+or `claro`. Look for container configuration in the sibling `containers/config/`
+directory. Retention groups snapshots by host and tags across path changes.
+Before a migration, give one verified recovery point a distinct tag with
+`restic tag --add pre-migration "$SNAPSHOT_ID"`. Record its new ID with
+`restic snapshots --tag pre-migration`. Remove the tag only after verifying
+the replacement restore. Files dropped from scope otherwise expire with
+the last snapshot that included them.
 
 For SQLite recovery, copy the database and any captured `-wal` or `-journal`
 files together into a writable isolation directory. SQLite rebuilds the
@@ -151,9 +155,10 @@ to a running host. Recreate swap rather than restoring its contents.
 The personal Age recipient in `.sops.yaml` matches the Age conversion of
 alpha's user SSH public key, `~/.ssh/id_ed25519.pub`. Its corresponding private
 SSH key can recreate the Age identity. A separate Age key file is unnecessary.
-The owner reports three SSH keys stored in Bitwarden. Confirm the matching
-entry by testing a copy retrieved from the vault. Possession of the key on
-alpha alone does not verify the off-fleet backup.
+The P-384 login key cannot recreate that identity. The host Ed25519 key in
+`/etc/ssh` decrypts secrets on Alpha, but a copy inside Restic cannot unlock
+the repository that contains it. Test an independent copy of the personal
+Ed25519 key retrieved from the vault.
 
 Locate that identity in a password manager or offline storage. Compare its
 derived public recipient with `.sops.yaml`, and test decryption of the backup,

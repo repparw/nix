@@ -18,7 +18,6 @@ for dashboards, alerts, credentials and recovery.
 ## Check delivery
 
 ```sh
-fleet debug epsilon
 ssh root@epsilon 'systemctl status alloy; journalctl -u alloy --since "30 minutes ago" --no-pager'
 ssh root@epsilon 'curl -fsS http://127.0.0.1:12345/metrics'
 ```
@@ -39,7 +38,7 @@ so a Cloud outage cannot prevent fleet recovery. Never print credential files.
 
 [Agent configuration](../../modules/aspects/monitoring.nix) defines scrape
 cadence and metric/log filters. [Host collection](../../modules/aspects/monitoring-health.nix)
-adds retained failures, completed backup timestamps, export status, and disk facts.
+adds failed units, completed backup timestamps, export status, and disk facts.
 
 - Sleeping media retain their last mounted observation and timestamp. Monitoring
   does not wake them. Btrfs unallocated chunks are distinct from total free space.

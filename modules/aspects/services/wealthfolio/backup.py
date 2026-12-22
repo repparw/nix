@@ -1,30 +1,32 @@
-from contextlib import closing
 import json
 import os
-import shutil
-import sqlite3
 import tarfile
 from pathlib import Path
 from uuid import UUID
 
-MAGIC = b"SQLite format 3\0"
+from backup_tree import copy_tree, secure_open
+
 src = Path(os.environ["WF_SRC"]).resolve(strict=True)
 key = Path(os.environ["WF_KEY"])
-stage = Path(os.environ["WF_STAGE"])
+stage = Path(os.environ["WF_STAGE"]).resolve()
 data_stage = stage / "data"
-data_stage.mkdir(mode=0o700)
 
 
-def read_optional(path):
+def read_regular_file(relative):
+    with os.fdopen(secure_open(src / relative, os.O_RDONLY), "rb") as fh:
+        return fh.read()
+
+
+def read_optional(relative):
     try:
-        return path.read_bytes()
+        return read_regular_file(relative)
     except FileNotFoundError:
         return None
 
 
 metadata = {
-    Path("profiles.json"): (src / "profiles.json").read_bytes(),
-    Path("secrets.json"): read_optional(src / "secrets.json"),
+    Path("profiles.json"): read_regular_file(Path("profiles.json")),
+    Path("secrets.json"): read_optional(Path("secrets.json")),
 }
 key_bytes = key.read_bytes()
 if not key_bytes:
@@ -58,45 +60,16 @@ for profile in profiles:
         )
     expected.add(path)
 
-snapshots = set()
-for root, dirs, files in os.walk(src):
-    rel_root = Path(root).relative_to(src)
-    dirs[:] = [d for d in dirs if d not in ("scratch", "backups")]
-    (data_stage / rel_root).mkdir(parents=True, exist_ok=True)
-    for name in files:
-        if name.endswith(("-wal", "-shm", "-journal")):
-            continue
-        relative = rel_root / name
-        if relative in metadata:
-            continue
-        src_file = Path(root) / name
-        dst_file = data_stage / relative
-        if relative in expected or name.endswith(".db"):
-            if src_file.resolve().relative_to(src) != relative:
-                raise RuntimeError("database path is not local to its archive location")
-            with src_file.open("rb") as fh:
-                if fh.read(16) != MAGIC:
-                    raise RuntimeError(
-                        f"unsupported non-plaintext SQLite database (SQLCipher?): {src_file}"
-                    )
-            with closing(
-                sqlite3.connect(f"file:{src_file}?mode=ro", uri=True, timeout=30)
-            ) as conn:
-                conn.execute("VACUUM INTO ?", (str(dst_file),))
-            with closing(
-                sqlite3.connect(f"file:{dst_file}?mode=ro&immutable=1", uri=True)
-            ) as chk:
-                if chk.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-                    raise RuntimeError(f"SQLite quick_check failed: {dst_file}")
-            snapshots.add(relative)
-        else:
-            shutil.copy2(src_file, dst_file)
-
-if not expected <= snapshots:
-    raise RuntimeError("archive is missing a registered Wealthfolio database snapshot")
+copy_tree(
+    src,
+    data_stage,
+    required=expected,
+    exclude={*metadata, Path("scratch"), Path("backups")},
+    strict=True,
+)
 
 for relative, contents in metadata.items():
-    if read_optional(src / relative) != contents:
+    if read_optional(relative) != contents:
         raise RuntimeError("Wealthfolio registry or vault changed during export")
     if contents is not None:
         (data_stage / relative).write_bytes(contents)

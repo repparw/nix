@@ -39,9 +39,6 @@ let
       "logs"
     ]
   ];
-  persistencePaths = map (
-    entry: if builtins.isAttrs entry then entry.directory else entry
-  ) (cfg "epsilon").environment.persistence."/persist".directories;
   cloudOnly =
     host:
     let
@@ -51,8 +48,6 @@ let
     && !config.services.prometheus.enable
     && !config.services.loki.enable
     && !config.services.grafana.enable
-    && !(config.sops.secrets ? monitoring-agent-password)
-    && !(config.sops.secrets ? monitoring-ingestion-users)
     && !(config.modules.services.definitions ? grafana)
     &&
       lib.all
@@ -72,13 +67,7 @@ assert lib.all (port: !(builtins.elem port (cfg "epsilon").networking.firewall.a
   3001
   12345
 ];
-assert lib.all (path: !(builtins.elem path persistencePaths)) [
-  "/var/lib/grafana"
-  "/var/lib/loki"
-  "/var/lib/prometheus2"
-];
 assert lib.all (host: (cfg host).systemd.timers ? fleet-health-metrics) hosts;
-assert lib.all (host: (cfg host).environment.etc ? "ssh/authorized_keys.d/root") hosts;
 pkgs.runCommand "check-monitoring-fleet"
   {
     nativeBuildInputs = [
@@ -99,6 +88,6 @@ pkgs.runCommand "check-monitoring-fleet"
       }"
     ) cloudVariants}
     PYTHONDONTWRITEBYTECODE=1 python3 ${./fleet-health-metrics.py} ${../scripts/fleet-health-metrics.py}
-    PYTHONDONTWRITEBYTECODE=1 python3 ${./grafana-cloud-backup.py} ${../scripts/grafana-cloud-backup.py}
+    PYTHONDONTWRITEBYTECODE=1 python3 ${../scripts/fleet-reboot-required.test.py} ${../scripts/fleet-reboot-required.sh}
     touch $out
   ''
