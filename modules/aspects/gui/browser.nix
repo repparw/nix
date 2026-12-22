@@ -5,7 +5,7 @@
 }:
 let
   heliumExtensionIds = [
-    "nngceckbapebfimnlniiiahkandclblb"
+    "nngceckbapebfimnlniiiahkandclblb" # Bitwarden
     "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
   ];
 
@@ -18,6 +18,32 @@ let
     "enamippconapkdmgfgjchkhakpfinmaj"
     "bnomihfieiccainjcjblhegjgglakjdd"
   ];
+
+  youTubeHosts = [
+    "youtube.com"
+    "www.youtube.com"
+    "m.youtube.com"
+    "youtu.be"
+  ];
+
+  youTubeSchemeRegex = "^https?://";
+  urlRouterSchemeRegex = "^[A-Za-z][A-Za-z0-9+.-]*://";
+
+  mkIsYouTubeUrl = schemeRegex: ''
+    is_youtube_url() {
+      local url="$1" host=""
+      if [[ "$url" =~ ${schemeRegex}([^/?#]+) ]]; then
+        host="''${BASH_REMATCH[1]}"
+      fi
+      host="''${host##*@}"
+      host="''${host%%:*}"
+      host="''${host,,}"
+      case "$host" in
+        ${lib.concatStringsSep " | " youTubeHosts}) return 0 ;;
+        *) return 1 ;;
+      esac
+    }
+  '';
 
 in
 {
@@ -63,6 +89,67 @@ in
         "helium-nixos"
       ];
       pkgs.runCommand "check-chromium-policy-mode" { } "touch $out";
+
+    checks.youtube-url-matcher = pkgs.runCommand "check-youtube-url-matcher" { } ''
+      set -euo pipefail
+
+      assert_match() {
+        local mode="$1" url="$2"
+        if ! is_youtube_url "$url"; then
+          printf '%s: expected match for %s\n' "$mode" "$url" >&2
+          exit 1
+        fi
+      }
+
+      assert_reject() {
+        local mode="$1" url="$2"
+        if is_youtube_url "$url"; then
+          printf '%s: expected rejection for %s\n' "$mode" "$url" >&2
+          exit 1
+        fi
+      }
+
+      ${mkIsYouTubeUrl youTubeSchemeRegex}
+
+      assert_match helium-youtube "https://youtube.com/watch?v=dQw4w9WgXcQ"
+      assert_match helium-youtube "http://www.youtube.com/watch?v=dQw4w9WgXcQ"
+      assert_match helium-youtube "https://m.youtube.com/shorts/abc"
+      assert_match helium-youtube "https://youtu.be/dQw4w9WgXcQ"
+      assert_match helium-youtube "https://WWW.YouTube.COM/watch?v=1"
+      assert_match helium-youtube "https://user:pass@www.youtube.com/watch?v=1"
+      assert_match helium-youtube "https://www.youtube.com:443/watch?v=1"
+      assert_match helium-youtube "https://alice@YouTu.Be:8443/abc?t=10#top"
+
+      assert_reject helium-youtube "https://music.youtube.com/watch?v=1"
+      assert_reject helium-youtube "https://studio.youtube.com/"
+      assert_reject helium-youtube "https://evil-youtube.com/watch?v=1"
+      assert_reject helium-youtube "https://youtube.com.evil.example/watch?v=1"
+      assert_reject helium-youtube "https://example.com/?next=https://youtube.com/"
+      assert_reject helium-youtube "custom+scheme://www.youtube.com/watch?v=1"
+      assert_reject helium-youtube "web+yt://youtu.be/abc"
+      assert_reject helium-youtube "ftp://youtube.com/watch?v=1"
+      assert_reject helium-youtube "123://youtube.com/watch?v=1"
+      assert_reject helium-youtube "://youtube.com/watch?v=1"
+      assert_reject helium-youtube "youtube.com/watch?v=1"
+      assert_reject helium-youtube ""
+
+      ${mkIsYouTubeUrl urlRouterSchemeRegex}
+
+      assert_match url-router "https://www.youtube.com/watch?v=1"
+      assert_match url-router "custom+scheme://www.youtube.com/watch?v=1"
+      assert_match url-router "web+yt://alice@YouTu.Be:8443/abc"
+      assert_match url-router "ftp://youtube.com/watch?v=1"
+
+      assert_reject url-router "https://music.youtube.com/watch?v=1"
+      assert_reject url-router "custom+scheme://music.youtube.com/watch?v=1"
+      assert_reject url-router "https://example.com/"
+      assert_reject url-router "123://youtube.com/watch?v=1"
+      assert_reject url-router "://youtube.com/watch?v=1"
+      assert_reject url-router "youtube.com/watch?v=1"
+      assert_reject url-router ""
+
+      touch "$out"
+    '';
   };
 
   den.aspects.gui.provides.browser = {
@@ -111,10 +198,6 @@ in
       }:
       let
         ardiaPackage = inputs.ardia.packages.x86_64-linux.default;
-        ardiaExtensions = [
-          "nngceckbapebfimnlniiiahkandclblb" # Bitwarden
-          "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
-        ];
         heliumPackage =
           (inputs.helium-nix.packages.${pkgs.stdenv.hostPlatform.system}.helium.override {
             flags = config.programs.helium.flags;
@@ -157,21 +240,11 @@ in
               esac
             done
 
-            if [[ -n "$url" ]]; then
-              host=""
-              if [[ "$url" =~ ^https?://([^/?#]+) ]]; then
-                host="''${BASH_REMATCH[1]}"
-              fi
-              host="''${host##*@}"
-              host="''${host%%:*}"
-              host="''${host,,}"
-              case "$host" in
-                youtube.com | www.youtube.com | m.youtube.com | youtu.be) ;;
-                *)
-                  printf 'helium-youtube: refusing non-YouTube URL: %s\n' "$url" >&2
-                  exit 2
-                  ;;
-              esac
+            ${mkIsYouTubeUrl youTubeSchemeRegex}
+
+            if [[ -n "$url" ]] && ! is_youtube_url "$url"; then
+              printf 'helium-youtube: refusing non-YouTube URL: %s\n' "$url" >&2
+              exit 2
             fi
 
             get_ws_url() {
@@ -234,24 +307,26 @@ in
         # profile; music.youtube.com is excluded and falls through to
         # Firefox with every other host.
         urlRouter = pkgs.writeShellScriptBin "url-router" ''
+          ${mkIsYouTubeUrl urlRouterSchemeRegex}
+
           for url in "$@"; do
-            host=""
-            if [[ $url =~ ^[A-Za-z][A-Za-z0-9+.-]*://([^/?#]+) ]]; then
-              host="''${BASH_REMATCH[1]}"
+            if is_youtube_url "$url"; then
+              ${heliumYouTube}/bin/helium-youtube "$url"
+            else
+              nohup firefox "$url" >/dev/null 2>&1 &
             fi
-            host="''${host##*@}"
-            host="''${host%%:*}"
-            host="''${host,,}"
-            case "$host" in
-              youtube.com | www.youtube.com | m.youtube.com | youtu.be)
-                ${heliumYouTube}/bin/helium-youtube "$url"
-                ;;
-              *)
-                nohup firefox "$url" >/dev/null 2>&1 &
-                ;;
-            esac
           done
         '';
+
+        browserDesktopEntryDefaults = {
+          genericName = "Web Browser";
+          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
+          terminal = false;
+          categories = [
+            "Network"
+            "WebBrowser"
+          ];
+        };
 
         hasStylix = config.lib ? stylix;
         readerColors = if hasStylix then config.lib.stylix.colors.withHashtag else null;
@@ -365,31 +440,17 @@ in
           '')
         ];
 
-        xdg.desktopEntries.helium-ecoportal = {
+        xdg.desktopEntries.helium-ecoportal = browserDesktopEntryDefaults // {
           name = "Helium (ecoPortal)";
-          genericName = "Web Browser";
           comment = "Isolated Helium profile for ecoPortal work";
           exec = "helium-ecoportal %U";
-          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
-          terminal = false;
-          categories = [
-            "Network"
-            "WebBrowser"
-          ];
           settings.StartupWMClass = "helium-ecoportal";
         };
 
-        xdg.desktopEntries.helium-youtube = {
+        xdg.desktopEntries.helium-youtube = browserDesktopEntryDefaults // {
           name = "Helium (YouTube)";
-          genericName = "Web Browser";
           comment = "Isolated Helium profile for YouTube";
           exec = "helium-youtube %U";
-          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
-          terminal = false;
-          categories = [
-            "Network"
-            "WebBrowser"
-          ];
           # The launcher always creates the window with --app=https://www.youtube.com,
           # so Chromium derives this app-id for it.
           settings.StartupWMClass = "chrome-www.youtube.com__-Default";
@@ -399,17 +460,10 @@ in
           };
         };
 
-        xdg.desktopEntries.url-router = {
+        xdg.desktopEntries.url-router = browserDesktopEntryDefaults // {
           name = "URL Router";
-          genericName = "Web Browser";
           comment = "Route YouTube links to isolated Helium, other links to Firefox";
           exec = "${urlRouter}/bin/url-router %U";
-          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
-          terminal = false;
-          categories = [
-            "Network"
-            "WebBrowser"
-          ];
           mimeType = [
             "x-scheme-handler/http"
             "x-scheme-handler/https"
@@ -660,10 +714,10 @@ in
             spaces = {
               Personal = {
                 default = true;
-                extensions = ardiaExtensions;
+                extensions = heliumExtensionIds;
               };
-              ecoPortal.extensions = ardiaExtensions;
-              YouTube.extensions = ardiaExtensions ++ heliumYouTubeExtensionIds;
+              ecoPortal.extensions = heliumExtensionIds;
+              YouTube.extensions = heliumExtensionIds ++ heliumYouTubeExtensionIds;
             };
           };
 
