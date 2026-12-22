@@ -108,6 +108,7 @@ jobs:
             cd infra/router
             tofu init -backend=false -input=false
             tofu validate .
+            tofu test
           )
       - name: Test upstream watcher predicates and publication lifecycle
         if: matrix.group == 'lightweight' && needs.changes.outputs.run_upstream_tests == 'true'

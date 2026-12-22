@@ -23,17 +23,60 @@ information and hardware verification are maintained with the provider in
 | Static DHCP reservations | `tplink_dhcp_reservation.entries` | MAC address          |
 | Port-forwarding rules    | `tplink_port_forward.rules`       | rule name            |
 
-Everything else on the router (Wi-Fi, DHCP server settings, WAN, firewall,
-admin credentials, reboot) is **deliberately unmanaged** — the provider
-implements no write path for it, so no plan can ever alter management
-access, wireless, or the LAN's DHCP server configuration.
+By default, the remaining settings are read-only. The provider can now
+write Wi-Fi, DHCP server, access control, isolation and VPN settings.
+Only supply `router_settings` after reviewing a private import preview.
+Radio and network imports use identity alone so they observe current settings
+without enforcing SSIDs, channels or security modes. The VPN client baseline
+tracks the enable switch and device assignments, leaving profile selection alone.
 
-Both managed resources carry `lifecycle { prevent_destroy = true }`.
-This blocks planned destruction while their resource blocks remain configured.
-Removing an entire resource block also removes this protection, so inspect
-every plan before approval.
+All managed resources use `prevent_destroy`. This does not prevent updates.
+Keep the private baseline after adoption. Removing it can produce a destroy
+plan, including removal of blacklist entries.
 
-## Inventory
+## Preview the full inventory and imports
+
+Use a trusted wired connection and coordinate the single admin session.
+Keep the password in `TF_VAR_router_password`. Saved plans include that
+password and private network details. Never upload plans or their JSON.
+Run this once for initial adoption, from this directory with existing local
+state and inventory. The staging directory holds a copy of both.
+
+```sh
+(
+  set -eu
+  umask 077
+  stage="$(mktemp -d)"
+  trap 'rm -rf "$stage"' EXIT
+  cp .terraform.lock.hcl *.tf terraform.tfstate inventory.auto.tfvars settings.jq "$stage/"
+  cd "$stage"
+  tofu init -lockfile=readonly
+  tofu plan -input=false -out=inventory.tfplan
+  tofu show -json inventory.tfplan | jq -erf settings.jq > baseline
+  # Review the refreshed inventory locally, including untracked rows.
+  tofu show -json inventory.tfplan | jq '.prior_state.values.root_module.resources[] | select(.mode == "data")'
+  printf '\n' >> inventory.auto.tfvars
+  cat baseline >> inventory.auto.tfvars
+  tofu fmt inventory.auto.tfvars
+  tofu plan -input=false -out=preview.tfplan
+  tofu show -json preview.tfplan | jq -e '
+    any(.resource_changes[]; .change.importing != null) and
+    all(.resource_changes[];
+      .mode != "managed" or
+      (.change.actions == ["no-op"] and .previous_address == null))
+  '
+  tofu show preview.tfplan
+)
+```
+
+Compare the live reservation and forwarding lists with the existing private
+inventory separately. A clean plan for managed rows cannot detect extra rows.
+Review the preview locally. The staging copy is discarded on exit. For a
+separately approved adoption, retain the reviewed `router_settings` assignment
+in the backed-up private `inventory.auto.tfvars` and follow the saved-plan
+procedure below. Never apply from the staging copy.
+
+## Reservation and forwarding inventory
 
 The commands below that use `python -m tplink_py.inventory` must be run from the
 pinned provider checkout described in **Setup**, not from this OpenTofu root.
@@ -41,7 +84,8 @@ pinned provider checkout described in **Setup**, not from this OpenTofu root.
 `inventory.auto.tfvars` and `imports.tf` are **generated** from the live
 router by the provider's Python inventory tool and are gitignored — they
 contain the LAN device inventory (MACs, hostnames). Only the `.example`
-files are committed.
+files are committed. The Python tool handles only these two lists. Preserve
+any reviewed `router_settings` assignment when reconciling them.
 
 Keep the existing private inventory and state during a provider change.
 An existing, already-adopted state needs a read-only plan, not regenerated
@@ -73,13 +117,12 @@ including out-of-band edits.
 
 ## Setup
 
-The provider is pinned to release `0.1.0` from the
+The provider is pinned to release `0.2.0` from the
 [OpenTofu registry](https://search.opentofu.org/provider/repparw/tplink/latest).
 Run `tofu init` to download it and verify its signed checksums using the
 committed `.terraform.lock.hcl`. No local plugin build is needed.
 
-The release supports Linux amd64, macOS arm64, and Windows amd64;
-Linux arm64 is not supported. On NixOS the frozen Linux executable needs
+The release supports Linux amd64 and arm64, macOS arm64, and Windows amd64. On NixOS the frozen Linux executable needs
 `programs.nix-ld.enable = true`.
 
 Existing state uses the same provider address, so no `state replace-provider`
@@ -101,7 +144,7 @@ Only inventory generation requires a source checkout and Python environment:
 ```sh
 git clone https://github.com/repparw/terraform-provider-tplink
 cd terraform-provider-tplink
-git checkout v0.1.0
+git checkout v0.2.0
 python -m venv .venv
 . .venv/bin/activate
 pip install ./python
@@ -160,9 +203,8 @@ What a plan/apply here can and cannot do:
 - **Cannot normally** delete an existing reservation or port forward
   while its `prevent_destroy` resource block remains configured.
   Removing the entire block removes that safeguard; inspect the plan.
-- **Cannot** change Wi-Fi, DHCP server settings, DNS, WAN, admin password,
-  or reboot: the provider has no write implementation for those forms, and
-  no resource in this root references them.
+- **Can** change adopted settings and blacklist entries. Check all
+  managed actions before applying, even if the intended change is an import.
 - **Can** evict an interactive web-UI session when logging in (the router
   allows exactly one admin login).
   Roughly 12 failed logins trigger a ~2 h lockout — the provider never
