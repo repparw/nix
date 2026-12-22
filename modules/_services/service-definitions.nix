@@ -128,11 +128,6 @@ in
       default = "${cfg.rootDir}/config";
     };
 
-    backupDir = mkOption {
-      type = types.path;
-      default = "${cfg.rootDir}/backup";
-    };
-
     domain = mkOption {
       type = types.str;
       default = "repparw.com";

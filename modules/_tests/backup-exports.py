@@ -65,7 +65,7 @@ class ExportsTest(unittest.TestCase):
             exports.check(self.report)
 
     def test_manifest_and_database_must_be_usable_before_retention(self):
-        manifest = self.source / ".pi-services-export.json"
+        manifest = self.source / "manifest.json"
         self.spec["statusFile"] = str(manifest)
         database = self.source / "app.db"
         outside = self.root / "outside.db"
