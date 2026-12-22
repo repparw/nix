@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { classifyChanges } from './ci-impact.mjs';
 import { extraBuildsForEvent, parseExtraBuilds } from './extra-builds.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
@@ -39,16 +40,24 @@ test('the aggregate respects only classifier-authorized skips', () => {
   ]) assert.equal(runGate(env), false, JSON.stringify(env));
 });
 
-function runChecks(names) {
+function runChecks(names, available = []) {
   const directory = mkdtempSync(join(tmpdir(), 'ci-check-test-'));
   try {
     mkdirSync(join(directory, 'bin'));
     const bash = spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
-    writeFileSync(join(directory, 'bin/nix'), `#!${bash}\necho "$*" >> calls\necho "build output $2"\n[[ "$2" != *broken ]]\n`, { mode: 0o755 });
+    writeFileSync(join(directory, 'bin/nix'), `#!${bash}
+if [[ "$1" == eval ]]; then
+  echo "$AVAILABLE_CHECKS"
+  exit 0
+fi
+echo "$*" >> calls
+echo "build output $2"
+[[ "$2" != *broken ]]
+`, { mode: 0o755 });
     const result = spawnSync('bash', [join(root, '.github/scripts/run-checks.sh')], {
       cwd: directory,
       encoding: 'utf8',
-      env: { ...process.env, CI_CHECKS: names, GITHUB_STEP_SUMMARY: join(directory, 'summary'), PATH: `${join(directory, 'bin')}:${process.env.PATH}` },
+      env: { ...process.env, CI_CHECKS: names, AVAILABLE_CHECKS: available.join('\n'), GITHUB_STEP_SUMMARY: join(directory, 'summary'), PATH: `${join(directory, 'bin')}:${process.env.PATH}` },
     });
     const read = name => { try { return readFileSync(join(directory, name), 'utf8'); } catch { return ''; } };
     return { ...result, summary: read('summary'), calls: read('calls'), firstLog: read('ci-logs/broken.log'), secondLog: read('ci-logs/good.log') };
@@ -56,6 +65,17 @@ function runChecks(names) {
     rmSync(directory, { recursive: true, force: true });
   }
 }
+
+test('the full matrix builds each check once and leaves the VM to its own job', () => {
+  const { checkMatrix } = classifyChanges(null);
+  const checks = [...checkMatrix.include[0].checks.split(' '), 'alpha', 'pi', 'epsilon', 'new-check'];
+  const built = checkMatrix.include.flatMap(group => {
+    const result = runChecks(group.checks, [...checks, 'host-persistence-vm']);
+    assert.equal(result.status, 0, result.stderr);
+    return result.summary.trim().split('\n').map(line => line.split(':')[0]);
+  });
+  assert.deepEqual(built.sort(), checks.sort());
+});
 
 test('a failed build remains failed through tee, records evidence and continues later checks', () => {
   const result = runChecks('broken good');

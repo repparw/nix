@@ -33,23 +33,40 @@
   perSystem = { pkgs, ... }: {
     checks.auto-upgrade-rollback =
       let
-        protected =
+        systemctl = pkgs.writeShellScript "systemctl" ''
+          [[ "$1" == is-active && "''${!#}" != "$failed" ]]
+        '';
+        checkHost =
           name: host:
           let
             c = host.config;
             inherit (c.system.autoUpgrade) rollback;
-            checks =
+            units =
               lib.optional c.services.openssh.enable "sshd.service"
               ++ lib.optional c.services.tailscale.enable "tailscaled.service";
+            check = pkgs.writeShellScript "health-${name}" (
+              lib.replaceStrings [ "${c.systemd.package}/bin/systemctl" ] [ "${systemctl}" ] (
+                builtins.unsafeDiscardStringContext rollback.healthCheck
+              )
+            );
           in
-          lib.assertMsg (
-            rollback.enable
-            && rollback.timeout == "60s"
-            && lib.all (unit: lib.hasInfix "is-active --quiet ${unit}" rollback.healthCheck) checks
+          assert lib.assertMsg (
+            rollback.enable && rollback.timeout == "60s"
           ) "${name} lost its upgrade rollback policy";
+          ''
+            failed= ${check}
+            for unit in ${lib.escapeShellArgs units}; do
+              if failed="$unit" ${check}; then
+                echo "${name} accepted an inactive $unit" >&2
+                exit 1
+              fi
+            done
+          '';
       in
-      assert lib.all lib.id (lib.mapAttrsToList protected inputs.self.nixosConfigurations);
-      pkgs.runCommand "check-auto-upgrade-rollback" { } "touch $out";
+      pkgs.runCommand "check-auto-upgrade-rollback" { } ''
+        ${lib.concatStrings (lib.mapAttrsToList checkHost inputs.self.nixosConfigurations)}
+        touch "$out"
+      '';
   };
 
   # Headless servers reboot into new kernels/initrds during their maintenance window.
