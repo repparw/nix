@@ -23,7 +23,7 @@ def create_database(path, marker):
     return db
 
 
-def build_fixture(root, *, include_secrets=True):
+def build_fixture(root, *, include_secrets=True, populate=True):
     src = root / "installation"
     src.mkdir()
     key = root / "key"
@@ -41,35 +41,19 @@ def build_fixture(root, *, include_secrets=True):
     if include_secrets:
         (src / "secrets.json").write_bytes(b"fixture-only opaque vault")
     databases = [legacy] + [src / "profiles" / p["id"] / "app.db" for p in profiles[1:]]
-    for i, path in enumerate(databases):
-        create_database(path, i).close()
+    if populate:
+        for i, path in enumerate(databases):
+            create_database(path, i).close()
     return src, key, registry, databases
 
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
-    src = root / "installation"
-    src.mkdir()
-    key = root / "key"
-    key.write_bytes(b"fixture-only key")
-    profiles = [{"id": str(UUID(int=i)), "legacyDatabase": None} for i in range(1, 4)]
-    # Exercise an adopted default alongside separately stored profiles.
-    legacy = src / "wealthfolio.db"
-    profiles[0]["legacyDatabase"] = str(legacy)
-    registry = {
-        "version": 1,
-        "defaultProfileId": profiles[0]["id"],
-        "profiles": profiles,
-    }
-    registry_file = src / "profiles.json"
-    registry_file.write_text(json.dumps(registry))
+    src, key, registry, databases = build_fixture(root, populate=False)
     vault = src / "secrets.json"
-    vault.write_bytes(b"fixture-only opaque vault")
     stage = root / "stage"
     env = dict(os.environ, WF_SRC=str(src), WF_KEY=str(key), WF_STAGE=str(stage))
-    databases = [legacy] + [src / "profiles" / p["id"] / "app.db" for p in profiles[1:]]
-
-    with create_database(legacy, 0) as first:
+    with create_database(databases[0], 0) as first:
         stage.mkdir()
         result = subprocess.run(
             [sys.executable, exporter], env=env, capture_output=True
@@ -77,7 +61,6 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result.returncode != 0
         assert b"missing or shared database" in result.stderr
         assert not (stage / "wealthfolio.tar").exists()
-        (stage / "data").rmdir()
 
         others = [create_database(path, i) for i, path in enumerate(databases[1:], 1)]
         try:
@@ -202,28 +185,17 @@ assert_rejected(lambda src, _c, _d, _dbs: replace_with_fifo(src / "extra.db"))
 assert_rejected(lambda _src, canary, _d, dbs: replace_with_symlink(dbs[1], canary))
 assert_rejected(lambda _src, _c, _d, dbs: replace_with_fifo(dbs[1]))
 
-# Symlinked profile directory containing a valid SQLite database
-with tempfile.TemporaryDirectory() as tmp:
-    root = Path(tmp)
-    src, key, _, dbs = build_fixture(root)
-    external_profile = root / "external-profile"
-    create_database(external_profile / "app.db", 99).close()
-    profile_dir = dbs[1].parent
-    dbs[1].unlink()
-    profile_dir.rmdir()
-    os.symlink(external_profile, profile_dir)
-    stage = root / "stage"
-    stage.mkdir()
-    env = dict(os.environ, WF_SRC=str(src), WF_KEY=str(key), WF_STAGE=str(stage))
-    result = subprocess.run(
-        [sys.executable, exporter],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert result.returncode != 0
-    assert not (stage / "wealthfolio.tar").exists()
+
+def redirect_profile(src, canary, external, databases):
+    create_database(external / "app.db", 99).close()
+    profile = databases[1].parent
+    databases[1].unlink()
+    profile.rmdir()
+    profile.symlink_to(external)
+
+
+assert_rejected(redirect_profile)
+
 
 # Simulated TOCTOU swap: even if a .db file is replaced with a symlink to a valid
 # external SQLite database right after the header check, sqlite3 -nofollow rejects it.
@@ -244,7 +216,7 @@ with tempfile.TemporaryDirectory() as tmp:
         'assert "-readonly" in sys.argv, sys.argv\n'
         "target = os.environ['SWAP_TARGET']\n"
         "external = os.environ['EXTERNAL_DB']\n"
-        "if os.path.exists(target) and not os.path.islink(target):\n"
+        "if sys.argv[-2] == './' + os.path.basename(target) and not os.path.islink(target):\n"
         "    os.unlink(target)\n"
         "    os.symlink(external, target)\n"
         f"os.execv({real_sqlite3!r}, [{real_sqlite3!r}, *sys.argv[1:]])\n"

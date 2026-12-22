@@ -20,12 +20,15 @@ Before a storage change, inspect the evaluated job and the live mount layout:
 
 ```sh
 nix eval --json --no-update-lock-file '.#nixosConfigurations.pi.config.services.restic.backups.offsite.paths'
+nix eval --raw --no-update-lock-file '.#nixosConfigurations.pi.config.services.restic.backups.offsite.dynamicFilesFrom'
 nix eval --json --no-update-lock-file '.#nixosConfigurations.pi.config.services.restic.backups.offsite.exclude'
 findmnt
 ```
 
-All three hosts use [host-backup](../../modules/aspects/host-backup.nix).
-Pi and Epsilon include the whole user home. Alpha selects files from a
+All three hosts use [backup](../../modules/aspects/backup.nix).
+Pi and Epsilon select files from the live home and stage `~/services`
+separately. Restore that tree from the [service export](restore-service-backups.md).
+Alpha selects files from a
 read-only snapshot of `/home`. Check `dynamicFilesFrom` as well as `paths`
 and inspect the archive with `restic ls` before relying on it.
 
@@ -76,8 +79,12 @@ Use `restic ls "$SNAPSHOT_ID"` to identify the layout before restoring into
 an isolated directory. New archives keep selected home files together under
 `persist/.restic-home-snapshots/<job>/repparw/`, where `<job>` is `offsite`
 or `claro`. Look for container configuration in the sibling `containers/config/`
-directory. Restic groups snapshots by host and path list for retention, so
-the old layout can retain its own recovery points after the switch.
+directory. Retention groups snapshots by host and tags across path changes.
+Before a migration, give one verified recovery point a distinct tag with
+`restic tag --add pre-migration "$SNAPSHOT_ID"`. Record its new ID with
+`restic snapshots --tag pre-migration`. Remove the tag only after verifying
+the replacement restore. Files dropped from scope otherwise expire with
+the last snapshot that included them.
 
 For SQLite recovery, copy the database and any captured `-wal` or `-journal`
 files together into a writable isolation directory. SQLite rebuilds the

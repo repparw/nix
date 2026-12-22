@@ -1,5 +1,71 @@
 {
   "nodes": {
+    "anomaly-hex": {
+      "inputs": {
+        "home-manager": [
+          "home-manager"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797643918,
+        "narHash": "sha256-/ft91arVLUUlNCcN6pXO+CSjQE9Va6NkVre3MqVfjww=",
+        "owner": "anomalyco",
+        "repo": "hex",
+        "rev": "26e54a836bad1398b825bccd436b67eb573004b5",
+        "type": "github"
+      },
+      "original": {
+        "owner": "anomalyco",
+        "repo": "hex",
+        "type": "github"
+      }
+    },
+    "ardia": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797901925,
+        "narHash": "sha256-rMGf9WaH9ALOQ0p4S5fefduTFpTNBPkSCVVIF1WSGcE=",
+        "owner": "ardia-browser",
+        "repo": "ardia",
+        "rev": "6a5c0642ea5ff63c52781f16f64c880301577cdd",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ardia-browser",
+        "repo": "ardia",
+        "type": "github"
+      }
+    },
+    "ardia-hm": {
+      "inputs": {
+        "home-manager": [
+          "home-manager"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797609847,
+        "narHash": "sha256-Ll31GBj6c2vk0ozdhkyGY76o+d8h1p1u3tynpb5ex2Y=",
+        "owner": "DnzzL",
+        "repo": "ardia-flake",
+        "rev": "3de8ef7649fa79418c03f441127ecd81937d23ff",
+        "type": "github"
+      },
+      "original": {
+        "owner": "DnzzL",
+        "repo": "ardia-flake",
+        "type": "github"
+      }
+    },
     "base16": {
       "inputs": {
         "fromYaml": "fromYaml"
@@ -94,11 +160,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797734693,
-        "narHash": "sha256-vUgD7j0AV8Xn4TRvIGLbBV5NTRWdWgYnDeoyX0SA4Sk=",
+        "lastModified": 1797822007,
+        "narHash": "sha256-QHq40vyeeFo97Smg3jfhtMn8bE/uVL7VbHgM4NwF9PM=",
         "owner": "petrkozorezov",
         "repo": "firefox-addons-nix",
-        "rev": "850e2203b76de5ef660ff58a42ca92ee7c723366",
+        "rev": "6810f10030ccb633aaea303953dd7782ce1d4322",
         "type": "github"
       },
       "original": {
@@ -361,11 +427,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797701612,
-        "narHash": "sha256-vsrt3LMW0FZYh1oYJD2IWq3IHsS3ec9Js1DhaBrWd3U=",
+        "lastModified": 1797815796,
+        "narHash": "sha256-DVhh6FBWhNCP/NzgtHKktI8FXm163JDjpX1DCwShFcg=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "3c830b3ed879d0919da958ec9f3e30ab54e736bc",
+        "rev": "1292bd7ad19090ec8257dbbc5ad5eda19e065f0a",
         "type": "github"
       },
       "original": {
@@ -436,58 +502,6 @@
       "original": {
         "type": "tarball",
         "url": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst"
-      }
-    },
-    "nixvim": {
-      "inputs": {
-        "flake-parts": [
-          "flake-parts"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "systems": [
-          "systems"
-        ]
-      },
-      "locked": {
-        "lastModified": 1796767873,
-        "narHash": "sha256-x3cu6AZKei3BG8NfQTQ0jX06tDyxgHGB1hl9WzNx1ug=",
-        "owner": "nix-community",
-        "repo": "nixvim",
-        "rev": "7a670a66c735f4d27b61975625582d535ae85644",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-community",
-        "repo": "nixvim",
-        "type": "github"
-      }
-    },
-    "nixvim-config": {
-      "inputs": {
-        "flake-parts": [
-          "flake-parts"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "nixvim": [
-          "nixvim"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797737198,
-        "narHash": "sha256-+8fiNirv7A/wcdotxmjzfEiYqeUG4Y61aidtJ5i2EOg=",
-        "owner": "repparw",
-        "repo": "nixvim-config",
-        "rev": "558bdcd7fdd0b49c30dd1b60a9db424ea1a26afa",
-        "type": "github"
-      },
-      "original": {
-        "owner": "repparw",
-        "repo": "nixvim-config",
-        "type": "github"
       }
     },
     "nur": {
@@ -583,6 +597,9 @@
     },
     "root": {
       "inputs": {
+        "anomaly-hex": "anomaly-hex",
+        "ardia": "ardia",
+        "ardia-hm": "ardia-hm",
         "den": "den",
         "firefox-addons": "firefox-addons",
         "flake-file": "flake-file",
@@ -602,8 +619,6 @@
         "import-tree": "import-tree",
         "nix-index-database": "nix-index-database",
         "nixpkgs": "nixpkgs",
-        "nixvim": "nixvim",
-        "nixvim-config": "nixvim-config",
         "personal-skills": "personal-skills",
         "sops-nix": "sops-nix",
         "stylix": "stylix",
@@ -620,11 +635,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796436265,
-        "narHash": "sha256-FvrkC+tXHYwaAMUzBfKDwbQIvxBHfwhRmUEOt8Tr8gc=",
+        "lastModified": 1796704025,
+        "narHash": "sha256-aE8NIdGrZ/b9c6htSyYU7kl9tEXyLayCduCYMewX1Yw=",
         "owner": "Mic92",
         "repo": "sops-nix",
-        "rev": "c60841d57ffe90c58b845298e873b63cca15afdd",
+        "rev": "031cadb3ecf121a36c6808fd920bc7475e4215e7",
         "type": "github"
       },
       "original": {

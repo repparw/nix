@@ -1,4 +1,4 @@
-{ den, lib, ... }:
+{ lib, ... }:
 {
   den.aspects.nixos-services.provides.automations = {
     service-registry = {

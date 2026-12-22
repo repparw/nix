@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.activity-tracking.homeManager =
     { lib, pkgs, ... }:

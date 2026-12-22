@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.nixos-services.provides.wealthfolio = {
     service-registry = {
@@ -96,7 +96,7 @@
             export WF_SRC="/var/lib/wealthfolio"
             export WF_KEY=${lib.escapeShellArg keyFile}
             export WF_STAGE="$stage"
-            python3 ${./wealthfolio/backup.py}
+            PYTHONPATH=${../../scripts/backup} python3 ${./wealthfolio/backup.py}
 
             test -s "$stage/wealthfolio.tar"
             mkdir -p ${lib.escapeShellArg backupDir}
@@ -116,6 +116,7 @@
           ];
         }
         ''
+          export PYTHONPATH=${../../scripts/backup}
           PYTHONDONTWRITEBYTECODE=1 python3 ${./wealthfolio/test_backup.py} ${./wealthfolio/backup.py}
           touch "$out"
         '';

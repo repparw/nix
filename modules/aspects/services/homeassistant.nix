@@ -29,6 +29,7 @@
           hassPort = 8123;
         in
         {
+          modules.backup.requiredServiceDatabases = [ "hass/home-assistant_v2.db" ];
           networking.firewall.interfaces.eth0.allowedTCPPorts = [ hassPort ];
 
           containers.homeassistant = servicesLib.mkContainer {
