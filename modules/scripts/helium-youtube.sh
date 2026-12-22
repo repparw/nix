@@ -80,14 +80,12 @@ if [[ -z "$url" || "${url%/}" == "$home_url" ]]; then
   exit 0
 fi
 
-poll_attempts="${HELIUM_YOUTUBE_POLL_ATTEMPTS:-60}"
-poll_interval="${HELIUM_YOUTUBE_POLL_INTERVAL:-0.25}"
-for ((attempt = 0; attempt < poll_attempts; attempt++)); do
+for _ in $(seq 1 60); do
   if ws=$(get_ws_url) && navigate "$ws" "$url"; then
     focus_window
     exit 0
   fi
-  sleep "$poll_interval"
+  sleep 0.25
 done
 
 echo "helium-youtube: timed out waiting for YouTube window" >&2

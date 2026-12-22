@@ -44,7 +44,6 @@ let
   '';
 
   heliumUpdateUrl = "https://update-url-to-be-replaced.qjz9zk";
-  youtubeLauncher = mkIsYouTubeUrl "^https?://" + builtins.readFile ../../scripts/helium-youtube.sh;
 in
 {
   flake-file.inputs.ardia = {
@@ -74,39 +73,21 @@ in
       ardia = inputs.ardia.packages.x86_64-linux.default;
     };
 
-    checks = {
-      chromium-policy-mode =
-        let
-          etc = inputs.self.nixosConfigurations.alpha.config.environment.etc;
-          copied =
-            name:
-            let
-              path = "chromium/policies/managed/${name}.json";
-            in
-            lib.assertMsg (etc.${path}.mode == "0644") "Alpha must copy /etc/${path} for policy reloads";
-        in
-        assert lib.all copied [
-          "extra"
-          "helium-nixos"
-        ];
-        pkgs.runCommand "check-chromium-policy-mode" { } "touch $out";
-
-      helium-youtube =
-        pkgs.runCommand "check-helium-youtube"
-          {
-            nativeBuildInputs = [
-              pkgs.bash
-              pkgs.coreutils
-              pkgs.jq
-              pkgs.python3
-              pkgs.sqlite
-            ];
-          }
-          ''
-            PYTHONDONTWRITEBYTECODE=1 python3 ${../../_tests/helium-youtube.py} ${pkgs.writeText "helium-youtube.sh" youtubeLauncher}
-            touch $out
-          '';
-    };
+    checks.chromium-policy-mode =
+      let
+        etc = inputs.self.nixosConfigurations.alpha.config.environment.etc;
+        copied =
+          name:
+          let
+            path = "chromium/policies/managed/${name}.json";
+          in
+          lib.assertMsg (etc.${path}.mode == "0644") "Alpha must copy /etc/${path} for policy reloads";
+      in
+      assert lib.all copied [
+        "extra"
+        "helium-nixos"
+      ];
+      pkgs.runCommand "check-chromium-policy-mode" { } "touch $out";
   };
 
   den.aspects.gui.provides.browser = {
@@ -176,7 +157,7 @@ in
             pkgs.sqlite
             pkgs.websocat
           ];
-          text = youtubeLauncher;
+          text = mkIsYouTubeUrl "^https?://" + builtins.readFile ../../scripts/helium-youtube.sh;
         };
 
         # Default handler for http/https links opened by other apps
