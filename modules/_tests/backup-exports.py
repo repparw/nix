@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
+from threading import Barrier
 import unittest
 from unittest.mock import patch
 
@@ -99,38 +99,24 @@ class ExportsTest(unittest.TestCase):
             self.assertEqual(self.run_exports()["status"], "complete")
             exports.check(self.report)
 
-    def test_runs_exports_in_parallel_with_deterministic_order(self):
+    def test_parallel_exports_keep_order_and_report_failed_siblings(self):
         declarations = {
-            name: {"unit": f"{name}.service", "machine": None, "statusFile": None}
-            for name in ("grafana", "miniflux", "paperless", "wealthfolio")
+            name: dict(self.spec, unit=f"{name}.service")
+            for name in ("first", "broken", "last")
         }
-        start = time.monotonic()
-        with patch.object(
-            exports.subprocess, "run", side_effect=lambda *_, **__: time.sleep(0.2)
-        ):
-            report = self.run_exports(declarations)
-        self.assertLess(time.monotonic() - start, 0.4)
-        self.assertEqual(report["status"], "complete")
-        self.assertEqual(list(report["exports"]), list(declarations))
-        exports.check(self.report)
-
-    def test_parallel_failure_does_not_block_siblings(self):
-        declarations = {
-            name: {"unit": f"{name}.service", "machine": None, "statusFile": None}
-            for name in ("alpha", "broken", "omega")
-        }
+        started = Barrier(len(declarations), timeout=5)
 
         def fake_run(cmd, check=True):
+            started.wait()
             if cmd[-1] == "broken.service":
                 raise subprocess.CalledProcessError(1, cmd)
-            time.sleep(0.1)
 
         with patch.object(exports.subprocess, "run", side_effect=fake_run):
             report = self.run_exports(declarations)
         self.assertEqual(report["status"], "incomplete")
         self.assertEqual(
-            {k: v["status"] for k, v in report["exports"].items()},
-            {"alpha": "complete", "broken": "failed", "omega": "complete"},
+            [(k, v["status"]) for k, v in report["exports"].items()],
+            [("first", "complete"), ("broken", "failed"), ("last", "complete")],
         )
         with self.assertRaises(SystemExit):
             exports.check(self.report)

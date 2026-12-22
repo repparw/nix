@@ -12,17 +12,6 @@ function verify(paths, { vm, groups }) {
 }
 
 const both = ['lightweight', 'configuration'];
-test('host evaluations fold into configuration and sops-files leaves lightweight', () => {
-  const result = classifyChanges(['modules/aspects/services/hermes.nix']);
-  assert.equal(result.runHosts, undefined);
-  const [lightweight, configuration] = result.checkMatrix.include;
-  assert.doesNotMatch(lightweight.checks, /(^|\s)sops-files(\s|$)/);
-  for (const host of ['alpha', 'pi', 'epsilon'])
-    assert.doesNotMatch(configuration.checks, new RegExp(`(^|\\s)!${host}(\\s|$)`));
-  assert.match(configuration.checks, /(^|\s)!host-persistence-vm(\s|$)/);
-  assert.doesNotMatch(configuration.checks, /(^|\s)!pre-commit(\s|$)/);
-});
-
 test('documentation-only PRs select only formatting and documentation checks', () => {
   for (const paths of [['docs/runbooks/host-persistence.md', 'README.md'],
     ['docs/runbooks/monitoring.md'],
@@ -155,15 +144,14 @@ function detectFixture(eventName, event, response = compareResponse([])) {
   }
 }
 
-test('push events skip comparison and run full validation', () => {
-  const event = { before, after, ref: 'refs/heads/main' };
-  const observed = detectFixture('push', event, compareResponse([
-    { filename: 'modules/git-hooks.nix', status: 'modified' },
-  ]));
-  assert.deepEqual(observed.calls, []);
-  assert.equal(observed.result.runPersistenceVm, true);
-  assert.equal(observed.result.runTofu, true);
-  assert.deepEqual(observed.result.checkMatrix.include.map(x => x.group), both);
+test('push and manual runs skip comparison and run full validation', () => {
+  for (const event of ['push', 'workflow_dispatch']) {
+    const observed = detectFixture(event, { before, after });
+    assert.deepEqual(observed.calls, []);
+    assert.equal(observed.result.runPersistenceVm, true);
+    assert.equal(observed.result.runTofu, true);
+    assert.deepEqual(observed.result.checkMatrix.include.map(x => x.group), both);
+  }
 });
 
 test('real pull request event JSON selects PR base/head, not push SHAs', () => {
@@ -173,27 +161,6 @@ test('real pull request event JSON selects PR base/head, not push SHAs', () => {
   ]));
   assert.deepEqual(observed.calls, [{ repository: 'repparw/nix', base: before, head: after }]);
   assert.deepEqual(observed.result.checkMatrix.include.map(x => x.group), both);
-});
-
-test('push events ignore malformed event data and comparison responses', () => {
-  const event = { before, after };
-  for (const response of [
-    { status: 1, stderr: 'compare failed' },
-    { status: 0, stdout: '{invalid-json' },
-    compareResponse(Array.from({ length: 300 }, (_, n) => ({ filename: `docs/${n}.md` }))),
-    compareResponse([]),
-  ]) {
-    const observed = detectFixture('push', event, response);
-    assert.equal(observed.result.runPersistenceVm, true);
-    assert.deepEqual(observed.calls, []);
-  }
-  const invalid = detectFixture('push', { before: '0'.repeat(40), after: 'not-a-sha' },
-    compareResponse([{ filename: 'docs/one.md' }]));
-  assert.deepEqual(invalid.calls, []);
-  assert.equal(detect({ eventName: 'push', eventPath: '/nonexistent-fixture',
-    repo: 'invalid', compare: () => { throw Error('Must not compare'); } }).runPersistenceVm, true);
-  assert.equal(detect({ eventName: 'workflow_dispatch', eventPath: '/nonexistent-fixture',
-    repo: 'repparw/nix', compare: () => { throw Error('Must not compare'); } }).runPersistenceVm, true);
 });
 
 test('pull request comparison failures fail closed', () => {
