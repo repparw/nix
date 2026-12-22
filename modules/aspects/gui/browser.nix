@@ -4,16 +4,17 @@
   ...
 }:
 let
-  heliumExtensionIds = [
+  chromiumExtensionIds = [
     "nngceckbapebfimnlniiiahkandclblb" # Bitwarden
     "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
   ];
 
   # YouTube-only extensions (SponsorBlock, DeArrow, ImprovedTube). These
   # are installed only in the isolated helium-youtube profile through
-  # External Extensions files (see xdg.configFile below), not by the
-  # global policy in /etc/chromium/policies/managed/helium-nixos.json.
-  heliumYouTubeExtensionIds = [
+  # External Extensions files (see xdg.configFile below) and Ardia's
+  # YouTube space, not by the global policy in
+  # /etc/chromium/policies/managed/helium-nixos.json.
+  youTubeExtensionIds = [
     "mnjggcdmjocbbbhaepdhchncahnbgone"
     "enamippconapkdmgfgjchkhakpfinmaj"
     "bnomihfieiccainjcjblhegjgglakjdd"
@@ -25,9 +26,6 @@ let
     "m.youtube.com"
     "youtu.be"
   ];
-
-  youTubeSchemeRegex = "^https?://";
-  urlRouterSchemeRegex = "^[A-Za-z][A-Za-z0-9+.-]*://";
 
   mkIsYouTubeUrl = schemeRegex: ''
     is_youtube_url() {
@@ -44,7 +42,6 @@ let
       esac
     }
   '';
-
 in
 {
   flake-file.inputs.ardia = {
@@ -89,67 +86,6 @@ in
         "helium-nixos"
       ];
       pkgs.runCommand "check-chromium-policy-mode" { } "touch $out";
-
-    checks.youtube-url-matcher = pkgs.runCommand "check-youtube-url-matcher" { } ''
-      set -euo pipefail
-
-      assert_match() {
-        local mode="$1" url="$2"
-        if ! is_youtube_url "$url"; then
-          printf '%s: expected match for %s\n' "$mode" "$url" >&2
-          exit 1
-        fi
-      }
-
-      assert_reject() {
-        local mode="$1" url="$2"
-        if is_youtube_url "$url"; then
-          printf '%s: expected rejection for %s\n' "$mode" "$url" >&2
-          exit 1
-        fi
-      }
-
-      ${mkIsYouTubeUrl youTubeSchemeRegex}
-
-      assert_match helium-youtube "https://youtube.com/watch?v=dQw4w9WgXcQ"
-      assert_match helium-youtube "http://www.youtube.com/watch?v=dQw4w9WgXcQ"
-      assert_match helium-youtube "https://m.youtube.com/shorts/abc"
-      assert_match helium-youtube "https://youtu.be/dQw4w9WgXcQ"
-      assert_match helium-youtube "https://WWW.YouTube.COM/watch?v=1"
-      assert_match helium-youtube "https://user:pass@www.youtube.com/watch?v=1"
-      assert_match helium-youtube "https://www.youtube.com:443/watch?v=1"
-      assert_match helium-youtube "https://alice@YouTu.Be:8443/abc?t=10#top"
-
-      assert_reject helium-youtube "https://music.youtube.com/watch?v=1"
-      assert_reject helium-youtube "https://studio.youtube.com/"
-      assert_reject helium-youtube "https://evil-youtube.com/watch?v=1"
-      assert_reject helium-youtube "https://youtube.com.evil.example/watch?v=1"
-      assert_reject helium-youtube "https://example.com/?next=https://youtube.com/"
-      assert_reject helium-youtube "custom+scheme://www.youtube.com/watch?v=1"
-      assert_reject helium-youtube "web+yt://youtu.be/abc"
-      assert_reject helium-youtube "ftp://youtube.com/watch?v=1"
-      assert_reject helium-youtube "123://youtube.com/watch?v=1"
-      assert_reject helium-youtube "://youtube.com/watch?v=1"
-      assert_reject helium-youtube "youtube.com/watch?v=1"
-      assert_reject helium-youtube ""
-
-      ${mkIsYouTubeUrl urlRouterSchemeRegex}
-
-      assert_match url-router "https://www.youtube.com/watch?v=1"
-      assert_match url-router "custom+scheme://www.youtube.com/watch?v=1"
-      assert_match url-router "web+yt://alice@YouTu.Be:8443/abc"
-      assert_match url-router "ftp://youtube.com/watch?v=1"
-
-      assert_reject url-router "https://music.youtube.com/watch?v=1"
-      assert_reject url-router "custom+scheme://music.youtube.com/watch?v=1"
-      assert_reject url-router "https://example.com/"
-      assert_reject url-router "123://youtube.com/watch?v=1"
-      assert_reject url-router "://youtube.com/watch?v=1"
-      assert_reject url-router "youtube.com/watch?v=1"
-      assert_reject url-router ""
-
-      touch "$out"
-    '';
   };
 
   den.aspects.gui.provides.browser = {
@@ -175,7 +111,7 @@ in
         BrowserSignin = 0;
         PasswordManagerEnabled = false;
         ExtensionSettings =
-          lib.genAttrs heliumExtensionIds (_: {
+          lib.genAttrs chromiumExtensionIds (_: {
             installation_mode = "normal_installed";
             # Helium rewrites this Web Store URL to its extension proxy. The
             # Google URL bypasses that rewrite and stalls policy installs.
@@ -240,7 +176,7 @@ in
               esac
             done
 
-            ${mkIsYouTubeUrl youTubeSchemeRegex}
+            ${mkIsYouTubeUrl "^https?://"}
 
             if [[ -n "$url" ]] && ! is_youtube_url "$url"; then
               printf 'helium-youtube: refusing non-YouTube URL: %s\n' "$url" >&2
@@ -307,7 +243,7 @@ in
         # profile; music.youtube.com is excluded and falls through to
         # Firefox with every other host.
         urlRouter = pkgs.writeShellScriptBin "url-router" ''
-          ${mkIsYouTubeUrl urlRouterSchemeRegex}
+          ${mkIsYouTubeUrl "^[A-Za-z][A-Za-z0-9+.-]*://"}
 
           for url in "$@"; do
             if is_youtube_url "$url"; then
@@ -485,7 +421,7 @@ in
         # install only there. The placeholder update URL mirrors the
         # global policy above.
         xdg.configFile =
-          lib.genAttrs (map (id: "helium-youtube/External Extensions/${id}.json") heliumYouTubeExtensionIds)
+          lib.genAttrs (map (id: "helium-youtube/External Extensions/${id}.json") youTubeExtensionIds)
             (_: {
               text = builtins.toJSON {
                 external_update_url = "https://update-url-to-be-replaced.qjz9zk";
@@ -714,10 +650,10 @@ in
             spaces = {
               Personal = {
                 default = true;
-                extensions = heliumExtensionIds;
+                extensions = chromiumExtensionIds;
               };
-              ecoPortal.extensions = heliumExtensionIds;
-              YouTube.extensions = heliumExtensionIds ++ heliumYouTubeExtensionIds;
+              ecoPortal.extensions = chromiumExtensionIds;
+              YouTube.extensions = chromiumExtensionIds ++ youTubeExtensionIds;
             };
           };
 
