@@ -390,7 +390,7 @@
                   # so the id stays chrome-www.youtube.com__-Default.
                   match._props.app-id = "chrome-www.youtube.com__-Default";
                   open-on-output = "HDMI-A-1";
-                  default-column-width.proportion = 1.0;
+                  open-maximized-to-edges = true;
                 };
               }
               {
