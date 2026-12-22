@@ -6,6 +6,7 @@ _: {
         runtimeInputs = with pkgs; [
           nixfmt
           deadnix
+          oxlint
           opentofu
           prettier
           ruff
@@ -35,6 +36,17 @@ _: {
             command = "shellcheck";
             type = "diagnostic";
             includes = [ "*.sh" ];
+          };
+          formatter.oxlint = {
+            command = "oxlint";
+            type = "diagnostic";
+            options = [ "--deny-warnings" ];
+            includes = [
+              "*.js"
+              "*.mjs"
+              "*.cjs"
+              "*.ts"
+            ];
           };
           formatter.tofu = {
             command = "tofu";
