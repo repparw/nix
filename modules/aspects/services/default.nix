@@ -98,9 +98,13 @@
     ];
 
     nixos =
-      { config, ... }:
+      { config, lib, ... }:
       let
         cfg = config.modules.services;
+        portalMounts = {
+          hdd = cfg.dataDir;
+          seagate = cfg.externalDataDir;
+        };
       in
       {
         config = {
@@ -123,10 +127,11 @@
 
           services.resolved.settings.Resolve.DNSStubListenerExtra = "0.0.0.0";
 
-          fileSystems = {
-            "${cfg.mediaPortalDir}/hdd" = {
+          fileSystems = lib.mapAttrs' (
+            name: device:
+            lib.nameValuePair "${cfg.mediaPortalDir}/${name}" {
               depends = [ "/" ];
-              device = cfg.dataDir;
+              inherit device;
               fsType = "none";
               options = [
                 "bind"
@@ -136,27 +141,13 @@
                 "x-systemd.idle-timeout=10min"
                 "x-gvfs-notrash"
               ];
-            };
-            "${cfg.mediaPortalDir}/seagate" = {
-              depends = [ "/" ];
-              device = cfg.externalDataDir;
-              fsType = "none";
-              options = [
-                "bind"
-                "nofail"
-                "noauto"
-                "x-systemd.automount"
-                "x-systemd.idle-timeout=10min"
-                "x-gvfs-notrash"
-              ];
-            };
-          };
+            }
+          ) portalMounts;
 
           systemd.tmpfiles.rules = [
             "d ${cfg.mediaPortalDir} 0755 root root - -"
-            "d ${cfg.mediaPortalDir}/hdd 0755 root root - -"
-            "d ${cfg.mediaPortalDir}/seagate 0755 root root - -"
-          ];
+          ]
+          ++ lib.mapAttrsToList (name: _: "d ${cfg.mediaPortalDir}/${name} 0755 root root - -") portalMounts;
         };
       };
   };
