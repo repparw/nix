@@ -255,7 +255,6 @@
     {
       home.packages = [ launcher ];
 
-      # Start after the compositor publishes the display to the user manager.
       systemd.user.services.t3code = {
         Unit.After = [ "graphical-session.target" ];
         Install.WantedBy = lib.mkForce [ "graphical-session.target" ];
