@@ -150,16 +150,6 @@ resource "oci_core_instance" "micro" {
   }
 }
 
-moved {
-  from = oci_core_instance.mu
-  to   = oci_core_instance.micro["mu"]
-}
-
-moved {
-  from = oci_core_instance.iota
-  to   = oci_core_instance.micro["iota"]
-}
-
 # The boot volume itself is intentionally NOT managed as oci_core_boot_volume:
 # the provider requires a `source_details` block that the OCI API never reports
 # for instance-launched boot volumes (oracle/terraform-provider-oci#2422), so
