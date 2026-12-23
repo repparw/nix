@@ -29,16 +29,45 @@
         appUid = 1000;
         owner = toString (userBase + appUid);
         state = "/var/lib/private/wealthfolio";
+        oidc = {
+          enable = true;
+          issuerUrl = config.sops.placeholder.wealthfolioOidcIssuerUrl;
+          clientId = config.sops.placeholder.wealthfolioOidcClientId;
+          clientSecretFile = "/run/wealthfolio-oidc-secret";
+          redirectUrl = "https://${service.hostname}.${cfg.domain}/api/v1/auth/oidc/callback";
+          # A signed-in web session can switch between all profiles.
+          allowedEmails = [ "ubritos@gmail.com" ];
+        };
         keyFile = config.sops.secrets.wealthfolioKey.path;
         backupDir = "/var/lib/wealthfolio-backup/current";
       in
       {
-        sops.secrets = lib.genAttrs [ "wealthfolioKey" "wealthfolioOidcEnv" ] (_: {
-          sopsFile = ../../../secrets + "/${config.networking.hostName}/wealthfolio.sops.yaml";
+        sops.secrets =
+          lib.genAttrs
+            [
+              "wealthfolioKey"
+              "wealthfolioOidcIssuerUrl"
+              "wealthfolioOidcClientId"
+              "wealthfolioOidcClientSecret"
+            ]
+            (_: {
+              sopsFile = ../../../secrets + "/${config.networking.hostName}/wealthfolio.sops.yaml";
+              uid = userBase;
+              mode = "0400";
+              restartUnits = [ "container@wealthfolio.service" ];
+            });
+
+        # Cloudflare assigns these at provisioning. EnvironmentFile overrides
+        # the module's placeholders after sops-nix renders the registration.
+        sops.templates."wealthfolio-oidc.env" = {
           uid = userBase;
           mode = "0400";
           restartUnits = [ "container@wealthfolio.service" ];
-        });
+          content = ''
+            WF_OIDC_ISSUER_URL=${oidc.issuerUrl}
+            WF_OIDC_CLIENT_ID=${oidc.clientId}
+          '';
+        };
 
         systemd.tmpfiles.rules = [ "d ${state} 0700 ${owner} ${owner} -" ];
 
@@ -55,7 +84,11 @@
               isReadOnly = true;
             };
             "/run/wealthfolio-oidc.env" = {
-              hostPath = config.sops.secrets.wealthfolioOidcEnv.path;
+              hostPath = config.sops.templates."wealthfolio-oidc.env".path;
+              isReadOnly = true;
+            };
+            "${oidc.clientSecretFile}" = {
+              hostPath = config.sops.secrets.wealthfolioOidcClientSecret.path;
               isReadOnly = true;
             };
           };
@@ -65,9 +98,7 @@
             port = service.port;
             openFirewall = true;
             secretKeyFile = "/run/wealthfolio-key";
-            # NixOS's wealthfolio module asserts authPasswordHashFile when
-            # authRequired = true; enforce OIDC-only auth via WF_AUTH_REQUIRED below.
-            authRequired = false;
+            inherit oidc;
             authTokenTtlMinutes = 1440;
             corsAllowOrigins = "https://${service.hostname}.${cfg.domain}";
             cookieSecure = "true";
@@ -83,11 +114,7 @@
             systemd.services.wealthfolio = {
               environment = {
                 TZ = "UTC";
-                WF_AUTH_REQUIRED = lib.mkForce "true";
                 WF_MCP_ENABLED = "true";
-                WF_OIDC_REDIRECT_URL = "https://${service.hostname}.${cfg.domain}/api/v1/auth/oidc/callback";
-                # A signed-in web session can switch between all profiles; keep admin-only.
-                WF_OIDC_ALLOWED_EMAILS = "ubritos@gmail.com";
               };
               serviceConfig = {
                 DynamicUser = lib.mkForce false;
