@@ -25,11 +25,9 @@ let
   mkIsYouTubeUrl = schemeRegex: ''
     is_youtube_url() {
       local url="$1" host=""
-      if [[ "$url" =~ ${schemeRegex}([^/?#]+) ]]; then
+      if [[ "$url" =~ ${schemeRegex}([^/?#\\@:]+)(:[0-9]+)?([/?#]|$) ]]; then
         host="''${BASH_REMATCH[1]}"
       fi
-      host="''${host##*@}"
-      host="''${host%%:*}"
       host="''${host,,}"
       case "$host" in
         ${lib.concatStringsSep " | " youTubeHosts}) return 0 ;;
@@ -145,7 +143,7 @@ in
         # profile; music.youtube.com is excluded and falls through to
         # Firefox with every other host.
         urlRouter = pkgs.writeShellScriptBin "url-router" ''
-          ${mkIsYouTubeUrl "^[A-Za-z][A-Za-z0-9+.-]*://"}
+          ${mkIsYouTubeUrl "^https?://"}
 
           for url in "$@"; do
             if is_youtube_url "$url"; then
