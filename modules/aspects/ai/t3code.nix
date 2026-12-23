@@ -223,8 +223,6 @@
           userSettings.providerInstances = providerInstances;
 
           server.enable = true;
-          # Firewall blocks 3773 on LAN/WAN and trusts tailscale0, so --lan
-          # advertises a direct tailnet fallback without LAN exposure.
           server.extraArgs = [ "--lan" ];
         };
 
