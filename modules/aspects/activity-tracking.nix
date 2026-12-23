@@ -1,77 +1,22 @@
 { ... }:
 {
   # Keep the unauthenticated desktop API on loopback. Tailscale terminates
-  # HTTPS and can only reach the Android import handler on its private socket.
+  # HTTPS and mounts only the write-only import endpoint over the tailnet.
   den.aspects.activity-tracking.provides.phone-import.nixos =
+    { config, lib, ... }:
     {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
-    let
-      socket = "/run/aw-phone-import.sock";
-    in
-    {
-      sops.secrets.aw-phone-import = {
-        sopsFile = ../../secrets/alpha/activitywatch.sops.yaml;
-        key = "token";
-      };
-
-      systemd.sockets.aw-phone-import = {
-        wantedBy = [ "sockets.target" ];
-        socketConfig = {
-          ListenStream = socket;
-          SocketMode = "0600";
-          Accept = true;
-          MaxConnections = 4;
-        };
-      };
-
-      systemd.services."aw-phone-import@" = {
-        serviceConfig = {
-          StandardInput = "socket";
-          LoadCredential = "token:${config.sops.secrets.aw-phone-import.path}";
-          ExecStart = "${lib.getExe pkgs.python3} -I ${../scripts/aw-phone-import.py}";
-          DynamicUser = true;
-          ProtectHome = true;
-          RuntimeMaxSec = "20s";
-          IPAddressDeny = "any";
-          IPAddressAllow = "127.0.0.1";
-        };
-      };
-
       systemd.services.aw-phone-https = {
         description = "Serve Android ActivityWatch imports over the tailnet";
         wantedBy = [ "multi-user.target" ];
         wants = [ "tailscaled.service" ];
-        requires = [ "aw-phone-import.socket" ];
-        after = [
-          "tailscaled.service"
-          "aw-phone-import.socket"
-        ];
+        after = [ "tailscaled.service" ];
         serviceConfig = {
-          ExecStart = "${lib.getExe config.services.tailscale.package} serve --https=8444 unix:${socket}";
+          ExecStart = "${lib.getExe config.services.tailscale.package} serve --https=8444 --set-path=/api/0/import http://127.0.0.1:5600/api/0/import";
           Restart = "always";
           RestartSec = "15s";
         };
       };
     };
-
-  perSystem = { pkgs, ... }: {
-    checks.aw-phone-import =
-      pkgs.runCommand "check-aw-phone-import"
-        {
-          nativeBuildInputs = [
-            pkgs.python3
-            pkgs.aw-server-rust
-          ];
-        }
-        ''
-          python3 ${../scripts/aw-phone-import.test.py} ${../scripts/aw-phone-import.py}
-          touch "$out"
-        '';
-  };
 
   den.aspects.activity-tracking.homeManager =
     { lib, pkgs, ... }:
