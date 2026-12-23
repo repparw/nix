@@ -101,14 +101,13 @@ test('all successful checks pass and invalid or empty selections cannot pass sil
 test('a nixpkgs update builds active replacements on their native runners', () => {
   const event = {
     eventName: 'pull_request', paths: ['flake.lock'], inputChanged: name => name === 'nixpkgs',
-    exists: path => !path.endsWith('/ardia-bin.nix'),
+    exists: path => !path.endsWith('/wpaperd-fix.nix'),
   };
   const [desktop, arm] = extraBuildsForEvent(event);
   assert.equal(desktop.runner, 'ubuntu-24.04');
   assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
   assert.match(desktop.command, /alpha\.config\.modules\.vanta\.package/);
-  assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
-  assert.doesNotMatch(desktop.command, /ardia-bin/);
+  assert.doesNotMatch(desktop.command, /alpha\.pkgs\.wpaperd/);
   assert.equal(arm.runner, 'ubuntu-24.04-arm');
   assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
   assert.match(arm.command, /checks\.aarch64-linux\.t3code-mcp/);
@@ -116,8 +115,8 @@ test('a nixpkgs update builds active replacements on their native runners', () =
 
 test('cleanup builds the replacement even after the fallback file is gone', () => {
   const event = { eventName: 'pull_request', exists: () => false };
-  const [desktop] = extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/ardia-bin.nix'] });
-  assert.match(desktop.command, /alpha\.pkgs\.ardia-bin/);
+  const [desktop] = extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/wpaperd-fix.nix'] });
+  assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
   assert.doesNotMatch(desktop.command, /tasks-org/);
   const hm = extraBuildsForEvent({ ...event, inputChanged: name => name === 'home-manager' });
   assert.deepEqual(hm.map(b => b.runner), ['ubuntu-24.04-arm']);

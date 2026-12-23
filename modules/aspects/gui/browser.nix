@@ -4,34 +4,43 @@
   ...
 }:
 let
-  heliumExtensionIds = [
-    "nngceckbapebfimnlniiiahkandclblb"
+  chromiumExtensionIds = [
+    "nngceckbapebfimnlniiiahkandclblb" # Bitwarden
     "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
   ];
 
-  # YouTube-only extensions (SponsorBlock, DeArrow, ImprovedTube). These
-  # are installed only in the isolated helium-youtube profile through
-  # External Extensions files (see xdg.configFile below), not by the
-  # global policy in /etc/chromium/policies/managed/helium-nixos.json.
-  heliumYouTubeExtensionIds = [
-    "mnjggcdmjocbbbhaepdhchncahnbgone"
-    "enamippconapkdmgfgjchkhakpfinmaj"
-    "bnomihfieiccainjcjblhegjgglakjdd"
+  youTubeExtensionIds = [
+    "mnjggcdmjocbbbhaepdhchncahnbgone" # SponsorBlock
+    "enamippconapkdmgfgjchkhakpfinmaj" # DeArrow
+    "bnomihfieiccainjcjblhegjgglakjdd" # ImprovedTube
   ];
 
+  youTubeHosts = [
+    "youtube.com"
+    "www.youtube.com"
+    "m.youtube.com"
+    "youtu.be"
+  ];
+
+  mkIsYouTubeUrl = schemeRegex: ''
+    is_youtube_url() {
+      local url="$1" host=""
+      if [[ "$url" =~ ${schemeRegex}([^/?#]+) ]]; then
+        host="''${BASH_REMATCH[1]}"
+      fi
+      host="''${host##*@}"
+      host="''${host%%:*}"
+      host="''${host,,}"
+      case "$host" in
+        ${lib.concatStringsSep " | " youTubeHosts}) return 0 ;;
+        *) return 1 ;;
+      esac
+    }
+  '';
+
+  heliumUpdateUrl = "https://update-url-to-be-replaced.qjz9zk";
 in
 {
-  flake-file.inputs.ardia = {
-    url = "github:ardia-browser/ardia";
-    inputs.nixpkgs.follows = "nixpkgs";
-  };
-
-  flake-file.inputs.ardia-hm = {
-    url = "github:DnzzL/ardia-flake";
-    inputs.nixpkgs.follows = "nixpkgs";
-    inputs.home-manager.follows = "home-manager";
-  };
-
   flake-file.inputs.firefox-addons = {
     url = "github:petrkozorezov/firefox-addons-nix";
     inputs.flake-utils.follows = "flake-utils";
@@ -44,10 +53,6 @@ in
   };
 
   perSystem = { pkgs, ... }: {
-    packages = lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-      ardia = inputs.ardia.packages.x86_64-linux.default;
-    };
-
     checks.chromium-policy-mode =
       let
         etc = inputs.self.nixosConfigurations.alpha.config.environment.etc;
@@ -88,11 +93,11 @@ in
         BrowserSignin = 0;
         PasswordManagerEnabled = false;
         ExtensionSettings =
-          lib.genAttrs heliumExtensionIds (_: {
+          lib.genAttrs chromiumExtensionIds (_: {
             installation_mode = "normal_installed";
             # Helium rewrites this Web Store URL to its extension proxy. The
             # Google URL bypasses that rewrite and stalls policy installs.
-            update_url = "https://update-url-to-be-replaced.qjz9zk";
+            update_url = heliumUpdateUrl;
           })
           // {
             # Retire Vimium in existing profiles so both extensions cannot handle the same keys.
@@ -110,11 +115,6 @@ in
         ...
       }:
       let
-        ardiaPackage = inputs.ardia.packages.x86_64-linux.default;
-        ardiaExtensions = [
-          "nngceckbapebfimnlniiiahkandclblb" # Bitwarden
-          "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
-        ];
         heliumPackage =
           (inputs.helium-nix.packages.${pkgs.stdenv.hostPlatform.system}.helium.override {
             flags = config.programs.helium.flags;
@@ -125,10 +125,6 @@ in
               '';
             });
 
-        # Owns the dedicated YouTube Helium --app window. Always launches with
-        # --app=https://www.youtube.com so its Wayland app-id stays
-        # chrome-www.youtube.com__-Default (niri rule + ndrop matching), and
-        # navigates later watch URLs in place over CDP (--remote-debugging-port=0).
         heliumYouTube = pkgs.writeShellApplication {
           name = "helium-youtube";
           runtimeInputs = [
@@ -140,105 +136,7 @@ in
             pkgs.sqlite
             pkgs.websocat
           ];
-          text = ''
-            profile_dir="''${XDG_CONFIG_HOME:-$HOME/.config}/helium-youtube"
-            home_url="https://www.youtube.com"
-            app_id="chrome-www.youtube.com__-Default"
-
-            if [[ "''${1:-}" == "--setup" ]]; then
-              exec helium --user-data-dir="$profile_dir" chrome://extensions
-            fi
-
-            url=""
-            for arg in "$@"; do
-              case "$arg" in
-                --app=*) url="''${arg#--app=}" ;;
-                -*) ;;
-                *) url="$arg" ;;
-              esac
-            done
-
-            if [[ -n "$url" ]]; then
-              host=""
-              if [[ "$url" =~ ^https?://([^/?#]+) ]]; then
-                host="''${BASH_REMATCH[1]}"
-              fi
-              host="''${host##*@}"
-              host="''${host%%:*}"
-              host="''${host,,}"
-              case "$host" in
-                youtube.com | www.youtube.com | m.youtube.com | youtu.be) ;;
-                *)
-                  printf 'helium-youtube: refusing non-YouTube URL: %s\n' "$url" >&2
-                  exit 2
-                  ;;
-              esac
-            fi
-
-            get_ws_url() {
-              local port
-              [[ -r "$profile_dir/DevToolsActivePort" ]] || return 1
-              read -r port < "$profile_dir/DevToolsActivePort" || return 1
-              [[ "$port" =~ ^[0-9]+$ ]] || return 1
-              curl -fsS --max-time 1 "http://127.0.0.1:$port/json/list" 2>/dev/null \
-                | jq -re '(map(select(.type == "page" and (.url | contains("youtube.com"))))[0] // map(select(.type == "page"))[0]).webSocketDebuggerUrl // empty' 2>/dev/null
-            }
-
-            focus_window() {
-              ndrop -F -c "$app_id" true >/dev/null 2>&1 || true
-            }
-
-            navigate() {
-              local ws="$1" target="$2" payload reply
-              payload=$(jq -nc --arg url "$target" '{id: 1, method: "Page.navigate", params: {url: $url}}')
-              reply=$(printf '%s\n' "$payload" | websocat -1 --text --no-close "$ws" 2>/dev/null) || return 1
-              [[ -n "$reply" ]] || return 1
-              jq -e '(.error == null) and (.result.errorText == null)' <<<"$reply" >/dev/null 2>&1
-            }
-
-            if ws=$(get_ws_url); then
-              if [[ -z "$url" ]]; then
-                focus_window
-                exit 0
-              fi
-              if navigate "$ws" "$url"; then
-                focus_window
-                exit 0
-              fi
-              echo "helium-youtube: navigation failed" >&2
-              exit 3
-            fi
-
-            if [[ -z "$url" && -r "$profile_dir/Default/History" ]]; then
-              url=$(sqlite3 -readonly "$profile_dir/Default/History" \
-                "SELECT url FROM urls
-                 WHERE (url LIKE 'https://www.youtube.com/%' OR url LIKE 'https://m.youtube.com/%' OR url LIKE 'https://youtube.com/%')
-                   AND url NOT LIKE 'https://www.youtube.com/signin%'
-                   AND url NOT LIKE 'https://www.youtube.com/logout%'
-                 ORDER BY last_visit_time DESC LIMIT 1;" 2>/dev/null || true)
-              if [[ -n "$url" ]]; then
-                url=$(jq -rn --arg u "$url" '$u | sub("&t=[^&#]*"; "") | sub("\\?t=[^&#]*&"; "?") | sub("\\?t=[^&#]*(?=#|$)"; "")')
-              fi
-            fi
-
-            rm -f "$profile_dir/DevToolsActivePort"
-            nohup helium --user-data-dir="$profile_dir" --app="$home_url" --remote-debugging-port=0 >/dev/null 2>&1 &
-
-            if [[ -z "$url" || "''${url%/}" == "$home_url" ]]; then
-              exit 0
-            fi
-
-            for _ in $(seq 1 60); do
-              if ws=$(get_ws_url) && navigate "$ws" "$url"; then
-                focus_window
-                exit 0
-              fi
-              sleep 0.25
-            done
-
-            echo "helium-youtube: timed out waiting for YouTube window" >&2
-            exit 3
-          '';
+          text = mkIsYouTubeUrl "^https?://" + builtins.readFile ../../scripts/helium-youtube.sh;
         };
 
         # Default handler for http/https links opened by other apps
@@ -247,24 +145,26 @@ in
         # profile; music.youtube.com is excluded and falls through to
         # Firefox with every other host.
         urlRouter = pkgs.writeShellScriptBin "url-router" ''
+          ${mkIsYouTubeUrl "^[A-Za-z][A-Za-z0-9+.-]*://"}
+
           for url in "$@"; do
-            host=""
-            if [[ $url =~ ^[A-Za-z][A-Za-z0-9+.-]*://([^/?#]+) ]]; then
-              host="''${BASH_REMATCH[1]}"
+            if is_youtube_url "$url"; then
+              ${heliumYouTube}/bin/helium-youtube "$url"
+            else
+              nohup firefox "$url" >/dev/null 2>&1 &
             fi
-            host="''${host##*@}"
-            host="''${host%%:*}"
-            host="''${host,,}"
-            case "$host" in
-              youtube.com | www.youtube.com | m.youtube.com | youtu.be)
-                ${heliumYouTube}/bin/helium-youtube "$url"
-                ;;
-              *)
-                nohup firefox "$url" >/dev/null 2>&1 &
-                ;;
-            esac
           done
         '';
+
+        browserDesktopEntryDefaults = {
+          genericName = "Web Browser";
+          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
+          terminal = false;
+          categories = [
+            "Network"
+            "WebBrowser"
+          ];
+        };
 
         hasStylix = config.lib ? stylix;
         readerColors = if hasStylix then config.lib.stylix.colors.withHashtag else null;
@@ -335,10 +235,7 @@ in
             + builtins.readFile ./tridactyl-reader.css;
       in
       {
-        imports = [
-          inputs.helium-nix.homeModules.default
-          inputs.ardia-hm.homeModules.default
-        ];
+        imports = [ inputs.helium-nix.homeModules.default ];
 
         # Keep bookmarks, preferences and sessions without cookies or tracking databases.
         home.backup.paths = [
@@ -348,7 +245,7 @@ in
           ".config/net.imput.helium/Local State"
         ];
 
-        home.packages = lib.optional (pkgs.stdenv.hostPlatform.system == "x86_64-linux") ardiaPackage ++ [
+        home.packages = [
           (pkgs.writeShellScriptBin "helium-ecoportal" ''
             exec ${heliumPackage}/bin/helium \
               --user-data-dir="''${XDG_CONFIG_HOME:-$HOME/.config}/helium-ecoportal" \
@@ -378,51 +275,33 @@ in
           '')
         ];
 
-        xdg.desktopEntries.helium-ecoportal = {
+        xdg.desktopEntries.helium-ecoportal = browserDesktopEntryDefaults // {
           name = "Helium (ecoPortal)";
-          genericName = "Web Browser";
           comment = "Isolated Helium profile for ecoPortal work";
           exec = "helium-ecoportal %U";
-          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
-          terminal = false;
-          categories = [
-            "Network"
-            "WebBrowser"
-          ];
           settings.StartupWMClass = "helium-ecoportal";
         };
 
-        xdg.desktopEntries.helium-youtube = {
+        xdg.desktopEntries.helium-youtube = browserDesktopEntryDefaults // {
           name = "Helium (YouTube)";
-          genericName = "Web Browser";
           comment = "Isolated Helium profile for YouTube";
           exec = "helium-youtube %U";
-          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
-          terminal = false;
-          categories = [
-            "Network"
-            "WebBrowser"
-          ];
           # The launcher always creates the window with --app=https://www.youtube.com,
           # so Chromium derives this app-id for it.
-          settings.StartupWMClass = "chrome-www.youtube.com__-Default";
+          settings = {
+            StartupWMClass = "chrome-www.youtube.com__-Default";
+            NoDisplay = "true";
+          };
           actions.setup = {
             name = "Set up Helium and manage YouTube extensions";
             exec = "helium-youtube --setup";
           };
         };
 
-        xdg.desktopEntries.url-router = {
+        xdg.desktopEntries.url-router = browserDesktopEntryDefaults // {
           name = "URL Router";
-          genericName = "Web Browser";
           comment = "Route YouTube links to isolated Helium, other links to Firefox";
           exec = "${urlRouter}/bin/url-router %U";
-          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
-          terminal = false;
-          categories = [
-            "Network"
-            "WebBrowser"
-          ];
           mimeType = [
             "x-scheme-handler/http"
             "x-scheme-handler/https"
@@ -444,10 +323,10 @@ in
         # install only there. The placeholder update URL mirrors the
         # global policy above.
         xdg.configFile =
-          lib.genAttrs (map (id: "helium-youtube/External Extensions/${id}.json") heliumYouTubeExtensionIds)
+          lib.genAttrs (map (id: "helium-youtube/External Extensions/${id}.json") youTubeExtensionIds)
             (_: {
               text = builtins.toJSON {
-                external_update_url = "https://update-url-to-be-replaced.qjz9zk";
+                external_update_url = heliumUpdateUrl;
               };
             });
 
@@ -658,25 +537,6 @@ in
                   default = "google";
                 };
               };
-            };
-          };
-
-          ardia = lib.mkIf (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-            enable = true;
-            # The module overrides commandLineArgs, which the official flake does
-            # not accept. Install it directly and use its CLI for space sync.
-            package = null;
-            sync.cli = lib.getExe ardiaPackage;
-
-            # Keep each space on its own Chromium profile. Space sync prompts
-            # for missing extensions once command-line control is enabled.
-            spaces = {
-              Personal = {
-                default = true;
-                extensions = ardiaExtensions;
-              };
-              ecoPortal.extensions = ardiaExtensions;
-              YouTube.extensions = ardiaExtensions ++ heliumYouTubeExtensionIds;
             };
           };
 

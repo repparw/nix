@@ -251,7 +251,7 @@ in
                 exit 1
               fi
               if ! test -s /sysroot/persist/etc/machine-id \
-                || ! test -s /sysroot/persist/etc/ssh/ssh_host_ed25519_key \
+                || ! test -s /sysroot/persist/etc/ssh/ssh_host_mldsa44_ed25519_key \
                 || ! test -d /sysroot/persist/var/lib/nixos \
                 || ! test -f /sysroot/persist/.host-persistence-ready \
                 || ! test "$(${pkgs.coreutils}/bin/cat /sysroot/persist/.host-persistence-ready)" = ${lib.escapeShellArg config.networking.hostName} \
