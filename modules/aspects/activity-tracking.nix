@@ -1,8 +1,6 @@
 { ... }:
 {
-  # Keep the unauthenticated desktop API on loopback. Tailscale terminates
-  # HTTPS and mounts only the write-only import endpoint over the tailnet.
-  den.aspects.activity-tracking.provides.phone-import.nixos =
+  den.aspects.activity-tracking.provides.to-hosts.nixos =
     { config, lib, ... }:
     {
       systemd.services.aw-phone-https = {

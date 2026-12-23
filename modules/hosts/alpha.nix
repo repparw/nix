@@ -13,7 +13,6 @@
       den.aspects.monitoring
       den.aspects.notifications
       den.aspects.workstation
-      den.aspects.activity-tracking._.phone-import
       den.aspects.nixos-services._.firmware
       den.aspects.nixos-services._.coredump-watch
       den.aspects.nixos-services._.free-model-watch
