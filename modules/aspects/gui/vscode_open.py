@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 import os
 import posixpath
 import re
@@ -10,170 +9,47 @@ MOSH = "@mosh@"
 NVIM = "@nvim@"
 TERMINAL_EXEC = "@terminalExec@"
 
-SSH_REMOTE_PREFIX = "ssh-remote+"
-LINE_COL_RE = re.compile(r"^(.+):(\d+):(\d+)$")
-LINE_ONLY_RE = re.compile(r"^(.+):(\d+)$")
+if len(sys.argv) != 2:
+    sys.exit("usage: vscode-open <vscode://...>")
 
+u = urlsplit(sys.argv[1])
+if u.scheme.lower() != "vscode":
+    sys.exit(f"unsupported scheme: {u.scheme!r}")
 
-@dataclass(frozen=True)
-class LocalTarget:
-    path: str
-    line: int | None = None
-    col: int | None = None
+if u.netloc.lower() == "file" and u.path:
+    host, raw = None, u.path
+elif u.netloc.lower() == "vscode-remote" and (
+    m := re.fullmatch(r"/+ssh-remote\+([^/]+)/(.*)", u.path)
+):
+    host = unquote(m[1])
+    if not host or host.startswith("-") or re.search(r"[\s\x00-\x1f\x7f]", host):
+        sys.exit(f"invalid SSH target: {host!r}")
+    raw = "/" + m[2]
+else:
+    sys.exit(f"unsupported vscode:// URI: {sys.argv[1]!r}")
 
+path = re.sub(r"^/+", "/", "/" + unquote(raw))
+if "\x00" in path:
+    sys.exit("path must not contain NUL bytes")
 
-@dataclass(frozen=True)
-class RemoteTarget:
-    host: str
-    path: str
-    line: int | None = None
-    col: int | None = None
+pos = []
+if m := re.match(r"^(.*?[^/]):(\d+)(?::(\d+))?$", path):
+    path, line, col = m[1], m[2], m[3]
+    pos = [f"+call cursor({line},{col})" if col else f"+{line}"]
 
+path = path.rstrip("/") or "/"
+d, f = posixpath.dirname(path) or "/", posixpath.basename(path)
 
-Target = LocalTarget | RemoteTarget
-
-
-def _has_control_or_nul(value: str) -> bool:
-    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
-
-
-def _split_line_col(path: str) -> tuple[str, int | None, int | None]:
-    for pattern in (LINE_COL_RE, LINE_ONLY_RE):
-        match = pattern.match(path)
-        if match and not match.group(1).endswith("/"):
-            base = match.group(1)
-            line = int(match.group(2))
-            col = int(match.group(3)) if len(match.groups()) == 3 else None
-            return base, line, col
-    return path, None, None
-
-
-def _normalize_path(raw_path: str) -> tuple[str, int | None, int | None]:
-    decoded = unquote(raw_path)
-    if "\x00" in decoded:
-        raise ValueError("path must not contain NUL bytes")
-    if not decoded.startswith("/"):
-        decoded = "/" + decoded
-    decoded = re.sub(r"^/+", "/", decoded)
-    path, line, col = _split_line_col(decoded)
-    if path != "/":
-        path = path.rstrip("/") or "/"
-    return path, line, col
-
-
-def parse_vscode_uri(uri: str) -> Target:
-    parts = urlsplit(uri)
-    if parts.scheme.lower() != "vscode":
-        raise ValueError(f"unsupported URL scheme: {parts.scheme!r}")
-
-    netloc = parts.netloc.lower()
-    if netloc == "file":
-        if not parts.path:
-            raise ValueError("missing path in vscode://file URL")
-        path, line, col = _normalize_path(parts.path)
-        return LocalTarget(path=path, line=line, col=col)
-
-    if netloc == "vscode-remote":
-        stripped = parts.path.lstrip("/")
-        authority, sep, raw_path = stripped.partition("/")
-        if not authority.startswith(SSH_REMOTE_PREFIX):
-            raise ValueError(f"unsupported remote authority: {authority!r}")
-        if not sep:
-            raise ValueError("missing path in vscode-remote URL")
-
-        host = unquote(authority[len(SSH_REMOTE_PREFIX) :])
-        if (
-            not host
-            or host.startswith("-")
-            or _has_control_or_nul(host)
-            or any(ch.isspace() for ch in host)
-        ):
-            raise ValueError(f"invalid SSH target: {host!r}")
-
-        path, line, col = _normalize_path("/" + raw_path)
-        return RemoteTarget(host=host, path=path, line=line, col=col)
-
-    raise ValueError(f"unsupported vscode:// host: {parts.netloc!r}")
-
-
-def _nvim_args(file_arg: str, line: int | None, col: int | None) -> list[str]:
-    args: list[str] = []
-    if line is not None:
-        if col is not None:
-            args.append(f"+call cursor({line},{col})")
-        else:
-            args.append(f"+{line}")
-    args.extend(["--", file_arg])
-    return args
-
-
-def build_remote_shell_command(path: str, line: int | None, col: int | None) -> str:
-    pos_args = ""
-    if line is not None:
-        cursor = f"+call cursor({line},{col})" if col is not None else f"+{line}"
-        pos_args = f" {shlex.quote(cursor)}"
-    return (
-        f"p={shlex.quote(path)}; "
-        'if [ -d "$p" ]; then cd -- "$p" && exec nvim .; '
-        'else case "$p" in */*) d=${p%/*}; f=${p##*/} ;; *) d=.; f=$p ;; esac; '
-        '[ -n "$d" ] || d=/; '
-        f'cd -- "$d" && exec nvim{pos_args} -- "$f"; fi'
+if host:
+    q = shlex.quote
+    nvim = shlex.join(["nvim", *pos, "--", f])
+    sh = (
+        f"if [ -d {q(path)} ]; then cd -- {q(path)} && exec nvim .; "
+        f"else cd -- {q(d)} && exec {nvim}; fi"
     )
+    cmd = [TERMINAL_EXEC, "--", MOSH, "--", host, "sh", "-lc", sh]
+else:
+    wd, args = (path, ["."]) if os.path.isdir(path) else (d, [*pos, "--", f])
+    cmd = [TERMINAL_EXEC, f"--dir={wd}", "--", NVIM, *args]
 
-
-def build_command(
-    target: Target,
-    *,
-    mosh: str = MOSH,
-    nvim: str = NVIM,
-    terminal_exec: str = TERMINAL_EXEC,
-    isdir=os.path.isdir,
-) -> list[str]:
-    if isinstance(target, RemoteTarget):
-        remote_cmd = build_remote_shell_command(target.path, target.line, target.col)
-        return [terminal_exec, "--", mosh, "--", target.host, "sh", "-lc", remote_cmd]
-
-    if isdir(target.path):
-        workdir, file_arg, line, col = target.path, ".", None, None
-    else:
-        workdir = posixpath.dirname(target.path) or "/"
-        file_arg = posixpath.basename(target.path)
-        line, col = target.line, target.col
-
-    return [
-        terminal_exec,
-        f"--dir={workdir}",
-        "--",
-        nvim,
-        *_nvim_args(file_arg, line, col),
-    ]
-
-
-def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-    dry_run = False
-    if args and args[0] == "--dry-run":
-        dry_run = True
-        args = args[1:]
-
-    if len(args) != 1:
-        print("usage: vscode-open [--dry-run] <vscode://...>", file=sys.stderr)
-        return 2
-
-    try:
-        target = parse_vscode_uri(args[0])
-        command = build_command(target)
-    except ValueError as exc:
-        print(f"vscode-open: {exc}", file=sys.stderr)
-        return 1
-
-    if dry_run:
-        print(shlex.join(command))
-        return 0
-
-    os.execv(command[0], command)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+os.execv(cmd[0], cmd)
