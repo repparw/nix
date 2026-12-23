@@ -1,9 +1,20 @@
 { lib, ... }:
 {
   den.aspects.edge-tunnel.nixos =
-    { config, ... }:
+    { config, pkgs, ... }:
     let
       tunnelPort = "8443";
+      cfg = config.modules.services;
+      servicesLib = import ../_services/lib.nix { inherit lib pkgs; };
+      # Match Traefik's exact destinations, including remote and loopback backends.
+      backend =
+        name: "${servicesLib.serviceAddress cfg config name} . ${toString cfg.definitions.${name}.port}";
+      protectedBackends = map backend [
+        "paperless"
+        "miniflux"
+        "market-desk"
+        "prowlarr"
+      ];
     in
     {
       sops.secrets.cloudflareRemoteTunnelToken = {
@@ -44,12 +55,13 @@
             type filter hook output priority filter; policy accept;
             ip daddr 127.0.0.1 tcp dport ${tunnelPort} meta skuid "cloudflared" accept
             ip daddr 127.0.0.1 tcp dport ${tunnelPort} reject with tcp reset
+            ip daddr . tcp dport { ${lib.concatStringsSep ", " protectedBackends} } meta skuid != "traefik" reject with tcp reset
           }
         '';
       };
-      # The build sandbox lacks the host's passwd entry. Only edit the check copy.
+      # The build sandbox lacks the host's passwd entries. Only edit the check copy.
       networking.nftables.preCheckRuleset = ''
-        sed -i 's/meta skuid "cloudflared"/meta skuid 0/g' ruleset.conf
+        sed -i 's/skuid "cloudflared"/skuid 0/g; s/skuid != "traefik"/skuid != 1/g' ruleset.conf
       '';
 
       services.traefik.staticConfigOptions.entryPoints.tunnel = {
