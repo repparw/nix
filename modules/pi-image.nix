@@ -23,7 +23,7 @@ let
             systemd.timers.nixos-upgrade.enable = false;
             modules.persistence.mutableAccounts = lib.mkForce false;
             users.mutableUsers = lib.mkForce false;
-            environment.persistence."/persist".files = lib.mkForce [ "/etc/machine-id" ];
+            modules.persistence.persistRandomSeed = false;
           }
         )
       ];

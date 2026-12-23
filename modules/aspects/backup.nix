@@ -22,6 +22,7 @@
       in
       {
         options.home.backup = {
+          requiredDirectories = homePaths "Home-relative directories that must exist and must not be symlinks.";
           paths = homePaths "Files and directories relative to the user's home for hosts with selective backups.";
           excludes = homePaths "Home-relative Restic exclusion patterns for hosts with selective backups.";
         };
@@ -90,14 +91,26 @@
       in
       {
         options.modules.backup = {
+          liveHome = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = "Select home backup paths directly from the live home directory instead of a host-managed snapshot.";
+          };
           retentionArgs = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [
+              # Path lists vary with optional files. Keep named recovery checkpoints separate.
+              "--group-by host,tags"
               "--keep-daily 7"
               "--keep-weekly 4"
               "--keep-monthly 12"
             ];
             description = "Restic forget arguments, applied only after a complete export and successful upload.";
+          };
+          requiredServiceDatabases = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            description = "SQLite files relative to ~/services that must be snapshotted before publishing.";
           };
           exports = lib.mkOption {
             description = "Native export units run before the scheduled or manual offsite backup.";
@@ -117,7 +130,7 @@
                   statusFile = lib.mkOption {
                     type = lib.types.nullOr lib.types.str;
                     default = null;
-                    description = "Optional producer quality report; degraded exports must not count as complete.";
+                    description = "Optional SQLite snapshot manifest validated after the unit finishes.";
                   };
                 };
               }
@@ -142,6 +155,16 @@
             default = [ ];
           };
         };
+        config.modules.persistence.directories = [
+          {
+            directory = "/var/lib/backup-exports";
+            mode = "0700";
+          }
+          {
+            directory = "/var/lib/host-recovery";
+            mode = "0700";
+          }
+        ];
         config.systemd.services.restic-backups-offsite = mkBackupHooks "offsite";
         config.systemd.services.restic-backups-claro = lib.mkIf (config.services.restic.backups ? claro) (
           mkBackupHooks "claro"
@@ -151,22 +174,63 @@
         );
       };
 
+    provides.services.nixos =
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
+      let
+        source = "${config.users.users.repparw.home}/services";
+        state = "/var/lib/services-backup";
+      in
+      {
+        modules.backup = {
+          paths = [ state ];
+          exports.services = {
+            unit = "services-backup.service";
+            statusFile = "${state}/current/manifest.json";
+          };
+        };
+        systemd.services.services-backup = {
+          description = "Stage service files and consistent SQLite snapshots for Restic";
+          path = [ pkgs.sqlite ];
+          serviceConfig = {
+            Type = "oneshot";
+            StateDirectory = "services-backup";
+            StateDirectoryMode = "0700";
+            UMask = "0077";
+          };
+          script = ''
+            exec ${lib.getExe pkgs.python3} ${../scripts/backup}/backup_tree.py \
+              ${lib.escapeShellArgs (
+                [
+                  source
+                  state
+                ]
+                ++ config.modules.backup.requiredServiceDatabases
+              )}
+          '';
+        };
+      };
+
     provides.restic = {
       nixos =
         {
           config,
           pkgs,
           lib,
+          options,
           ...
         }:
         let
           bcfg = config.modules.backup;
-          driveRclone = pkgs.writeShellScript "restic-rclone" ''
-            exec ${lib.getExe pkgs.python3} ${../scripts/restic-rclone.py} \
-              ${lib.escapeShellArg config.sops.templates."rclone.conf".path} ${lib.getExe pkgs.rclone} "$@"
+          driveRclone = pkgs.writeShellScriptBin "rclone" ''
+            exec ${lib.getExe pkgs.python3} ${../scripts/restic-rclone.py} ${lib.getExe pkgs.rclone} "$@"
           '';
-          rcloneOptions = program: [
-            "rclone.program=${program}"
+          rcloneOptions = package: [
+            "rclone.program=${package}/bin/rclone"
             "rclone.connections=2"
           ];
           repository =
@@ -174,8 +238,58 @@
               bcfg.repository
             else
               "rclone:gd-crypt:restic/${config.networking.hostName}";
+          hasHomeBackup = bcfg.liveHome && (options ? home-manager) && (config.home-manager.users ? repparw);
+          home = config.users.users.repparw.home;
+          homeBackup = config.home-manager.users.repparw.home.backup;
+          liveHomeFilesFrom = import ../_home-backup.nix {
+            inherit lib pkgs home;
+            inherit (homeBackup) paths requiredDirectories;
+          };
         in
         {
+          modules.backup = {
+            paths = [
+              "/etc"
+              "/boot"
+              "/root"
+              "/var/lib/nixos"
+              "/var/lib/nixos-containers"
+              "/var/lib/systemd/timers"
+              "/var/lib/host-recovery"
+            ]
+            ++ lib.filter (path: lib.hasPrefix "/boot/" path) (
+              lib.attrNames (
+                lib.filterAttrs (
+                  _: fs:
+                  lib.elem fs.fsType [
+                    "ext4"
+                    "vfat"
+                    "btrfs"
+                    "xfs"
+                  ]
+                ) config.fileSystems
+              )
+            )
+            ++ lib.optional config.services.traefik.enable "/var/lib/traefik";
+            excludes = [
+              "**/.cache/**"
+              "**/node_modules/**"
+              "**/.direnv/**"
+              "**/__pycache__/**"
+            ]
+            ++ map (path: "/var/lib/nixos-containers/*/${path}") [
+              "nix"
+              "proc"
+              "sys"
+              "dev"
+              "run"
+              "tmp"
+            ]
+            ++ lib.optionals hasHomeBackup (map (suffix: "${home}/${suffix}") homeBackup.excludes);
+          };
+
+          systemd.tmpfiles.rules = [ "d /var/lib/host-recovery 0700 root root -" ];
+
           sops.secrets = {
             resticPassword = {
               sopsFile = ../../secrets/backup.sops.yaml;
@@ -217,17 +331,17 @@
             '';
           };
 
-          # The wrapper also checks the mount at runtime, including for manual restores.
           systemd.services.restic-backups-offsite.unitConfig.RequiresMountsFor = lib.mkDefault "/persist";
           systemd.services.restic-backups-claro.after = [ "restic-backups-offsite.service" ];
 
           services.restic.backups.offsite = {
             inherit repository;
             passwordFile = config.sops.secrets.resticPassword.path;
-            rcloneConfigFile = "/persist/restic-rclone/rclone.conf";
+            rcloneConfigFile = config.sops.templates."rclone.conf".path;
             initialize = true;
             inhibitsSleep = true;
             paths = bcfg.paths;
+            dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
             exclude = [
               "**/cache/**"
               "**/Cache/**"
@@ -241,6 +355,7 @@
               "**/Service Worker/**"
             ]
             ++ bcfg.excludes;
+            extraBackupArgs = [ "--one-file-system" ];
             extraOptions = rcloneOptions driveRclone;
             pruneOpts = lib.optionals (bcfg.exports == { }) bcfg.retentionArgs;
             checkOpts = [ "--read-data-subset=5%" ];
@@ -255,13 +370,13 @@
             inherit (config.services.restic.backups.offsite)
               exclude
               passwordFile
+              rcloneConfigFile
               initialize
               inhibitsSleep
               extraBackupArgs
               checkOpts
               ;
-            rcloneConfigFile = config.sops.templates."rclone.conf".path;
-            extraOptions = rcloneOptions (lib.getExe pkgs.rclone);
+            extraOptions = rcloneOptions pkgs.rclone;
             # Avoid inheriting offsite's report or creating a Claro submodule
             # on hosts where the Claro backup is not configured.
             paths =
@@ -269,6 +384,7 @@
                 path: path != "/var/lib/backup-exports/offsite.json"
               ) config.services.restic.backups.offsite.paths
               ++ lib.optionals (bcfg.exports != { }) [ "/var/lib/backup-exports/claro.json" ];
+            dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
             repository = "rclone:claro:restic/${config.networking.hostName}";
             pruneOpts = lib.optionals (bcfg.exports == { }) bcfg.retentionArgs;
             timerConfig = {
@@ -279,17 +395,19 @@
           };
 
           systemd.services.restic-size-report = {
-            description = "Report offsite restic repository size to Discord";
             unitConfig.RequiresMountsFor = "/persist";
+            description = "Report offsite restic repository size to Discord";
             after = [ "network-online.target" ];
             wants = [ "network-online.target" ];
             path = [
+              driveRclone
               pkgs.restic
               pkgs.jq
               pkgs.curl
               pkgs.gawk
             ];
             environment = {
+              RCLONE_CONFIG = config.sops.templates."rclone.conf".path;
               RESTIC_PASSWORD_FILE = config.sops.secrets.resticPassword.path;
             };
             serviceConfig = {
@@ -299,7 +417,7 @@
             script =
               let
                 discordNotify =
-                  (import ../_services/lib.nix { inherit lib pkgs; }).mkDiscordNotify pkgs
+                  (import ../_services/lib.nix { inherit lib pkgs; }).mkDiscordNotify
                     config.modules.services.discordChannelId;
               in
               ''
@@ -307,12 +425,12 @@
                 repo="rclone:gd-crypt:restic/$host"
                 rclone_remote="gd-crypt:restic/$host"
 
-                size_json=$(${driveRclone} size "$rclone_remote" --json)
+                size_json=$(rclone size "$rclone_remote" --json)
                 bytes=$(jq -r .bytes <<<"$size_json")
                 objects=$(jq -r .count <<<"$size_json")
                 gib=$(awk -v b="$bytes" 'BEGIN{printf "%.1f", b/1073741824}')
 
-                snaps=$(RESTIC_REPOSITORY="$repo" ${lib.getExe pkgs.restic} -o rclone.program=${driveRclone} snapshots --json | jq length)
+                snaps=$(RESTIC_REPOSITORY="$repo" ${lib.getExe pkgs.restic} snapshots --json | jq length)
 
                 ${lib.getExe discordNotify} post \
                   "*$host* offsite: ''${gib} GiB across $snaps snapshots ($objects objects)" >/dev/null || true
@@ -331,15 +449,23 @@
     };
   };
   perSystem =
-    { pkgs, lib, ... }:
+    { pkgs, ... }:
     {
-      checks.backup-exports =
-        pkgs.runCommand "backup-exports" { nativeBuildInputs = [ pkgs.python3 ]; }
+      checks.service-backup =
+        pkgs.runCommand "service-backup"
+          {
+            nativeBuildInputs = [
+              pkgs.python3
+              pkgs.restic
+              pkgs.sqlite
+            ];
+          }
           ''
-            PYTHONDONTWRITEBYTECODE=1 python3 ${../_tests/backup-exports.py} ${../scripts/prepare-backup-exports.py}
-            python3 ${../_tests/restic-rclone.py} ${../scripts/restic-rclone.py} ${lib.getExe pkgs.rclone}
+            export PYTHONPATH=${../scripts/backup}
+            python3 -B ${../_tests/service-backup.py}
             touch "$out"
           '';
-    };
 
+      checks.backup-exports = import ../_tests/backup-exports.nix { inherit pkgs; };
+    };
 }

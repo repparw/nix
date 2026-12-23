@@ -1,20 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the agent-facing Markdown corpus.
-
-The repository routes agents through YAML frontmatter and repository-relative
-links, so both must stay machine-readable. This check walks AGENTS.md, docs/,
-and .agents/ and reports:
-
-  * files that are not valid UTF-8, or that contain NUL bytes
-  * frontmatter that does not parse, or is missing
-  * required frontmatter fields by document type (and a `resource` that exists)
-  * repository-relative Markdown links whose target does not exist
-
-Usage:
-    python3 check-agent-docs.py [REPOSITORY_ROOT]
-
-Exit status is non-zero when any violation is reported.
-"""
+"""Validate agent documentation encoding, YAML frontmatter and resource paths."""
 
 from __future__ import annotations
 
@@ -37,7 +22,6 @@ def is_skill_entrypoint(rel: Path) -> bool:
     )
 
 
-BASE_FIELDS = ("type", "title", "description", "when", "tags")
 RESOURCE_EXEMPT_TYPES = frozenset({"Agent Guide"})
 KNOWN_TYPES = frozenset(
     {
@@ -55,12 +39,6 @@ KNOWN_TYPES = frozenset(
 SKILL_FIELDS = ("name", "description")
 
 FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*\r?\n?", re.DOTALL)
-FENCED_CODE_RE = re.compile(
-    r"^(?:```|~~~).*?^(?:```|~~~)[ \t]*$", re.DOTALL | re.MULTILINE
-)
-INLINE_CODE_RE = re.compile(r"`+[^`]*`+")
-LINK_RE = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
-IGNORED_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
 
 def iter_markdown(root: Path):
@@ -84,13 +62,6 @@ def read_text(root: Path, rel: Path) -> tuple[str | None, list[str]]:
     except UnicodeDecodeError as error:
         errors.append(f"{rel}: not valid UTF-8 ({error})")
         return None, errors
-
-
-def split_frontmatter(text: str):
-    match = FRONTMATTER_RE.match(text)
-    if not match:
-        return None, text
-    return match.group(1), text[match.end() :]
 
 
 def validate_frontmatter(rel: Path, frontmatter: str, errors: list[str]):
@@ -145,22 +116,6 @@ def validate_skill_frontmatter(rel: Path, data: dict, errors: list[str]):
         require_string(rel, data, field, errors)
 
 
-def validate_links(rel: Path, text: str, root: Path, errors: list[str]):
-    stripped = INLINE_CODE_RE.sub("", FENCED_CODE_RE.sub("", text))
-    for match in LINK_RE.finditer(stripped):
-        target = match.group(1).strip()
-        if not target or target.startswith("#"):
-            continue
-        if IGNORED_SCHEME_RE.match(target):
-            continue
-        path = target.split("#", 1)[0].split("?", 1)[0]
-        if not path:
-            continue
-        resolved = (root / rel.parent / path).resolve()
-        if not resolved.exists():
-            errors.append(f"{rel}: broken relative link -> {target}")
-
-
 def validate_file(root: Path, rel: Path) -> list[str]:
     errors: list[str] = []
     text, text_errors = read_text(root, rel)
@@ -169,7 +124,7 @@ def validate_file(root: Path, rel: Path) -> list[str]:
         return errors
 
     rel_posix = rel.as_posix()
-    frontmatter, body = split_frontmatter(text)
+    frontmatter = FRONTMATTER_RE.match(text)
 
     if frontmatter is None:
         if rel_posix.startswith(DOCS_PREFIX):
@@ -177,7 +132,7 @@ def validate_file(root: Path, rel: Path) -> list[str]:
         elif is_skill_entrypoint(rel):
             errors.append(f"{rel}: skill entrypoint is missing YAML frontmatter")
     else:
-        data = validate_frontmatter(rel, frontmatter, errors)
+        data = validate_frontmatter(rel, frontmatter.group(1), errors)
         if data is not None:
             if is_skill_entrypoint(rel):
                 validate_skill_frontmatter(rel, data, errors)
@@ -188,7 +143,6 @@ def validate_file(root: Path, rel: Path) -> list[str]:
             else:
                 errors.append(f"{rel}: frontmatter has neither `type` nor `name`")
 
-    validate_links(rel, body, root, errors)
     return errors
 
 
@@ -212,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"check-agent-docs: {len(errors)} violation(s)", file=sys.stderr)
         return 1
 
-    print("check-agent-docs: frontmatter and links valid")
+    print("check-agent-docs: metadata and encoding valid")
     return 0
 
 

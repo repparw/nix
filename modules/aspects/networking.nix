@@ -19,10 +19,7 @@ _: {
         cfg = config.modules.services;
         firewall = config.networking.firewall;
         fixedPorts = rules: rules.allowedTCPPorts ++ rules.allowedUDPPorts;
-        servicePorts =
-          service:
-          lib.optional (!service.container && service.port != null) service.port
-          ++ lib.optional (service.publishedPort != null) service.publishedPort;
+        servicePorts = service: lib.optional (!service.container && service.port != null) service.port;
         localServices = lib.filterAttrs (_: service: service.host == cfg.hostName) cfg.definitions;
         ports =
           fixedPorts firewall
@@ -55,17 +52,8 @@ _: {
                 bits = 384;
               }
               {
-                path = "/etc/ssh/ssh_host_ed25519_key";
-                type = "ed25519";
-              }
-              {
                 path = "/etc/ssh/ssh_host_mldsa44_ed25519_key";
                 type = "mldsa44-ed25519";
-              }
-              {
-                bits = 4096;
-                path = "/etc/ssh/ssh_host_rsa_key";
-                type = "rsa";
               }
             ];
           };
@@ -103,7 +91,7 @@ _: {
         # plain DNS, alpha keeps DoT). TimeoutSec bounds each attempt so a
         # dead session costs ~2s per server instead of 5s — with three
         # upstreams the worst case is ~6s, inside the glance monitor's 10s
-        # check timeout and near the fleet-health probe's 6s budget.
+        # check timeout.
         services.resolved = {
           enable = true;
           settings.Resolve = {

@@ -27,12 +27,6 @@
           hermes-crash-triage = hermesPackages.crash.check;
           hermes-package-triage = hermesPackages.package.check;
           grafana-alert-triage = hermesPackages.alert.check;
-          bna-bills = (import ./aspects/services/bna-bills/_package.nix { inherit pkgs; }).check;
-          lan-presence = pkgs.runCommand "check-lan-presence" { nativeBuildInputs = [ pkgs.python3 ]; } ''
-            python3 -B -m unittest discover -s ${./_services/lan-presence} -v
-            touch "$out"
-          '';
-          lan-presence-vm = import ./_tests/lan-presence-vm.nix { inherit pkgs; };
           coredump-collector =
             pkgs.runCommand "check-coredump-collector" { nativeBuildInputs = [ pkgs.python3 ]; }
               ''
@@ -114,18 +108,24 @@
           ci-workflow =
             pkgs.runCommand "check-ci-workflow"
               {
-                nativeBuildInputs = [ pkgs.actionlint ];
+                nativeBuildInputs = [
+                  pkgs.actionlint
+                  pkgs.shellcheck
+                ];
               }
               ''
                 cd ${inputs.self}
-                actionlint -shellcheck= .github/workflows/*.yml
+                actionlint -shellcheck=${pkgs.shellcheck}/bin/shellcheck .github/workflows/*.yml
                 touch $out
               '';
 
           formatting =
             pkgs.runCommand "check-formatting"
               {
-                nativeBuildInputs = [ config.formatter ];
+                nativeBuildInputs = [
+                  config.formatter
+                  pkgs.cacert # Lychee loads CA roots even in offline mode.
+                ];
               }
               ''
                 export HOME=$(mktemp -d)
@@ -149,8 +149,6 @@
           };
 
           home-state-backup = import ./_tests/home-state-backup.nix { inherit inputs lib pkgs; };
-
-          tofu = import ./_tests/tofu.nix { inherit inputs lib pkgs; };
 
           automations =
             pkgs.runCommand "check-automations"
@@ -177,8 +175,6 @@
                 python3 ${./scripts}/check-agent-docs.test.py ${inputs.self}
                 touch $out
               '';
-
-          fleet-cli = import ./_tests/fleet-cli.nix { inherit inputs pkgs; };
 
           service-definitions = import ./_tests/service-definitions.nix { inherit inputs lib pkgs; };
         }

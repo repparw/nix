@@ -1,5 +1,4 @@
 {
-  den,
   inputs,
   lib,
   ...
@@ -26,7 +25,7 @@
         stateDir = "${cfg.configDir}/free-games-claimer";
         claimer = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.free-games-claimer;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
-        discordNotify = servicesLib.mkDiscordNotify pkgs cfg.discordChannelId;
+        discordNotify = servicesLib.mkDiscordNotify cfg.discordChannelId;
         claimDiff = pkgs.writeText "claim-diff.jq" (builtins.readFile ./free-games-claimer/claim-diff.jq);
 
         claimScript = pkgs.writeShellApplication {
@@ -79,7 +78,7 @@
         ];
 
         systemd.services.free-games-claimer = {
-          description = "Claim free games on Epic and GOG";
+          description = "Claim free games on GOG";
           wants = [ "network-online.target" ];
           after = [ "network-online.target" ];
           unitConfig = {
@@ -90,7 +89,6 @@
             HOME = stateDir;
             FGC_STATE_DIR = stateDir;
             FGC_DATA_DIR = "${stateDir}/data";
-            EG_MOBILE = "0";
             FGC_CHROME_PATH = "${pkgs.chromium}/bin/chromium";
             SHOW = "0";
             WIDTH = "1920";
@@ -99,7 +97,7 @@
             LOGIN_TIMEOUT = "600";
           };
           preStart = ''
-            mkdir -p "$FGC_DATA_DIR/browser" "$FGC_DATA_DIR/screenshots/epic-games/failed" "$FGC_DATA_DIR/screenshots/gog"
+            mkdir -p "$FGC_DATA_DIR/browser" "$FGC_DATA_DIR/screenshots/gog"
           '';
           serviceConfig = {
             Type = "oneshot";

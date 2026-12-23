@@ -9,10 +9,10 @@
     "repo": "NixOS/nixpkgs",
     "pr": 585097
   },
-  "ardia-bin": {
+  "vanta-agent": {
     "input": "nixpkgs",
     "repo": "NixOS/nixpkgs",
-    "pr": 602369
+    "pr": 602811
   },
   "tasks-org": {
     "input": "nixpkgs",

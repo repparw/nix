@@ -1,6 +1,28 @@
 _: {
-  den.aspects.nix.nixos = {
-    programs.nh.enable = true;
+  den.aspects.nix.nixos = { pkgs, ... }: {
+    programs.nh = {
+      enable = true;
+      package = pkgs.symlinkJoin {
+        name = "nh-${pkgs.nh.version}";
+        paths = [ pkgs.nh ];
+        inherit (pkgs.nh) meta;
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        postBuild = ''
+          wrapProgram "$out/bin/nh" --run '
+            if [[ "$1" == search && ( "$2" == prs || "$2" == issues ) &&
+                -z "$GH_TOKEN" && -z "$NH_GITHUB_TOKEN_FILE" &&
+                ! -e "''${XDG_STATE_HOME:-$HOME/.local/state}/nh/github-token" ]] &&
+                token=$(${pkgs.gh}/bin/gh auth token --hostname github.com 2>/dev/null); then
+              export GH_TOKEN="$token"
+            fi
+          '
+        '';
+      };
+    };
+    environment.systemPackages = [
+      pkgs.nix-output-monitor
+      pkgs.nvd
+    ];
 
     # Nix's default build-dir is /tmp, which is a tmpfs on this fleet
     # (boot.tmp.useTmpfs). Build trees are then bounded by half of RAM

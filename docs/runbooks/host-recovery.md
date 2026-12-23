@@ -9,165 +9,115 @@ tags: [runbook, recovery, backups, alpha, pi, epsilon, impermanence]
 
 # Restore host state from offsite backups
 
-Use native Restic to inspect and restore the daily offsite snapshots. The
-manual `host-recovery` command is retired. Existing snapshots and local
-`/var/lib/host-recovery` artifacts remain intact and stay covered by the daily
-backups.
+Use a trusted root shell with Restic and rclone. Keep credentials, listings and
+restored files private. Choose **one** credential source, then [inspect the
+archive](#restore-into-an-isolated-directory). Never rehearse over live data.
 
-## Inspect scope and consistency
-
-Before a storage change, inspect the evaluated job and the live mount layout:
+On a surviving backup host, use the [offsite wrapper](../../modules/aspects/backup.nix)
+to share the live Drive token and lock with scheduled backups.
 
 ```sh
-nix eval --json --no-update-lock-file '.#nixosConfigurations.pi.config.services.restic.backups.offsite.paths'
-nix eval --json --no-update-lock-file '.#nixosConfigurations.pi.config.services.restic.backups.offsite.exclude'
-findmnt
+client=restic-offsite
 ```
 
-All three hosts use [host-backup](../../modules/aspects/host-backup.nix).
-Pi and Epsilon include the whole user home. Alpha selects files from a
-read-only snapshot of `/home`. Check `dynamicFilesFrom` as well as `paths`
-and inspect the archive with `restic ls` before relying on it.
-
-Daily jobs use `--one-file-system`. Restic compares device IDs: it traverses
-same-device bind mounts but skips nested filesystems on other devices unless
-they are explicit backup roots. Each configured path is its own root, so the
-bind-mounted `/etc`, homes, and container state are included. Nested firmware
-and EFI partitions are included explicitly alongside `/boot`. Compare the
-configured paths with `findmnt` whenever the layout changes.
-
-Persistence and offsite coverage are separate policies. `/persist` itself is
-not a backup root: undeclared archives beneath it, `/nix/store`, and persistent
-paths outside the configured job remain outside daily scope. Restic does not
-follow symlinks to add their targets. Daily jobs exclude reproducible caches,
-container runtime mounts, and swap. Do not interpret a successful daily job as
-a full-disk image or an atomic application snapshot.
-
-Use native application backups or exports for consistent database restoration.
-The [scheduled offsite operation](fleet-operations.md) refreshes its registered
-native producers before upload. Start `restic-backups-offsite.service` to run
-that same path manually.
-Live filesystem copies do not stop databases. Old
-`application-state.tar` checkpoints, when present, describe their capture time.
-This change does not refresh them. See [Restore service backups](restore-service-backups.md).
-Before repartitioning or discarding state beyond daily scope, make and verify
-an independent checkpoint of that state and preserve the boot layout.
-
-## Restore the OpenTofu state
-
-Alpha archives OpenTofu state inside a read-only Btrfs snapshot of `/home`.
-The state records resource identities and the last applied state. Treat it as
-sensitive and keep it out of Git.
-
-After an apply, import, or state repair, run
-`sudo systemctl start --wait restic-backups-offsite.service` separately from
-OpenTofu. The job rejects locked, malformed or previously seen but missing
-OCI and router state. Cloudflare uses [encrypted state](../../infra/cloudflare/README.md#encrypted-state-recovery)
-and requires its passphrase for validation.
-
-To recover, locate the [archived home](#recover-alpha-home-files) in an
-isolated restore. Inspect `Projects/nix/infra/terraform.tfstate` with
-`tofu state list -state=...` before replacing the live file. Prefer a verified
-snapshot over an import, which can adopt out-of-band drift as the new baseline.
-
-## Recover Alpha home files
-
-Use `restic ls "$SNAPSHOT_ID"` to identify the layout before restoring into
-an isolated directory. New archives keep selected home files together under
-`persist/.restic-home-snapshots/<job>/repparw/`, where `<job>` is `offsite`
-or `claro`. Look for container configuration in the sibling `containers/config/`
-directory. Restic groups snapshots by host and path list for retention, so
-the old layout can retain its own recovery points after the switch.
-
-For SQLite recovery, copy the database and any captured `-wal` or `-journal`
-files together into a writable isolation directory. SQLite rebuilds the
-`-shm` file as needed. For older archives, restore ordinary files from
-`home/repparw/` and merge any corresponding SQLite exports from
-`run/home-state-backup/offsite/` before restoring the application. Run
-`sqlite3 "$DB" 'PRAGMA integrity_check;'` on the isolated copy and expect `ok`.
-
-A power loss can leave a snapshot under `/persist/.restic-home-snapshots`. The
-next run of the corresponding job deletes its stale read-only snapshot before
-taking a fresh one. To reclaim space manually, stop both
-`restic-backups-<job>.timer` and `restic-backups-<job>.service`. Verify the
-path with `sudo btrfs subvolume show /persist/.restic-home-snapshots/<job>`.
-Delete that subvolume with
-`sudo btrfs subvolume delete /persist/.restic-home-snapshots/<job>`, then
-start the timer again.
-
-After verifying a successful replacement offsite backup, remove any legacy
-export data under `/var/lib/home-state-backup/offsite/`. Keep the sibling
-`.critical-seen` directory, which records previously seen OpenTofu state files.
-
-## Restore into an isolated directory
-
-Run as root on a configured host. Use `restic-offsite` so restores share
-the Drive lock and current token with scheduled backups. To inspect pi from
-epsilon, override the repository and choose a completed snapshot ID.
-
-```sh
-repo=rclone:gd-crypt:restic/pi
-restic-offsite -r "$repo" snapshots
-restic-offsite -r "$repo" ls "$SNAPSHOT_ID"
-umask 077
-RESTORE_DIR=$(mktemp -d /var/tmp/host-restore.XXXXXX)
-restic-offsite -r "$repo" restore --verify "$SNAPSHOT_ID" --target "$RESTORE_DIR"
-```
-
-Keep `/persist/restic-rclone` across rollbacks. The SOPS token seeds a new
-directory only. An older generation without the wrapper cannot use a rotated
-token. Use a configured peer for recovery in that case. If the client ID
-changes or an interrupted save leaves only temporary files, stop and resolve
-the credential change before retrying. Never print the config or delete
-state to force a retry. Logs and restored trees contain private data.
-
-Require a successful restore exit and keep the isolated tree for inspection.
-
-Check restored account files, SSH identity, application exports, and numeric
-ownership before considering a real restore. When restoring old checkpoints,
-verify the identity manifest from the restored root and the application manifest
-from its artifact directory, without printing the recorded hashes:
-
-```sh
-(cd "$RESTORE_DIR"; sha256sum --check --quiet var/lib/host-recovery/identity.sha256)
-(cd "$RESTORE_DIR/var/lib/host-recovery"; sha256sum --check --quiet application-state.sha256)
-```
-
-Run each check only when its manifest exists. Extract a stopped-application archive into
-a separate directory with numeric ownership, ACLs, and xattrs preserved.
-Check SQLite integrity and use the application's native restore validation.
-These checks do not prove external-device connectivity or interactive login.
-
-Before a real restore, use rescue access, reconcile disks and firmware, restore
-state with its numeric ownership and attributes, and verify the boot path.
-A successful offsite rehearsal does not make a failed initrd recoverable over
-SSH. Never restore over live paths during a rehearsal or apply partition tables
-to a running host. Recreate swap rather than restoring its contents.
+Keep `/persist/restic-rclone` private across rollbacks. A fresh host needs a
+working grant in SOPS. After reauthorizing Drive, update the SOPS token even
+if the client ID is unchanged. A new refresh token selects separate state.
+If Google revokes the recovery grant, reauthorize before restoring.
 
 ## Recovery after losing the whole fleet
 
-The personal Age recipient in `.sops.yaml` matches the Age conversion of
-alpha's user SSH public key, `~/.ssh/id_ed25519.pub`. Its corresponding private
-SSH key can recreate the Age identity. A separate Age key file is unnecessary.
-The P-384 login key cannot recreate that identity. The host Ed25519 key in
-`/etc/ssh` decrypts secrets on Alpha, but a copy inside Restic cannot unlock
-the repository that contains it. Test an independent copy of the personal
-Ed25519 key retrieved from the vault.
+Keep access to Git, Bitwarden and Google independent of the fleet. The host
+key inside Restic cannot unlock its own backup. On a trusted rescue machine,
+save the **SOPS — repparw_alpha — PQ** Bitwarden note as a private age identity
+(mode `0600` in a `0700` directory on temporary encrypted storage or tmpfs).
+Set `identity` to its absolute path. Compare `age-keygen -y "$identity"` with
+`repparw_alpha` in [the recipient policy](../../.sops.yaml). SSH keys cannot
+replace it. Historical revisions may require the previous identity.
 
-Locate that identity in a password manager or offline storage. Compare its
-derived public recipient with `.sops.yaml`, and test decryption of the backup,
-rclone and host bootstrap SOPS files on an independent machine, redirecting
-plaintext away from logs. Also retain access to the Git repository and Google
-account/recovery factors. Do not paste private keys or passwords into chat.
+From the repository root, use Bash with tracing off and `age`, `sops` and
+`jq` installed. Keep `identity` set in this shell. Reconstruct the Restic
+password and Drive configuration under `/run` on tmpfs. Stop on any error.
 
-If the identity cannot be found, create a replacement on the independent
-machine, store it there securely, add its public recipient to the appropriate
-rules, and rekey while an existing host can still decrypt. Verify the new
-identity before removing the old recipient. Merely creating another key on
-pi/epsilon/alpha does not establish independent recovery.
+```sh
+set -euo pipefail
+client=restic
+umask 077
+rescue=$(mktemp -d /run/restic-rescue.XXXXXX)
+readonly rescue
+trap 'rm -rf -- "$rescue"' EXIT
+decrypt() { env -i PATH="$PATH" HOME="$rescue" SOPS_AGE_KEY_FILE="$identity" sops decrypt "$@"; }
+export RESTIC_PASSWORD_FILE="$rescue/password" RCLONE_CONFIG="$rescue/rclone.conf"
+decrypt --extract '["resticPassword"]' secrets/backup.sops.yaml > "$RESTIC_PASSWORD_FILE"
+decrypt --output-type json secrets/rclone.sops.yaml | jq -er '
+  "[gdrive]
+type = drive
+scope = drive
+client_id = \(.rcloneDriveId)
+client_secret = \(.rcloneDriveSecret)
+token = \(.rcloneDriveToken)
+[gd-crypt]
+type = crypt
+remote = gdrive:nixos-backups
+password = \(.rcloneCrypt)"' > "$RCLONE_CONFIG"
+```
 
-## Related
+Stay in this shell through the restore. Exit to discard the temporary files
+and remove the rescue copy of the identity separately.
 
-- [Change host persistence](host-persistence.md)
-- [Fleet operations](fleet-operations.md)
-- [Restore service backups](restore-service-backups.md)
+## Restore into an isolated directory
+
+Replace `pi` with the affected host. Choose a completed snapshot by host and
+date. A successful backup does not imply full disk coverage.
+
+```sh
+repo=rclone:gd-crypt:restic/pi
+"$client" -r "$repo" snapshots
+read -r -p 'Snapshot ID: ' SNAPSHOT_ID
+"$client" -r "$repo" ls "$SNAPSHOT_ID"
+```
+
+Check the listing for the files you need and confirm the destination has
+enough space before restoring.
+
+```sh
+umask 077
+RESTORE_DIR=$(mktemp -d /var/tmp/host-restore.XXXXXX)
+"$client" -r "$repo" restore --verify "$SNAPSHOT_ID" --target "$RESTORE_DIR"
+```
+
+Require a successful exit. Check numeric ownership, accounts, SSH keys and
+[service exports](restore-service-backups.md). Before [booting a replacement](host-persistence.md),
+restore the correct host's `etc/sops/age/keys.txt` into its persistent `/etc`
+as root, mode `0600`. Match the host recipient and test that identity alone
+against its `secrets/<host>/users.sops.yaml` and the shared backup files,
+redirecting decrypted output to `/dev/null`.
+
+For old checkpoints, run only the checks whose manifests exist.
+Extract application archives separately with numeric owners, ACLs and xattrs.
+
+```sh
+(cd "$RESTORE_DIR" && sha256sum --check --quiet var/lib/host-recovery/identity.sha256)
+(cd "$RESTORE_DIR/var/lib/host-recovery" && sha256sum --check --quiet application-state.sha256)
+```
+
+## Recover Alpha home files
+
+Look under `persist/.restic-home-snapshots/<job>/repparw/` and the sibling
+`containers/config/`. For raw SQLite files, copy the database and its captured
+`-wal` or `-journal` together to writable scratch space. Let SQLite rebuild
+`-shm`. Expect `ok` from `sqlite3 "$DB" 'PRAGMA integrity_check;'`.
+Older archives pair `home/repparw/` with standalone SQLite exports under
+`run/home-state-backup/offsite/`. Never mix journals with those exports.
+
+## Restore the OpenTofu state
+
+Under [Alpha's archived home](#recover-alpha-home-files), check the affected
+root in `Projects/nix/infra/` with `tofu state list -state=...` before replacing
+anything. [Cloudflare](../../infra/cloudflare/README.md#encrypted-state-recovery)
+also needs its passphrase. Prefer a verified snapshot. Reimporting can adopt
+out-of-band drift as the new baseline.
+
+After an authorized apply, import or repair, separately run
+`sudo systemctl start --wait restic-backups-offsite.service` on Alpha
+and confirm the new snapshot contains the state file.

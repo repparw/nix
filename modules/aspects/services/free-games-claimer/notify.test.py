@@ -1,5 +1,3 @@
-"""Exercise notification batching, replay, and generic service failures."""
-
 import json
 import os
 from pathlib import Path
@@ -28,9 +26,8 @@ class NotifyTest(unittest.TestCase):
         )
         fake.chmod(0o755)
         self.log = Path(self.tmp.name) / "messages"
-        for store in ("epic-games", "gog"):
-            (self.state / "logs" / f"{store}.status").write_text("0\n")
-            (self.state / "logs" / f"{store}.log").write_text("ok\n")
+        (self.state / "logs" / "gog.status").write_text("0\n")
+        (self.state / "logs" / "gog.log").write_text("ok\n")
 
     def run_notify(self, fail=False, service_result="success"):
         env = os.environ.copy()
@@ -67,18 +64,17 @@ class NotifyTest(unittest.TestCase):
             }
             for i in range(75)
         }
-        (self.state / "data" / "epic-games.json").write_text(json.dumps({"me": games}))
+        (self.state / "data" / "gog.json").write_text(json.dumps({"me": games}))
         result = self.run_notify()
         self.assertEqual(result.returncode, 0, result.stderr)
         msgs = self.messages()
         self.assertGreater(len(msgs), 1)
         self.assertTrue(all(len(m) < 2000 for m in msgs))
-        self.assertEqual(sum(m.count("✅ epic:") for m in msgs), 75)
+        self.assertEqual(sum(m.count("✅ gog:") for m in msgs), 75)
         self.assertEqual(
             len(json.loads((self.state / "notify-state.json").read_text())), 75
         )
-        second = self.run_notify()
-        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(self.run_notify().returncode, 0)
         self.assertEqual(msgs, self.messages())
 
     def test_failed_delivery_is_replayed(self):
@@ -91,11 +87,16 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual(len(self.messages()), 1)
         self.assertIn("✅ gog: Game", self.messages()[0])
 
-    def test_store_failure_is_reported_without_json_change(self):
+    def test_store_failure_and_login_hint_are_reported(self):
         (self.state / "logs" / "gog.status").write_text("1\n")
+        (self.state / "logs" / "gog.log").write_text(
+            "GOG: saved session expired; headed login required.\n"
+        )
         self.assertEqual(self.run_notify(service_result="exit-code").returncode, 0)
-        self.assertIn("Store gog run failed", self.messages()[0])
-        self.assertIn("exit-code", self.messages()[0])
+        msg = self.messages()[0]
+        self.assertIn("Store gog run failed", msg)
+        self.assertIn("gog needs login", msg)
+        self.assertIn("exit-code", msg)
 
 
 if __name__ == "__main__":
