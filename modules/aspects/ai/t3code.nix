@@ -255,6 +255,11 @@
     {
       home.packages = [ launcher ];
 
+      systemd.user.services.t3code = {
+        Unit.After = [ "graphical-session.target" ];
+        Install.WantedBy = lib.mkForce [ "graphical-session.target" ];
+      };
+
       # Browsers resolve URL schemes through GIO, which only consults
       # `mimeinfo.cache` associations when `mimeapps.list` names a default.
       xdg.mimeApps = {
