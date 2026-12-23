@@ -1,4 +1,7 @@
-{ ... }:
+{ lib, ... }:
+let
+  gtkAskpass = pkgs: "${pkgs.openssh-askpass}/libexec/gtk-ssh-askpass";
+in
 {
   den.aspects.system = {
     nixos =
@@ -33,10 +36,22 @@
           pkgs.openssh-askpass
         ];
         environment.variables = {
-          SUDO_ASKPASS = "${pkgs.openssh-askpass}/libexec/gtk-ssh-askpass";
+          SUDO_ASKPASS = lib.mkDefault (gtkAskpass pkgs);
           NIXOS_OZONE_WL = "1";
         };
 
       };
+  };
+
+  den.aspects.desktop.nixos = { pkgs, ... }: {
+    environment.variables.SUDO_ASKPASS = pkgs.writeShellScript "desktop-sudo-askpass" ''
+      # T3 can start before the compositor exports its display to the user manager.
+      # Only the prompt needs the current session. Keep stdout connected to sudo.
+      if [[ -n ''${T3CODE_THREAD_ID:-} && -z ''${SSH_CONNECTION:-} &&
+            -z ''${WAYLAND_DISPLAY:-} && -z ''${DISPLAY:-} ]]; then
+        exec ${pkgs.systemd}/bin/systemd-run --user --quiet --pipe --wait --collect --expand-environment=no -- ${gtkAskpass pkgs} "$@"
+      fi
+      exec ${gtkAskpass pkgs} "$@"
+    '';
   };
 }
