@@ -85,6 +85,9 @@
           name = "Neovim (VS Code URL handler)";
           comment = "Open vscode:// links in Neovim inside the terminal";
           exec = "${lib.getExe vscodeOpen} %u";
+          # Keep terminal = false and wrap with xdg-terminal-exec until
+          # xdg-utils 1.3.0 lands in nixpkgs (1.2.1 ignores Terminal=true in
+          # open_generic; fixed upstream in MR !160 / MR !175, tracked in #286).
           terminal = false;
           noDisplay = true;
           categories = [
