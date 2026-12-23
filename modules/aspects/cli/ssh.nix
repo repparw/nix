@@ -72,10 +72,6 @@ in
                 User = "git";
               };
               tv = external // {
-                IdentityFile = [
-                  "~/.ssh/id_ecdsa"
-                  "~/.ssh/id_ed25519"
-                ];
                 HostName = "192.168.0.48";
                 User = "root";
               };

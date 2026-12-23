@@ -15,7 +15,7 @@ in
   };
 
   den.aspects.ai.provides.dictation = {
-    provides.to-hosts.nixos.nixpkgs.overlays = [
+    nixos.nixpkgs.overlays = [
       (final: _: {
         # anomalyco/hex#1401 needs a native picker hook. Keep the release and its Cargo pins.
         anomaly-hex =

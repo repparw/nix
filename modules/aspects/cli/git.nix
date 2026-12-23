@@ -28,7 +28,7 @@
               "--select-1"
               "--reverse"
               "--height 50%"
-              "--inline-info"
+              "--info=inline"
               "--scheme=history"
             ];
             defaultCommand = "fd --type f --hidden --follow --exclude .git";
