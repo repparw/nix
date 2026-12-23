@@ -24,7 +24,7 @@
 
     provides.interactive = {
       nixos =
-        { config, lib, ... }:
+        { config, ... }:
         let
           xdg = config.home-manager.users.repparw.xdg;
         in
@@ -51,7 +51,6 @@
 
           programs.nh.flake = "${config.home-manager.users.repparw.xdg.userDirs.projects}/nix";
 
-          sops.age.keyFile = lib.mkDefault "/etc/sops/age/keys.txt";
           sops.secrets.accessTokens = {
             sopsFile = ../../secrets/nix.sops.yaml;
             mode = "0440";

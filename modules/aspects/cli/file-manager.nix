@@ -1,7 +1,7 @@
 { ... }:
 {
   den.aspects.file-manager = {
-    provides.to-hosts.nixos = {
+    nixos = {
       services.gvfs.enable = true;
     };
 
