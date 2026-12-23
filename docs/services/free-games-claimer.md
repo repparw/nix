@@ -9,10 +9,6 @@ tags: [services, games, authentication, recovery]
 
 # Free games claimer login recovery
 
-The [service module](../../modules/aspects/services/free-games-claimer.nix) runs
-the [fleet fork](https://github.com/repparw/free-games-claimer/tree/fleet)
-pinned in `flake.lock` for GOG only.
-
 When GOG needs login or a captcha, get authorization before starting the
 service (it can claim games and send Discord notifications). Set `SHOW=1` in a
 temporary systemd override, then run these in separate terminals:
