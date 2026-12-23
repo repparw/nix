@@ -178,13 +178,23 @@ let
     && !(sparsePolicy.tunnel.services ? paperless)
     && healthcheckBypassMatches;
 
+  glanceListenerMatches =
+    epsilon.services.traefik.staticConfigOptions.entryPoints.websecure.address
+    == "${epsilon.containers.glance.hostAddress}:443"
+    && builtins.elem "container@glance.service" epsilon.systemd.services.traefik.after;
+
   expected =
-    fleetRegistryMatches && validationMatches && ingressPolicyMatches && headerContractMatches;
+    fleetRegistryMatches
+    && validationMatches
+    && ingressPolicyMatches
+    && headerContractMatches
+    && glanceListenerMatches;
   matcherReport = builtins.toJSON {
     r = fleetRegistryMatches;
     v = validationMatches;
     i = ingressPolicyMatches;
     h = headerContractMatches;
+    g = glanceListenerMatches;
   };
 in
 assert expected || throw matcherReport;
