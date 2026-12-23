@@ -215,6 +215,8 @@
           };
         };
 
+        programs.direnv.config.whitelist.prefix = [ "${config.home.homeDirectory}/.t3/worktrees/nix/" ];
+
         programs.t3code = {
           enable = true;
           enableMcpIntegration = true;
