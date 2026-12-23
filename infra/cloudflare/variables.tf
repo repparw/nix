@@ -62,7 +62,6 @@ variable "services" {
   type = map(object({
     hostname     = string
     auth         = string
-    healthcheck  = string
     bypass_paths = list(string)
   }))
 
