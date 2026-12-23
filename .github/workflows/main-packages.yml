@@ -54,6 +54,8 @@ jobs:
           TOKEN_PRESENT: ${{ secrets.CACHIX_AUTH_TOKEN != '' }}
         run: test "$TOKEN_PRESENT" = true
       - uses: ./.github/actions/nix-setup
+        with:
+          cache-scope: main-packages
       - name: Build missing packages
         env:
           SYSTEM: ${{ matrix.system }}

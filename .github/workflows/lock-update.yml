@@ -23,6 +23,8 @@ jobs:
           ref: main
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
+        with:
+          cache-inputs: 'false'
       - name: Resolve GitHub releases
         id: resolve
         uses: repparw/flake-lock-latest-release@873b812ee09e5898400a1a745e4497d88b55fe5d # v1.0.0

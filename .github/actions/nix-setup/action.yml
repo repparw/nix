@@ -7,6 +7,17 @@ inputs:
       rate limits when fetching flake inputs.
     required: false
     default: ${{ github.token }}
+  cache-scope:
+    description: >-
+      Scope segment for the ~/.cache/nix cache key so jobs with different
+      flake input footprints do not share an immutable cache entry.
+    required: false
+    default: ${{ github.workflow }}
+  cache-inputs:
+    description: >-
+      Whether to restore and save ~/.cache/nix with actions/cache.
+    required: false
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -16,3 +27,12 @@ runs:
           ${{ inputs.github-token != '' && format('access-tokens = github.com={0}', inputs.github-token) || '' }}
           extra-substituters = https://repparw.cachix.org https://nix-community.cachix.org https://hermes-agent.cachix.org https://helium-nix.cachix.org
           extra-trusted-public-keys = repparw.cachix.org-1:QMnZnrTTNgO9m8cewBLWaPK9bLyvSI2GrLpzOpbJVrw= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs= hermes-agent.cachix.org-1:jN3pjR50Mxi4SESKC/FIMNM6/LCosvPk2VUwzVvebzU= helium-nix.cachix.org-1:a8YPjt9O4GPyX0u3gjg/aWpb14teU9aRiSG/MOaSFgw=
+    - name: Cache Nix flake inputs
+      if: inputs.cache-inputs == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/nix
+        key: nix-cache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-${{ hashFiles('flake.lock') }}
+        restore-keys: |
+          nix-cache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-
+          nix-cache-${{ runner.os }}-${{ runner.arch }}-
