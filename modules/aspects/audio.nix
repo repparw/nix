@@ -102,13 +102,7 @@
       };
 
     homeManager =
-      { lib, pkgs, ... }:
-      let
-        sonyDeviceCenter = pkgs.callPackage ../_packages/sony-device-center.nix { };
-        xm4MicAmbient = pkgs.writers.writePython3Bin "xm4-mic-ambient" {
-          flakeIgnore = [ "E501" ];
-        } (builtins.readFile ../scripts/xm4-mic-ambient.py);
-      in
+      { pkgs, ... }:
       {
         dconf.settings."org/blueman/general" = {
           plugin-list = [
@@ -119,7 +113,6 @@
 
         home.packages = with pkgs; [
           pwvucontrol
-          sonyDeviceCenter
 
           (writeShellApplication {
             name = "bttoggle";
@@ -130,50 +123,6 @@
             text = builtins.readFile ../scripts/bttoggle.sh;
           })
         ];
-
-        systemd.user.services = {
-          sonyd = {
-            Unit = {
-              Description = "Sony headphone RFCOMM daemon (sonyd)";
-              After = [ "bluetooth.target" ];
-            };
-            Service = {
-              ExecStart = "${sonyDeviceCenter}/bin/sonyd";
-              Restart = "on-failure";
-              RestartSec = 3;
-            };
-          };
-
-          xm4-mic-ambient = {
-            Unit = {
-              Description = "Auto-toggle WH-1000XM4 Ambient Sound on dedicated mic activity";
-              After = [
-                "pipewire-pulse.service"
-                "sonyd.service"
-              ];
-              Wants = [ "sonyd.service" ];
-            };
-            Service = {
-              ExecStart = "${xm4MicAmbient}/bin/xm4-mic-ambient";
-              Environment = [
-                "PATH=${
-                  lib.makeBinPath [
-                    pkgs.pulseaudio
-                    sonyDeviceCenter
-                  ]
-                }"
-                "LC_ALL=C"
-                "MIC_SOURCE="
-                "AMBIENT_LEVEL=15"
-                "ACTIVATE_DELAY_SECS=2.0"
-                "RESTORE_DELAY_SECS=3.0"
-                "IGNORE_APPS="
-              ];
-              Restart = "on-failure";
-              RestartSec = 2;
-            };
-          };
-        };
       };
   };
 }
