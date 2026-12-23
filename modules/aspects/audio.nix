@@ -142,9 +142,6 @@
               Restart = "on-failure";
               RestartSec = 3;
             };
-            Install = {
-              WantedBy = [ "default.target" ];
-            };
           };
 
           xm4-mic-ambient = {
@@ -174,9 +171,6 @@
               ];
               Restart = "on-failure";
               RestartSec = 2;
-            };
-            Install = {
-              WantedBy = [ "default.target" ];
             };
           };
         };
