@@ -136,6 +136,8 @@ else
       middlewares = {
         miniflux-user.headers.customRequestHeaders."Remote-User" = "repparw";
         strip-access-headers.headers.customRequestHeaders = {
+          "CF-Access-Client-Id" = "";
+          "CF-Access-Client-Secret" = "";
           "Cf-Access-Authenticated-User-Email" = "";
           "Remote-User" = "";
           "Cf-Access-Jwt-Assertion" = "";

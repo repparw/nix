@@ -27,6 +27,19 @@ resource "cloudflare_zero_trust_access_policy" "public" {
   include    = [{ everyone = {} }]
 }
 
+resource "cloudflare_zero_trust_access_service_token" "paperless_mobile" {
+  account_id = var.cf_account_id
+  name       = "Paperless Mobile"
+  duration   = "8760h"
+}
+
+resource "cloudflare_zero_trust_access_policy" "paperless_mobile" {
+  account_id = var.cf_account_id
+  name       = "Paperless Mobile"
+  decision   = "non_identity"
+  include    = [{ service_token = { token_id = cloudflare_zero_trust_access_service_token.paperless_mobile.id } }]
+}
+
 resource "cloudflare_zero_trust_access_application" "bypass" {
   for_each = {
     for route in local.bypass_routes : "${route.hostname}${route.path}" => route if var.enable_service_access
@@ -36,7 +49,11 @@ resource "cloudflare_zero_trust_access_application" "bypass" {
   type                 = "self_hosted"
   domain               = each.key
   app_launcher_visible = false
-  policies             = [{ id = cloudflare_zero_trust_access_policy.public.id, precedence = 1 }]
+  # Keep native clients working until the phone and web UI have both been tested.
+  policies = each.key == "${var.services.paperless.hostname}/api/*" ? [
+    { id = cloudflare_zero_trust_access_policy.paperless_mobile.id, precedence = 1 },
+    { id = cloudflare_zero_trust_access_policy.public.id, precedence = 2 },
+  ] : [{ id = cloudflare_zero_trust_access_policy.public.id, precedence = 1 }]
 }
 
 resource "cloudflare_zero_trust_access_application" "service" {

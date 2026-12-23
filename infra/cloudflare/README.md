@@ -8,6 +8,7 @@ the encryption passphrase in SOPS.
 Scope `CLOUDFLARE_API_TOKEN` to the Cloudflare account. Grant **Access: Apps
 and Policies Edit** and **Access: Organizations, Identity Providers, and
 Groups Edit**. For the remote tunnel, add **Cloudflare Tunnel Edit**.
+Managing the Paperless Mobile token also requires **Access: Service Tokens Edit**.
 
 Manage the Google OAuth identity provider in the Zero Trust dashboard so the
 client secret stays out of plans and state. Use

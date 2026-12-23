@@ -104,10 +104,28 @@ run "stage2_default_one_factor_and_tight_bypasses" {
 }
 
 run "stage2_tunnel_ingress_order_and_audiences" {
+  override_resource {
+    target = cloudflare_zero_trust_access_policy.paperless_mobile
+    values = { id = "paperless-mobile" }
+  }
+
   command = apply
 
   variables {
     enable_service_access = true
+  }
+
+  assert {
+    condition = (
+      cloudflare_zero_trust_access_policy.paperless_mobile.decision == "non_identity" &&
+      alltrue([for path, app in cloudflare_zero_trust_access_application.bypass :
+        tolist([for policy in app.policies : policy.id]) == (path == "paper.repparw.com/api/*" ? [
+          cloudflare_zero_trust_access_policy.paperless_mobile.id,
+          cloudflare_zero_trust_access_policy.public.id,
+        ] : [cloudflare_zero_trust_access_policy.public.id])
+      ])
+    )
+    error_message = "Only the Paperless API should try the mobile token before the existing bypass."
   }
 
   assert {
