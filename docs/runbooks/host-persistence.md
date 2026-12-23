@@ -10,9 +10,11 @@ tags: [impermanence, persistence, pi, epsilon, recovery, backups]
 # Change host persistence
 
 Pi and Epsilon use tmpfs roots backed by `/persist`. Alpha does not enable
-persistence. The inventory and mount ordering live in
-[persistence.nix](../../modules/aspects/persistence.nix), with additions in
-[pi.nix](../../modules/hosts/pi.nix) and [epsilon.nix](../../modules/hosts/epsilon.nix).
+persistence. Core OS mounts and mount ordering live in
+[persistence.nix](../../modules/aspects/persistence.nix); aspects and hosts
+declare additional state via `modules.persistence.{directories,files}` (including
+host-specific entries in [pi.nix](../../modules/hosts/pi.nix) and
+[epsilon.nix](../../modules/hosts/epsilon.nix)).
 
 ## Preserve the boot and identity constraints
 
@@ -24,8 +26,11 @@ persistence. The inventory and mount ordering live in
   activation. This preserves ordinary password changes. Individual account-file
   binds cannot accommodate atomic PAM/NixOS replacements
   ([Impermanence #120](https://github.com/nix-community/impermanence/issues/120)).
-- SOPS reads `/persist/etc/ssh/ssh_host_ed25519_key` during early boot. Preserve
-  that key. A replacement cannot decrypt secrets encrypted to the old identity.
+- Before writing the readiness marker, restore the host’s native age identity to
+  `/persist/etc/sops/age/keys.txt` (root:root, 0600) and test it against that
+  host’s encrypted user password file. Keep the SSH host key separately.
+  Check [recovery access](host-recovery.md#recovery-after-losing-the-whole-fleet)
+  before replacing either key.
   `/var/lib/nixos` must be available before allocating users.
 - Pi requires its existing home NVMe in the initrd. Missing storage must stop
   boot rather than expose empty Home Assistant or user directories.
@@ -70,8 +75,8 @@ nix build --no-link --no-update-lock-file '.#checks.x86_64-linux.host-persistenc
 The [evaluation checks](../../modules/_tests/host-persistence.nix) cover inventory,
 account consent, mount ordering, and backup coverage. The
 [VM test](../../modules/_tests/host-persistence-vm.nix) exercises passwords,
-identity, SOPS, application state, incomplete exports, isolated restores, and
-failed-boot recovery. It uses disposable x86 credentials and storage. Real ARM
+identity, SOPS, mount boundaries, a restore after a root reset, and failed-boot
+recovery. It uses disposable credentials and storage. Real ARM
 firmware, production services, device attachment, and interactive logins still
 need their own validation. Use the [verification skill](../../.agents/skills/verify-fleet-change/SKILL.md)
 for builds and the [fleet skill](../../.agents/skills/fleet-operations/SKILL.md)

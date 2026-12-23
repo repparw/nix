@@ -1,13 +1,12 @@
 {
   den,
-  lib,
   ...
 }:
 {
   den.aspects.alpha = {
     includes = [
       den.aspects.locations._.home
-      den.aspects.host-backup
+      den.aspects.backup
       den.aspects.btrfs-maintenance
       den.aspects.logid
       den.aspects.media-stack
@@ -31,6 +30,16 @@
       let
         home = config.users.users.repparw.home;
         btrfsRootDevice = "/dev/disk/by-uuid/1337eff3-56ef-4918-8726-b5d0f3c3c041";
+        mkBtrfsSubvol = subvol: {
+          device = btrfsRootDevice;
+          fsType = "btrfs";
+          options = [
+            "subvol=${subvol}"
+            "noatime"
+            "compress=zstd"
+            "discard=async"
+          ];
+        };
         homeBackup = config.home-manager.users.repparw.home.backup;
         projectState = [
           # Cloudflare encrypts its state, so the plaintext OpenTofu checks do not apply.
@@ -97,25 +106,13 @@
             set -euo pipefail
             ${cleanupSnapshot job}
           '';
-          dynamicFilesFrom = ''
-            #!${pkgs.bash}/bin/bash
-            set -euo pipefail
-            home=${lib.escapeShellArg (snapshotHome job)}
-            for directory in "$home/Pictures" "$home/Documents" "${snapshot job}/containers/config"; do
-              if [[ ! -d "$directory" || "$(realpath -e -- "$directory")" != "$directory" ]]; then
-                echo "Expected a directory in the home snapshot: $directory" >&2
-                exit 1
-              fi
-              printf '%s\n' "$directory"
-            done
-            for relative in ${lib.escapeShellArgs (homeBackup.paths ++ projectState ++ criticalHomeState)}; do
-              path="$home/$relative"
-              if [[ -e "$path" || -L "$path" ]] &&
-                 [[ "$(realpath -e -- "''${path%/*}")" == "''${path%/*}" ]]; then
-                printf '%s\n' "$path"
-              fi
-            done
-          '';
+          dynamicFilesFrom = import ../_home-backup.nix {
+            inherit lib pkgs;
+            home = snapshotHome job;
+            inherit (homeBackup) requiredDirectories;
+            paths = homeBackup.paths ++ projectState ++ criticalHomeState;
+            extraPaths = [ "${snapshot job}/containers/config" ];
+          };
         };
       in
       {
@@ -129,8 +126,8 @@
         };
 
         modules.backup = {
+          liveHome = false;
           paths = [
-            "/home/containers/backup"
             "/var/lib/bluetooth"
             "/var/lib/fail2ban"
             "/var/lib/fleet-health"
@@ -146,6 +143,7 @@
               "Projects/work/*/sandbox/tickets/**"
               "Projects/work/**/*.raw.*"
               "Projects/work/**/*vault*.json"
+              "Projects/work/**/.env*"
               "**/*-shm"
             ]
           );
@@ -185,34 +183,7 @@
 
         modules.free-model-watch.enable = true;
 
-        sops.secrets.repparwPasswordHash = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
-          key = "repparwPasswordHash";
-          neededForUsers = true;
-        };
-        users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
-
-        sops.secrets.vanta-owner-email = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/vanta.sops.yaml";
-          owner = "root";
-          group = "root";
-          mode = "0400";
-          restartUnits = [ "vanta.service" ];
-        };
-
-        sops.secrets.vanta-agent-key = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/vanta.sops.yaml";
-          owner = "root";
-          group = "root";
-          mode = "0400";
-          restartUnits = [ "vanta.service" ];
-        };
-
-        modules.vanta = {
-          enable = true;
-          ownerEmailFile = config.sops.secrets.vanta-owner-email.path;
-          agentKeyFile = config.sops.secrets.vanta-agent-key.path;
-        };
+        modules.vanta.enable = true;
 
         boot = {
           kernelPackages = pkgs.linuxPackages_latest;
@@ -265,38 +236,12 @@
             fsType = "btrfs";
           };
 
-          "/home" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
-            options = [
-              "subvol=@home"
-              "noatime"
-              "compress=zstd"
-              "discard=async"
-            ];
-          };
+          "/home" = mkBtrfsSubvol "@home";
 
-          "/nix" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
-            options = [
-              "subvol=@nix"
-              "noatime"
-              "compress=zstd"
-              "discard=async"
-            ];
-          };
+          "/nix" = mkBtrfsSubvol "@nix";
 
-          "/persist" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
+          "/persist" = mkBtrfsSubvol "@persist" // {
             neededForBoot = true;
-            options = [
-              "subvol=@persist"
-              "noatime"
-              "compress=zstd"
-              "discard=async"
-            ];
           };
 
           # Separate subvolume so an active swapfile never blocks snapshots of `@`.
@@ -378,8 +323,14 @@
         };
 
         services.restic.backups = lib.genAttrs [ "offsite" "claro" ] homeSnapshotBackup;
-        systemd.services.restic-backups-offsite.unitConfig.RequiresMountsFor = "/home /persist";
-        systemd.services.restic-backups-claro.unitConfig.RequiresMountsFor = "/home /persist";
+        systemd.services.restic-backups-offsite.unitConfig.RequiresMountsFor = [
+          "/home"
+          "/persist"
+        ];
+        systemd.services.restic-backups-claro.unitConfig.RequiresMountsFor = [
+          "/home"
+          "/persist"
+        ];
 
         # The WD80EAZZ ignores the ATA standby timer (hdparm -S and smartctl
         # --set standby are clamped by a vendor minimum that never engages);

@@ -20,12 +20,15 @@ Before a storage change, inspect the evaluated job and the live mount layout:
 
 ```sh
 nix eval --json --no-update-lock-file '.#nixosConfigurations.pi.config.services.restic.backups.offsite.paths'
+nix eval --raw --no-update-lock-file '.#nixosConfigurations.pi.config.services.restic.backups.offsite.dynamicFilesFrom'
 nix eval --json --no-update-lock-file '.#nixosConfigurations.pi.config.services.restic.backups.offsite.exclude'
 findmnt
 ```
 
-All three hosts use [host-backup](../../modules/aspects/host-backup.nix).
-Pi and Epsilon include the whole user home. Alpha selects files from a
+All three hosts use [backup](../../modules/aspects/backup.nix).
+Pi and Epsilon select files from the live home and stage `~/services`
+separately. Restore that tree from the [service export](restore-service-backups.md).
+Alpha selects files from a
 read-only snapshot of `/home`. Check `dynamicFilesFrom` as well as `paths`
 and inspect the archive with `restic ls` before relying on it.
 
@@ -76,8 +79,12 @@ Use `restic ls "$SNAPSHOT_ID"` to identify the layout before restoring into
 an isolated directory. New archives keep selected home files together under
 `persist/.restic-home-snapshots/<job>/repparw/`, where `<job>` is `offsite`
 or `claro`. Look for container configuration in the sibling `containers/config/`
-directory. Restic groups snapshots by host and path list for retention, so
-the old layout can retain its own recovery points after the switch.
+directory. Retention groups snapshots by host and tags across path changes.
+Before a migration, give one verified recovery point a distinct tag with
+`restic tag --add pre-migration "$SNAPSHOT_ID"`. Record its new ID with
+`restic snapshots --tag pre-migration`. Remove the tag only after verifying
+the replacement restore. Files dropped from scope otherwise expire with
+the last snapshot that included them.
 
 For SQLite recovery, copy the database and any captured `-wal` or `-journal`
 files together into a writable isolation directory. SQLite rebuilds the
@@ -145,19 +152,33 @@ to a running host. Recreate swap rather than restoring its contents.
 
 ## Recovery after losing the whole fleet
 
-The personal Age recipient in `.sops.yaml` matches the Age conversion of
-alpha's user SSH public key, `~/.ssh/id_ed25519.pub`. Its corresponding private
-SSH key can recreate the Age identity. A separate Age key file is unnecessary.
-The P-384 login key cannot recreate that identity. The host Ed25519 key in
-`/etc/ssh` decrypts secrets on Alpha, but a copy inside Restic cannot unlock
-the repository that contains it. Test an independent copy of the personal
-Ed25519 key retrieved from the vault.
+Retrieve the **SOPS — repparw_alpha — PQ** Secure Note from Bitwarden on
+an independent trusted machine. Save the note body as a private age identity
+file (mode `0600` inside a `0700` directory). The SSH key cannot recreate
+this identity. Keep the previous identity for historical revisions.
 
-Locate that identity in a password manager or offline storage. Compare its
-derived public recipient with `.sops.yaml`, and test decryption of the backup,
-rclone and host bootstrap SOPS files on an independent machine, redirecting
-plaintext away from logs. Also retain access to the Git repository and Google
-account/recovery factors. Do not paste private keys or passwords into chat.
+Use `age-keygen -y` on that file and compare its public recipient with
+`repparw_alpha` in [the recipient policy](../../.sops.yaml). From the repository
+root, set `identity` to the absolute path of the restored file and verify
+recovery without falling back to local SSH or age identities.
+
+```sh
+(
+  set -eu
+  empty=$(mktemp -d)
+  trap 'rmdir "$empty"' EXIT
+  for file in secrets/backup.sops.yaml secrets/rclone.sops.yaml secrets/*/users.sops.yaml; do
+    env -i HOME="$empty" SOPS_AGE_KEY_FILE="$identity" "$(command -v sops)" decrypt "$file" >/dev/null
+  done
+)
+```
+
+Keep Git, Bitwarden and Google recovery factors accessible outside the fleet.
+The host key inside Restic cannot unlock its own backup. Restore
+`etc/sops/age/keys.txt` from the correct host snapshot into the target's
+persistent `/etc` tree before boot. Require root ownership and mode `0600`.
+Verify the recipient against the matching host anchor and repeat the
+decryption test with only that host's user file and the shared files.
 
 If the identity cannot be found, create a replacement on the independent
 machine, store it there securely, add its public recipient to the appropriate

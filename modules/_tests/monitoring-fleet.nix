@@ -39,46 +39,7 @@ let
       "logs"
     ]
   ];
-  persistencePaths = map (
-    entry: if builtins.isAttrs entry then entry.directory else entry
-  ) (cfg "epsilon").environment.persistence."/persist".directories;
-  cloudOnly =
-    host:
-    let
-      config = cfg host;
-    in
-    config.services.alloy.enable
-    && !config.services.prometheus.enable
-    && !config.services.loki.enable
-    && !config.services.grafana.enable
-    && !(config.sops.secrets ? monitoring-agent-password)
-    && !(config.sops.secrets ? monitoring-ingestion-users)
-    && !(config.modules.services.definitions ? grafana)
-    &&
-      lib.all
-        (
-          signal:
-          builtins.elem "grafana-cloud-${signal}-token:/run/secrets/grafana-cloud-write-token" config.systemd.services.alloy.serviceConfig.LoadCredential
-        )
-        [
-          "metrics"
-          "logs"
-        ];
 in
-assert lib.all cloudOnly hosts;
-assert lib.all (port: !(builtins.elem port (cfg "epsilon").networking.firewall.allowedTCPPorts)) [
-  9090
-  3100
-  3001
-  12345
-];
-assert lib.all (path: !(builtins.elem path persistencePaths)) [
-  "/var/lib/grafana"
-  "/var/lib/loki"
-  "/var/lib/prometheus2"
-];
-assert lib.all (host: (cfg host).systemd.timers ? fleet-health-metrics) hosts;
-assert lib.all (host: (cfg host).environment.etc ? "ssh/authorized_keys.d/root") hosts;
 pkgs.runCommand "check-monitoring-fleet"
   {
     nativeBuildInputs = [

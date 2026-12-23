@@ -8,32 +8,41 @@ import sys
 import time
 
 MAX_WORKERS = 4
+MAX_STATUS_AGE_SECONDS = 900
 
 
-def export_quality(spec):
-    """Optional producer quality report; degraded is not a complete restore."""
+def verify_export(spec):
+    """Optional producer export manifest; stale or incomplete artifacts fail."""
     path = spec.get("statusFile")
     if path is None:
-        return {"status": "complete"}
-    status_path = Path(path)
-    report = json.loads(status_path.read_text())
-    if not isinstance(report, dict):
-        raise ValueError(f"invalid native export status: {path}")
-    status = report.get("status")
-    if (
-        report.get("schemaVersion") != 1
-        or status not in ("complete", "degraded")
-        or not isinstance(report.get("databases"), dict)
-        or not isinstance(report.get("failures"), list)
-    ):
-        raise ValueError(f"invalid native export status: {path}")
-    if status == "complete":
-        marker = status_path.parent / ".export-complete"
-        if report["failures"] or not marker.is_file() or not marker.stat().st_size:
-            raise ValueError(f"native export is not a verified full generation: {path}")
-    elif not report["failures"]:
-        raise ValueError(f"degraded export has no recorded reason: {path}")
-    return report
+        return
+    manifest_path = Path(path)
+    if not manifest_path.is_file():
+        raise ValueError(f"missing native export manifest: {path}")
+    manifest_stat = manifest_path.stat()
+    if not manifest_stat.st_size:
+        raise ValueError(f"empty native export manifest: {path}")
+    now = time.time()
+    if now - manifest_stat.st_mtime > MAX_STATUS_AGE_SECONDS:
+        raise ValueError(f"stale native export manifest: {path}")
+    manifest = json.loads(manifest_path.read_text())
+    if not isinstance(manifest, dict):
+        raise ValueError(f"invalid native export manifest: {path}")
+    databases = manifest.get("sqlite")
+    if not isinstance(databases, list) or not databases:
+        raise ValueError(f"invalid native export manifest: {path}")
+    base_dir = manifest_path.parent.resolve()
+    for db_name in databases:
+        if not isinstance(db_name, str) or not db_name:
+            raise ValueError(f"invalid native export database path: {db_name!r}")
+        db_rel = Path(db_name)
+        if db_rel.is_absolute():
+            raise ValueError(f"invalid native export database path: {db_name}")
+        db_path = (base_dir / db_rel).resolve()
+        if db_path == base_dir or not db_path.is_relative_to(base_dir):
+            raise ValueError(f"invalid native export database path: {db_name}")
+        if not db_path.is_file() or not db_path.stat().st_size:
+            raise ValueError(f"native export database missing or empty: {db_name}")
 
 
 def run_export(name, spec):
@@ -44,17 +53,9 @@ def run_export(name, spec):
         command += ["start", spec["unit"]]
         print(f"Preparing backup export: {name}", flush=True)
         subprocess.run(command, check=True)
-        quality = export_quality(spec)
-        result = {"status": quality["status"]}
-        if quality["status"] == "degraded":
-            result["databaseFailures"] = quality.get("failures", [])
-            print(
-                f"Backup export degraded: {name}: {len(result['databaseFailures'])} databases",
-                file=sys.stderr,
-                flush=True,
-            )
-        print(f"Verified {quality['status']} backup export: {name}", flush=True)
-        return result
+        verify_export(spec)
+        print(f"Verified complete backup export: {name}", flush=True)
+        return {"status": "complete"}
     except (
         OSError,
         ValueError,

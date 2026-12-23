@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.git = {
     homeManager =
@@ -45,7 +45,7 @@
               user = {
                 email = "ubritos@gmail.com";
                 name = "repparw";
-                signingKey = "~/.ssh/id_ed25519.pub";
+                signingKey = "~/.ssh/id_ecdsa.pub";
               };
               gpg.format = "ssh";
               commit.gpgSign = true;
