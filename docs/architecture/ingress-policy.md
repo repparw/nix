@@ -20,8 +20,3 @@ Authentication exceptions and health-check bypasses are security decisions.
 Before you broaden one, review its intended consumers and its explicit route and
 path restrictions. Keep any such exception in the shared policy, and do not add
 one-off proxy routes in a service module.
-
-Public ingress normally uses Cloudflare Tunnel, with separate direct paths only
-where their purpose requires them. Local access, DNS, certificate handling, and
-the Access allowlist are managed across Nix and OpenTofu. Do not maintain a second list of
-public endpoints or firewall ports in this document.
