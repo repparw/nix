@@ -124,6 +124,12 @@
           requires = [ "sysroot-nix.mount" ];
           after = [ "sysroot-nix.mount" ];
         };
+        assertions = [
+          {
+            assertion = !(config.fileSystems ? "/nix");
+            message = "epsilon: the initrd owns the /nix bind mount; declaring fileSystems.\"/nix\" breaks GRUB path resolution.";
+          }
+        ];
 
         fileSystems = {
           "/" = {

@@ -139,7 +139,6 @@ PY
 }
 
 previous='{}'
-epic='{}'
 gog='{}'
 if [ ! -L "$notify_state/notify-state.json" ] && [ -f "$notify_state/notify-state.json" ] && [ -s "$notify_state/notify-state.json" ]; then
   previous=$(cat -- "$notify_state/notify-state.json")
@@ -148,52 +147,36 @@ elif [ "$notify_state" != "$state" ]; then
     previous="$FGC_FILE_CONTENT"
   fi
 fi
-if read_fgc_file "$data/epic-games.json"; then
-  epic="$FGC_FILE_CONTENT"
-fi
 if read_fgc_file "$data/gog.json"; then
   gog="$FGC_FILE_CONTENT"
 fi
 
-diffout=$(jq -n \
-  --argjson previous "$previous" \
-  --argjson epic "$epic" \
-  --argjson gog "$gog" \
-  -f "$FGC_CLAIM_DIFF")
-
+diffout=$(jq -n --argjson previous "$previous" --argjson gog "$gog" -f "$FGC_CLAIM_DIFF")
 mapfile -t lines < <(jq -r '.lines[]' <<<"$diffout")
-for store in epic-games gog; do
-  status="not started"
-  if read_fgc_file "$logs/$store.status"; then
-    if [[ "$FGC_FILE_CONTENT" =~ ^([0-9]+|pending)$ ]]; then
-      status="$FGC_FILE_CONTENT"
-    else
-      status="invalid"
+status="not started"
+if read_fgc_file "$logs/gog.status"; then
+  if [[ "$FGC_FILE_CONTENT" =~ ^([0-9]+|pending)$ ]]; then
+    status="$FGC_FILE_CONTENT"
+  else
+    status="invalid"
+  fi
+fi
+if [ "$status" != 0 ]; then
+  lines+=("Store gog run failed (status $status). Check the free-games-claimer service journal and gog.log.")
+  if read_fgc_file "$logs/gog.log"; then
+    recovery="rerun with FGC_ENABLE_VNC=1 and SHOW=1, tunnel ssh -N -L 5900:127.0.0.1:5900 pi, and connect a VNC viewer."
+    if grep -Eq 'Not signed in anymore|headed login required' <<<"$FGC_FILE_CONTENT"; then
+      lines+=("gog needs login: $recovery")
+    fi
+    if grep -qi "captcha" <<<"$FGC_FILE_CONTENT"; then
+      lines+=("gog encountered a captcha: $recovery")
     fi
   fi
-  if [ "$status" != 0 ]; then
-    lines+=("Store $store run failed (status $status). Check the free-games-claimer service journal and $store.log.")
-    if read_fgc_file "$logs/$store.log"; then
-      recovery_env="FGC_ENABLE_VNC=1"
-      if [ "$store" = "gog" ]; then
-        recovery_env+=" and SHOW=1"
-      fi
-      recovery="rerun with $recovery_env, tunnel ssh -N -L 5900:127.0.0.1:5900 pi, and connect a VNC viewer."
-      if grep -Eq 'Not signed in anymore|GOG: saved session expired; headed login required[.]' <<<"$FGC_FILE_CONTENT"; then
-        lines+=("$store needs login: $recovery")
-      fi
-      if grep -qi "captcha" <<<"$FGC_FILE_CONTENT"; then
-        lines+=("$store encountered a captcha: $recovery")
-      fi
-    fi
-  fi
-done
+fi
 if [ "${SERVICE_RESULT:-success}" != success ]; then
   lines+=("Claimer service finished with ${SERVICE_RESULT:-unknown} (exit ${EXIT_STATUS:-unknown}).")
 fi
 
-# Batch every event instead of silently truncating the report. Keep each
-# message below Discord's limit, including supplementary Unicode characters.
 header='**free-games-claimer**'
 message="$header"
 for line in "${lines[@]}"; do

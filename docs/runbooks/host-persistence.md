@@ -26,8 +26,11 @@ host-specific entries in [pi.nix](../../modules/hosts/pi.nix) and
   activation. This preserves ordinary password changes. Individual account-file
   binds cannot accommodate atomic PAM/NixOS replacements
   ([Impermanence #120](https://github.com/nix-community/impermanence/issues/120)).
-- SOPS reads `/persist/etc/ssh/ssh_host_ed25519_key` during early boot. Preserve
-  that key. A replacement cannot decrypt secrets encrypted to the old identity.
+- Before writing the readiness marker, restore the host’s native age identity to
+  `/persist/etc/sops/age/keys.txt` (root:root, 0600) and test it against that
+  host’s encrypted user password file. Keep the SSH host key separately.
+  Check [recovery access](host-recovery.md#recovery-after-losing-the-whole-fleet)
+  before replacing either key.
   `/var/lib/nixos` must be available before allocating users.
 - Pi requires its existing home NVMe in the initrd. Missing storage must stop
   boot rather than expose empty Home Assistant or user directories.

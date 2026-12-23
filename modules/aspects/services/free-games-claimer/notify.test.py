@@ -1,5 +1,3 @@
-"""Exercise notification batching, replay, and generic service failures."""
-
 import json
 import os
 from pathlib import Path
@@ -28,9 +26,8 @@ class NotifyTest(unittest.TestCase):
         )
         fake.chmod(0o755)
         self.log = Path(self.tmp.name) / "messages"
-        for store in ("epic-games", "gog"):
-            (self.state / "logs" / f"{store}.status").write_text("0\n")
-            (self.state / "logs" / f"{store}.log").write_text("ok\n")
+        (self.state / "logs" / "gog.status").write_text("0\n")
+        (self.state / "logs" / "gog.log").write_text("ok\n")
 
     def run_notify(
         self, fail=False, service_result="success", notify_state=None, as_root=False
@@ -86,18 +83,17 @@ class NotifyTest(unittest.TestCase):
             }
             for i in range(75)
         }
-        (self.state / "data" / "epic-games.json").write_text(json.dumps({"me": games}))
+        (self.state / "data" / "gog.json").write_text(json.dumps({"me": games}))
         result = self.run_notify()
         self.assertEqual(result.returncode, 0, result.stderr)
         msgs = self.messages()
         self.assertGreater(len(msgs), 1)
         self.assertTrue(all(len(m) < 2000 for m in msgs))
-        self.assertEqual(sum(m.count("✅ epic:") for m in msgs), 75)
+        self.assertEqual(sum(m.count("✅ gog:") for m in msgs), 75)
         self.assertEqual(
             len(json.loads((self.state / "notify-state.json").read_text())), 75
         )
-        second = self.run_notify()
-        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(self.run_notify().returncode, 0)
         self.assertEqual(msgs, self.messages())
 
     def test_failed_delivery_is_replayed(self):
@@ -110,24 +106,16 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual(len(self.messages()), 1)
         self.assertIn("✅ gog: Game", self.messages()[0])
 
-    def test_store_failure_is_reported_without_json_change(self):
+    def test_store_failure_and_login_hint_are_reported(self):
         (self.state / "logs" / "gog.status").write_text("1\n")
-        self.assertEqual(self.run_notify(service_result="exit-code").returncode, 0)
-        self.assertIn("Store gog run failed", self.messages()[0])
-        self.assertIn("exit-code", self.messages()[0])
-
-    def test_epic_login_and_captcha_hints_require_vnc_opt_in(self):
-        (self.state / "logs" / "epic-games.status").write_text("1\n")
-        (self.state / "logs" / "epic-games.log").write_text(
-            "Not signed in anymore\nCAPTCHA challenge\n"
+        (self.state / "logs" / "gog.log").write_text(
+            "GOG: saved session expired; headed login required.\n"
         )
         self.assertEqual(self.run_notify(service_result="exit-code").returncode, 0)
         msg = self.messages()[0]
-        self.assertIn("epic-games needs login: rerun with FGC_ENABLE_VNC=1,", msg)
-        self.assertIn(
-            "epic-games encountered a captcha: rerun with FGC_ENABLE_VNC=1,", msg
-        )
-        self.assertNotIn("SHOW=1", msg)
+        self.assertIn("Store gog run failed", msg)
+        self.assertIn("gog needs login", msg)
+        self.assertIn("exit-code", msg)
 
     def test_gog_expired_session_and_captcha_hints_include_show(self):
         (self.state / "logs" / "gog.status").write_text("1\n")
@@ -145,7 +133,7 @@ class NotifyTest(unittest.TestCase):
         canary = Path(self.tmp.name) / "canary.txt"
         canary.write_text("CANARY_SECRET_MARKER\n")
         canary.chmod(0o400)
-        status_path = self.state / "logs" / "epic-games.status"
+        status_path = self.state / "logs" / "gog.status"
         status_path.unlink()
         status_path.symlink_to(canary)
         result = self.run_notify()
@@ -153,7 +141,7 @@ class NotifyTest(unittest.TestCase):
         msgs = self.messages()
         self.assertEqual(len(msgs), 1)
         self.assertNotIn("CANARY_SECRET_MARKER", msgs[0])
-        self.assertIn("Store epic-games run failed", msgs[0])
+        self.assertIn("Store gog run failed", msgs[0])
 
     def test_symlinked_json_database_is_ignored(self):
         canary = Path(self.tmp.name) / "canary.json"
@@ -169,7 +157,7 @@ class NotifyTest(unittest.TestCase):
                 }
             )
         )
-        (self.state / "data" / "epic-games.json").symlink_to(canary)
+        (self.state / "data" / "gog.json").symlink_to(canary)
         result = self.run_notify()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.messages(), [])
@@ -177,8 +165,8 @@ class NotifyTest(unittest.TestCase):
     def test_symlinked_log_file_is_ignored(self):
         canary = Path(self.tmp.name) / "canary.log"
         canary.write_text("Not signed in anymore\ncaptcha\n")
-        (self.state / "logs" / "epic-games.status").write_text("1\n")
-        log_path = self.state / "logs" / "epic-games.log"
+        (self.state / "logs" / "gog.status").write_text("1\n")
+        log_path = self.state / "logs" / "gog.log"
         log_path.unlink()
         log_path.symlink_to(canary)
         result = self.run_notify()
@@ -189,7 +177,7 @@ class NotifyTest(unittest.TestCase):
         self.assertNotIn("captcha", msgs[0])
 
     def test_non_numeric_status_is_replaced_with_invalid(self):
-        (self.state / "logs" / "epic-games.status").write_text("CANARY_SECRET_MARKER\n")
+        (self.state / "logs" / "gog.status").write_text("CANARY_SECRET_MARKER\n")
         result = self.run_notify()
         self.assertEqual(result.returncode, 0, result.stderr)
         msgs = self.messages()
@@ -198,7 +186,7 @@ class NotifyTest(unittest.TestCase):
         self.assertIn("(status invalid)", msgs[0])
 
     def test_pending_status_is_preserved(self):
-        (self.state / "logs" / "epic-games.status").write_text("pending\n")
+        (self.state / "logs" / "gog.status").write_text("pending\n")
         result = self.run_notify()
         self.assertEqual(result.returncode, 0, result.stderr)
         msgs = self.messages()
@@ -331,7 +319,7 @@ class NotifyTest(unittest.TestCase):
         notify_state.mkdir()
         state_file = notify_state / "notify-state.json"
         state_file.write_text(json.dumps({"gog|me|game": "claimed"}))
-        status_path = self.state / "logs" / "epic-games.status"
+        status_path = self.state / "logs" / "gog.status"
         status_path.chmod(0o000)
         self.addCleanup(status_path.chmod, 0o644)
         result = self.run_notify(notify_state=notify_state)

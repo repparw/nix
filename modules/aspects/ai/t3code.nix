@@ -126,7 +126,7 @@
             enabled = true;
             config = {
               enabled = true;
-              binaryPath = "${config.programs.opencode.package}/bin/opencode";
+              binaryPath = lib.getExe pkgs.opencode;
             };
           };
         };
@@ -200,6 +200,7 @@
 
         programs.opencode = {
           enable = true;
+          package = null;
           mutableSettings = true;
           settings = {
             disabled_providers = [ "opencode-go" ];
@@ -222,6 +223,7 @@
           userSettings.providerInstances = providerInstances;
 
           server.enable = true;
+          server.extraArgs = [ "--lan" ];
         };
 
         systemd.user.services.t3code.Service.EnvironmentFile = [
@@ -253,6 +255,11 @@
     in
     {
       home.packages = [ launcher ];
+
+      systemd.user.services.t3code = {
+        Unit.After = [ "graphical-session.target" ];
+        Install.WantedBy = lib.mkForce [ "graphical-session.target" ];
+      };
 
       # Browsers resolve URL schemes through GIO, which only consults
       # `mimeinfo.cache` associations when `mimeapps.list` names a default.
