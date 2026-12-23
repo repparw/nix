@@ -188,7 +188,6 @@ let
     traefik.enable
     && toString host.sops.secrets.cloudflare.sopsFile == toString ../../secrets/proxy.sops.yaml
     && traefik.environmentFiles == [ host.sops.secrets.cloudflare.path ]
-    && websecure.address == ":443"
     && websecure.http.tls.certResolver == "cloudflare"
     && acme.keyType == "EC256"
     && acme.email == "ubritos@gmail.com"
@@ -211,22 +210,30 @@ let
     && epsilonTraefik.api.debug == false
     && !(epsilonTraefik.certificatesResolvers.cloudflare.acme ? storage)
     && pi.sops.secrets.cloudflare.owner == null
+    && piTraefik.entryPoints.websecure.address == ":443"
     && !(piTraefik.entryPoints.websecure ? asDefault)
     && !(piTraefik ? api)
     && piTraefik.certificatesResolvers.cloudflare.acme.storage == "/var/lib/traefik/acme.json";
+
+  glanceListenerMatches =
+    epsilon.services.traefik.staticConfigOptions.entryPoints.websecure.address
+    == "${epsilon.containers.glance.hostAddress}:443"
+    && builtins.elem "container@glance.service" epsilon.systemd.services.traefik.after;
 
   expected =
     fleetRegistryMatches
     && validationMatches
     && ingressPolicyMatches
     && headerContractMatches
-    && traefikEdgeMatches;
+    && traefikEdgeMatches
+    && glanceListenerMatches;
   matcherReport = builtins.toJSON {
     r = fleetRegistryMatches;
     v = validationMatches;
     i = ingressPolicyMatches;
     h = headerContractMatches;
     e = traefikEdgeMatches;
+    g = glanceListenerMatches;
   };
 in
 assert expected || throw matcherReport;

@@ -20,9 +20,14 @@ in
 
   sops.secrets.cloudflare.owner = config.users.users.repparw.name;
 
+  systemd.services.traefik.after = [ "container@glance.service" ];
+
   services.traefik = {
     staticConfigOptions = {
-      entryPoints.websecure.asDefault = true;
+      entryPoints.websecure = {
+        address = "${cfg.bridgePrefix}.1:443";
+        asDefault = true;
+      };
       api = {
         dashboard = false;
         debug = false;

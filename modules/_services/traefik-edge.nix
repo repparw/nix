@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, lib, ... }:
 {
   sops.secrets.cloudflare.sopsFile = ../../secrets/proxy.sops.yaml;
 
@@ -7,7 +7,7 @@
     environmentFiles = [ config.sops.secrets.cloudflare.path ];
     staticConfigOptions = {
       entryPoints.websecure = {
-        address = ":443";
+        address = lib.mkDefault ":443";
         http.tls.certResolver = "cloudflare";
       };
       certificatesResolvers.cloudflare.acme = {
