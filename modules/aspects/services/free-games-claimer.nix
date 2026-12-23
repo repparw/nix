@@ -1,9 +1,14 @@
 {
-  den,
+  inputs,
   lib,
   ...
 }:
 {
+  flake-file.inputs.free-games-claimer = {
+    url = "github:repparw/free-games-claimer/fleet";
+    flake = false;
+  };
+
   den.aspects.nixos-services.provides.free-games-claimer = {
     service-registry = {
       name = "free-games-claimer";
@@ -18,9 +23,9 @@
       let
         cfg = config.modules.services;
         stateDir = "${cfg.configDir}/free-games-claimer";
-        claimer = pkgs.callPackage ../../_packages/free-games-claimer.nix { };
+        claimer = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.free-games-claimer;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
-        discordNotify = servicesLib.mkDiscordNotify pkgs cfg.discordChannelId;
+        discordNotify = servicesLib.mkDiscordNotify cfg.discordChannelId;
         claimDiff = pkgs.writeText "claim-diff.jq" (builtins.readFile ./free-games-claimer/claim-diff.jq);
 
         claimScript = pkgs.writeShellApplication {
@@ -73,7 +78,7 @@
         ];
 
         systemd.services.free-games-claimer = {
-          description = "Claim free games on Epic and GOG";
+          description = "Claim free games on GOG";
           wants = [ "network-online.target" ];
           after = [ "network-online.target" ];
           unitConfig = {
@@ -84,7 +89,6 @@
             HOME = stateDir;
             FGC_STATE_DIR = stateDir;
             FGC_DATA_DIR = "${stateDir}/data";
-            EG_MOBILE = "0";
             FGC_CHROME_PATH = "${pkgs.chromium}/bin/chromium";
             SHOW = "0";
             WIDTH = "1920";
@@ -93,7 +97,7 @@
             LOGIN_TIMEOUT = "600";
           };
           preStart = ''
-            mkdir -p "$FGC_DATA_DIR/browser" "$FGC_DATA_DIR/screenshots/epic-games/failed" "$FGC_DATA_DIR/screenshots/gog"
+            mkdir -p "$FGC_DATA_DIR/browser" "$FGC_DATA_DIR/screenshots/gog"
           '';
           serviceConfig = {
             Type = "oneshot";
@@ -131,6 +135,8 @@
   perSystem =
     { pkgs, ... }:
     {
+      packages.free-games-claimer = pkgs.callPackage "${inputs.free-games-claimer}/package.nix" { };
+
       checks.free-games-claimer =
         pkgs.runCommand "check-free-games-claimer"
           {

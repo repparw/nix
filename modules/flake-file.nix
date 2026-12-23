@@ -6,8 +6,10 @@ _: {
         runtimeInputs = with pkgs; [
           nixfmt
           deadnix
+          oxlint
           opentofu
           prettier
+          lychee
           ruff
           shellcheck
         ];
@@ -31,10 +33,30 @@ _: {
             options = [ "--write" ];
             includes = [ "*.md" ];
           };
+          formatter.lychee = {
+            command = "lychee";
+            type = "diagnostic";
+            options = [
+              "--offline"
+              "--include-fragments"
+            ];
+            includes = [ "*.md" ];
+          };
           formatter.shellcheck = {
             command = "shellcheck";
             type = "diagnostic";
             includes = [ "*.sh" ];
+          };
+          formatter.oxlint = {
+            command = "oxlint";
+            type = "diagnostic";
+            options = [ "--deny-warnings" ];
+            includes = [
+              "*.js"
+              "*.mjs"
+              "*.cjs"
+              "*.ts"
+            ];
           };
           formatter.tofu = {
             command = "tofu";
@@ -44,11 +66,22 @@ _: {
               "*.tfvars"
             ];
           };
-          formatter.ruff = {
+          formatter.ruff-format = {
             command = "ruff";
             options = [
               "format"
               "--no-cache"
+            ];
+            includes = [ "*.py" ];
+          };
+          formatter.ruff-check = {
+            command = "ruff";
+            type = "diagnostic";
+            options = [
+              "check"
+              "--no-cache"
+              "--select"
+              "E4,E7,E9,F"
             ];
             includes = [ "*.py" ];
           };

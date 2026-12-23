@@ -1,11 +1,9 @@
 {
-  den,
-  lib,
   ...
 }:
 {
   den.aspects.rclone = {
-    provides.to-hosts.nixos = { config, ... }: {
+    nixos = { config, ... }: {
       programs.fuse.enable = true;
       sops.secrets = builtins.listToAttrs (
         map
@@ -34,7 +32,6 @@
       {
         osConfig,
         config,
-        lib,
         ...
       }:
       let

@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.nixos-services.provides.grafana-alert-triage.nixos =
     {
@@ -34,7 +34,7 @@
         ];
 
         systemd.tmpfiles.rules = [ "d ${directory} 0700 ${hermesHostUid} ${hermesHostUid} - -" ];
-        environment.persistence."/persist".directories = [
+        modules.persistence.directories = [
           {
             directory = directory;
             mode = "0700";
@@ -44,7 +44,11 @@
         systemd.services.grafana-alert-triage = {
           description = "Authenticated Grafana Cloud alert intake for Hermes";
           wantedBy = [ "multi-user.target" ];
-          after = [ "network.target" ];
+          requires = [ "container@hermes.service" ];
+          after = [
+            "network.target"
+            "container@hermes.service"
+          ];
           serviceConfig = {
             Type = "simple";
             User = hermesHostUid;

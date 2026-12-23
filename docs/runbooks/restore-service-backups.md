@@ -9,37 +9,22 @@ tags: [runbook, recovery, services, backups]
 
 # Restore service backups
 
-Service backup exports are gathered under `modules.services.backupDir`, which
-defaults to `/home/containers/backup`. Most service backup paths are read-only
-bind mounts from `/home/containers/config`.
+Use [offsite host recovery](host-recovery.md) to inspect the snapshot and
+restore into an empty scratch directory.
 
-Stop, restore, and restart operations change live state. Get explicit
-authorization for the selected service before proceeding.
+For `~/services`, restore the entire `/var/lib/services-backup` tree.
+The relative `current` symlink needs its target directory. Check
+`current/manifest.json` for the SQLite snapshots and recover files from
+`current/services/<directory>`. Older backups may use the original home
+path or Pi’s earlier `/var/lib/pi-services-backup/current` layout.
 
-1. Find the backup source and stop the affected service:
+Get approval for the affected service and stop it before replacing live data.
+Preserve numeric ownership, permissions and symlinks.
 
-   ```sh
-   printf 'Affected native container: ' >&2
-   IFS= read -r service
-   ls -lah /home/containers/backup
-   test -n "$service" && sudo systemctl stop "container@${service}.service"
-   ```
+- For SQLite, move the old database and any matching `-wal`, `-shm` and
+  `-journal` files aside together. Install the standalone snapshot without
+  those files.
+- For a database dump, import it with the database’s restore tool.
+  Never copy it over the live data directory.
 
-   For native host services, use the service unit directly, for example
-   `sudo systemctl stop miniflux.service`.
-
-2. Restore into the live config path under `/home/containers/config/<service>`.
-   Keep the owners, modes, and existing path layout. For database dumps, such as
-   Miniflux's, restore through the database tooling. Do not copy the dump over
-   the live data directory.
-
-3. Start the service and inspect the logs:
-
-   ```sh
-   test -n "$service" && sudo systemctl start "container@${service}.service"
-   test -n "$service" && journalctl -u "container@${service}.service" -b
-   ```
-
-## Related
-
-- [Offsite host recovery](host-recovery.md)
+Restart the service and verify that it can read the restored data.
