@@ -25,46 +25,21 @@
         cfg = config.modules.services;
         service = cfg.definitions.wealthfolio;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
+        clientId = "38d9d3931bea6c279a30fbafd7cb7daa3e7e13f77757372bd06e0303d3fcbea4";
         userBase = 458752;
         appUid = 1000;
         owner = toString (userBase + appUid);
         state = "/var/lib/private/wealthfolio";
-        oidc = {
-          enable = true;
-          issuerUrl = config.sops.placeholder.wealthfolioOidcIssuerUrl;
-          clientId = config.sops.placeholder.wealthfolioOidcClientId;
-          clientSecretFile = "/run/wealthfolio-oidc-secret";
-          redirectUrl = "https://${service.hostname}.${cfg.domain}/api/v1/auth/oidc/callback";
-          allowedEmails = [ "ubritos@gmail.com" ];
-        };
         keyFile = config.sops.secrets.wealthfolioKey.path;
         backupDir = "/var/lib/wealthfolio-backup/current";
       in
       {
-        sops.secrets =
-          lib.genAttrs
-            [
-              "wealthfolioKey"
-              "wealthfolioOidcIssuerUrl"
-              "wealthfolioOidcClientId"
-              "wealthfolioOidcClientSecret"
-            ]
-            (_: {
-              sopsFile = ../../../secrets + "/${config.networking.hostName}/wealthfolio.sops.yaml";
-              uid = userBase;
-              mode = "0400";
-              restartUnits = [ "container@wealthfolio.service" ];
-            });
-
-        sops.templates."wealthfolio-oidc.env" = {
+        sops.secrets = lib.genAttrs [ "wealthfolioKey" "wealthfolioOidcClientSecret" ] (_: {
+          sopsFile = ../../../secrets + "/${config.networking.hostName}/wealthfolio.sops.yaml";
           uid = userBase;
           mode = "0400";
           restartUnits = [ "container@wealthfolio.service" ];
-          content = ''
-            WF_OIDC_ISSUER_URL=${oidc.issuerUrl}
-            WF_OIDC_CLIENT_ID=${oidc.clientId}
-          '';
-        };
+        });
 
         systemd.tmpfiles.rules = [ "d ${state} 0700 ${owner} ${owner} -" ];
 
@@ -80,11 +55,7 @@
               hostPath = keyFile;
               isReadOnly = true;
             };
-            "/run/wealthfolio-oidc.env" = {
-              hostPath = config.sops.templates."wealthfolio-oidc.env".path;
-              isReadOnly = true;
-            };
-            "${oidc.clientSecretFile}" = {
+            "/run/wealthfolio-oidc-secret" = {
               hostPath = config.sops.secrets.wealthfolioOidcClientSecret.path;
               isReadOnly = true;
             };
@@ -95,7 +66,14 @@
             port = service.port;
             openFirewall = true;
             secretKeyFile = "/run/wealthfolio-key";
-            inherit oidc;
+            oidc = {
+              enable = true;
+              issuerUrl = "https://repparw.cloudflareaccess.com/cdn-cgi/access/sso/oidc/${clientId}";
+              inherit clientId;
+              clientSecretFile = "/run/wealthfolio-oidc-secret";
+              redirectUrl = "https://${service.hostname}.${cfg.domain}/api/v1/auth/oidc/callback";
+              allowedEmails = [ "ubritos@gmail.com" ];
+            };
             authTokenTtlMinutes = 1440;
             corsAllowOrigins = "https://${service.hostname}.${cfg.domain}";
             cookieSecure = "true";
@@ -118,7 +96,6 @@
                 User = "wealthfolio";
                 Group = "wealthfolio";
                 StateDirectoryMode = "0700";
-                EnvironmentFile = "/run/wealthfolio-oidc.env";
               };
             };
           };
