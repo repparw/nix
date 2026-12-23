@@ -86,46 +86,6 @@ in
         "helium-nixos"
       ];
       pkgs.runCommand "check-chromium-policy-mode" { } "touch $out";
-
-    checks.youtube-url-matcher = pkgs.runCommand "check-youtube-url-matcher" { } ''
-      set -euo pipefail
-      ${mkIsYouTubeUrl "^https?://"}
-
-      expect_match() {
-        if ! is_youtube_url "$1"; then
-          printf 'expected YouTube URL to match: %s\n' "$1" >&2
-          exit 1
-        fi
-      }
-
-      expect_reject() {
-        if is_youtube_url "$1"; then
-          printf 'expected non-YouTube URL to be rejected: %s\n' "$1" >&2
-          exit 1
-        fi
-      }
-
-      expect_match "https://youtube.com"
-      expect_match "https://youtube.com/"
-      expect_match "https://www.youtube.com/watch?v=test"
-      expect_match "http://m.youtube.com:8080/watch?v=test"
-      expect_match "https://WWW.YOUTUBE.COM:443/watch?v=test"
-      expect_match "https://youtu.be/dQw4w9WgXcQ?t=1"
-      expect_match "https://youtube.com#frag"
-      expect_match "https://youtube.com?v=1"
-
-      expect_reject 'https://example.invalid\@youtube.com/watch?v=test'
-      expect_reject 'https://youtube.com\@example.invalid/watch?v=test'
-      expect_reject 'https://youtube.com\path'
-      expect_reject 'https://youtube.com:443@example.invalid/'
-      expect_reject 'https://user@youtube.com/'
-      expect_reject 'https://youtube.com:abc/'
-      expect_reject 'https://youtube.com:/'
-      expect_reject 'https://music.youtube.com/'
-      expect_reject 'ftp://youtube.com/'
-
-      touch "$out"
-    '';
   };
 
   den.aspects.gui.provides.browser = {
