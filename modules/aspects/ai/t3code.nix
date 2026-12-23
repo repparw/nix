@@ -223,6 +223,7 @@
           userSettings.providerInstances = providerInstances;
 
           server.enable = true;
+          server.extraArgs = [ "--lan" ];
         };
 
         systemd.user.services.t3code.Service.EnvironmentFile = [
