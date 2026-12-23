@@ -9,75 +9,52 @@ tags: [impermanence, persistence, pi, epsilon, recovery, backups]
 
 # Change host persistence
 
-Pi and Epsilon use tmpfs roots backed by `/persist`. Alpha does not enable
-persistence. Core OS mounts and mount ordering live in
-[persistence.nix](../../modules/aspects/persistence.nix); aspects and hosts
-declare additional state via `modules.persistence.{directories,files}` (including
-host-specific entries in [pi.nix](../../modules/hosts/pi.nix) and
-[epsilon.nix](../../modules/hosts/epsilon.nix)).
+## Before changing storage
+
+1. Arrange rescue boot or console access. SSH cannot fix a failed initrd.
+   A generation rollback cannot undo repartitioning. Never apply partition
+   tables to a running system disk.
+2. Rehearse [recovery using independent credentials](host-recovery.md#recovery-after-losing-the-whole-fleet).
+   Compare `restic ls "$SNAPSHOT_ID"` with `findmnt` and the state you need.
+   Persistence does not imply backup coverage. Check nested filesystems,
+   symlink targets, container roots and archives under `/persist` separately.
+   Make an independent copy of anything missing before discarding storage.
+3. With authorization, protect a verified snapshot before changing coverage.
+   [Retention groups by host and tags](../../modules/aspects/backup.nix).
+   Run `restic tag --add pre-migration "$SNAPSHOT_ID"` and record the **new**
+   ID from `restic snapshots --tag pre-migration`. Keep the tag until you
+   verify a restore from the replacement backup.
 
 ## Preserve the boot and identity constraints
 
-- `/persist` must be prepared and marked `neededForBoot`. The initrd requires
-  the host's `.host-persistence-ready` marker, machine ID, SSH key, UID/GID state,
-  and account database before activation. The guard detects unprepared storage,
-  not an incomplete application copy.
-- Both hosts enable `mutableAccounts`, retaining all of `/etc` before user
-  activation. This preserves ordinary password changes. Individual account-file
-  binds cannot accommodate atomic PAM/NixOS replacements
-  ([Impermanence #120](https://github.com/nix-community/impermanence/issues/120)).
-- Before writing the readiness marker, restore the host’s native age identity to
-  `/persist/etc/sops/age/keys.txt` (root:root, 0600) and test it against that
-  host’s encrypted user password file. Keep the SSH host key separately.
-  Check [recovery access](host-recovery.md#recovery-after-losing-the-whole-fleet)
-  before replacing either key.
-  `/var/lib/nixos` must be available before allocating users.
-- Pi requires its existing home NVMe in the initrd. Missing storage must stop
-  boot rather than expose empty Home Assistant or user directories.
-- Preserve full `/boot`, not just firmware or EFI partitions. Epsilon's GRUB
-  uses the backing boot path and copied kernels for its persistent store layout.
-- Epsilon retains `/var/lib/credential-remediation`. Persisted service drop-ins
-  depend on its helpers. Review that dependency before removing the directory.
+- Check the actual mounts before rolling back Alpha's root. An existing
+  `@home` subvolume alone does not prove that `/home` is mounted there.
+  Check `/nix` and live container data as well.
+- Preserve all of `/boot`. Epsilon's GRUB needs the backing boot path and
+  copied kernels. On Pi, missing home NVMe storage must stop boot before
+  services can write to empty directories.
+- On a [temporary root](../../modules/aspects/persistence.nix), make `/persist`
+  available in the initrd and `/var/lib/nixos` available before allocating users.
+  Preserve `/etc` as a unit. Individual file binds break
+  [atomic password changes](https://github.com/nix-community/impermanence/issues/120).
+  Check Epsilon's persisted service drop-ins before removing any helpers under
+  `/var/lib/credential-remediation`.
 
-Container roots, whole homes, and legacy archives beneath `/persist` remain
-conservative preservation choices. They are not automatically disposable.
-Persistence and offsite backup scope are separate. `/persist` itself is not a
-blanket backup root.
+## Verify before boot
 
-## Prepare a storage change
+Stop writers or use consistent exports. Preserve numeric ownership (including
+shifted container IDs), modes, ACLs, xattrs and symlinks. Recreate swap.
+Check the machine ID, SSH host keys, account files and password equality
+without printing hashes. Verify the [host age identity](host-recovery.md#restore-into-an-isolated-directory)
+at `/persist/etc/sops/age/keys.txt` before writing the hostname to
+`/persist/.host-persistence-ready`. The marker cannot detect missing application data.
 
-1. Complete an [isolated restore](host-recovery.md). Inventory state outside
-   daily scope and preserve an independent checkpoint before discarding it.
-2. Test recovery credentials retrieved from storage outside the fleet. A restore
-   using another running host does not prove recovery from losing all hosts.
-3. Preserve the actual boot layout and prepare a working rescue boot or console.
-   SSH cannot recover a failed initrd. A generation rollback cannot undo
-   repartitioning or restore missing data.
-4. Quiesce databases or use native exports. Copy state with numeric ownership,
-   modes, ACLs, xattrs, and symlinks intact, including shifted container IDs.
-   Preserve account files and verify password equality without printing hashes.
-5. Verify backing data before writing `.host-persistence-ready` with the host
-   name. Make the root-layout change outside automatic fleet deployment and
-   verify service recovery before trialling another host.
-
-For Alpha, first separate desktop and service state from the root subvolume.
-Its `/home`, `/nix`, and application data currently share root subvolume `@`.
-Root rollback would encompass that data. An unmounted `@home` is not proof of
-separation, and Prowlarr keeps live state in its container root.
-
-## Verify changes
+For configuration changes, run the persistence checks before activation.
 
 ```sh
 nix build --no-link --no-update-lock-file '.#checks.x86_64-linux.host-persistence'
 nix build --no-link --no-update-lock-file '.#checks.x86_64-linux.host-persistence-vm'
 ```
 
-The [evaluation checks](../../modules/_tests/host-persistence.nix) cover inventory,
-account consent, mount ordering, and backup coverage. The
-[VM test](../../modules/_tests/host-persistence-vm.nix) exercises passwords,
-identity, SOPS, mount boundaries, a restore after a root reset, and failed-boot
-recovery. It uses disposable credentials and storage. Real ARM
-firmware, production services, device attachment, and interactive logins still
-need their own validation. Use the [verification skill](../../.agents/skills/verify-fleet-change/SKILL.md)
-for builds and the [fleet skill](../../.agents/skills/fleet-operations/SKILL.md)
-for authorized activation.
+Change the root layout outside automatic deployment. Verify boot, attached
+storage, login and service data on one host before proceeding to another.
