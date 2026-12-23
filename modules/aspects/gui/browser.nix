@@ -312,7 +312,10 @@ in
           exec = "helium-youtube %U";
           # The launcher always creates the window with --app=https://www.youtube.com,
           # so Chromium derives this app-id for it.
-          settings.StartupWMClass = "chrome-www.youtube.com__-Default";
+          settings = {
+            StartupWMClass = "chrome-www.youtube.com__-Default";
+            NoDisplay = "true";
+          };
           actions.setup = {
             name = "Set up Helium and manage YouTube extensions";
             exec = "helium-youtube --setup";
