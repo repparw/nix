@@ -1,7 +1,7 @@
 { ... }:
 {
   # Track the source build from NixOS/nixpkgs#585097 until it reaches the fleet pin.
-  den.aspects.ai.provides.browse-desktop.provides.to-hosts.nixos.nixpkgs.overlays = [
+  den.aspects.ai.provides.browse-desktop.nixos.nixpkgs.overlays = [
     (
       final: prev:
       prev.lib.optionalAttrs (!(prev ? opencode-browse)) {

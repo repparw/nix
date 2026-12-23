@@ -25,7 +25,7 @@
       ) den.aspects.style.provides.t3code-theme)
     ];
 
-    provides.to-hosts.nixos = { pkgs, ... }: {
+    nixos = { pkgs, ... }: {
       nixpkgs.overlays = [
         (final: _: {
           t3code = if final.stdenv.hostPlatform.isx86_64 then final.t3code-desktop else final.t3code-cli;
