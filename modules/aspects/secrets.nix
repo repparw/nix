@@ -20,14 +20,10 @@
 
   den.aspects.secrets = {
     nixos =
-      { config, pkgs, ... }:
+      { config, ... }:
       {
         imports = [
           inputs.sops-nix.nixosModules.sops
-        ];
-
-        environment.systemPackages = [
-          inputs.sops-nix.packages.${pkgs.stdenv.hostPlatform.system}.sops-import-keys-hook
         ];
 
         # sops-nix otherwise imports the OpenSSH host identity by default.
