@@ -83,6 +83,8 @@
           # Preserve self-updates until the pinned package changes.
           preStart = ''
             umask 077
+            chown root:root ${conf}
+            chmod 0600 ${conf}
             package=${lib.escapeShellArg "${cfg.package}"}
             if [ ! -f .package ] || [ "$(cat .package)" != "$package" ]; then
               cp -f --remove-destination --no-preserve=mode "$package"/share/vanta/* .
@@ -97,21 +99,6 @@
           serviceConfig = {
             Type = "simple";
             WorkingDirectory = state;
-            # An empty enrollment template can stay in place until onboarding.
-            ExecCondition = lib.getExe (
-              pkgs.writeShellApplication {
-                name = "vanta-configured";
-                runtimeInputs = [
-                  pkgs.coreutils
-                  pkgs.jq
-                ];
-                text = ''
-                  chown root:root ${conf}
-                  chmod 0600 ${conf}
-                  jq -e 'all(.AGENT_KEY, .OWNER_EMAIL; type == "string" and test("[^[:space:]]"))' ${conf} >/dev/null
-                '';
-              }
-            );
             ExecStart = "${state}/metalauncher";
             Restart = "on-failure";
             RestartSec = 5;
