@@ -136,7 +136,13 @@
   perSystem =
     { pkgs, ... }:
     {
-      packages.free-games-claimer = pkgs.callPackage "${inputs.free-games-claimer}/package.nix" { };
+      packages.free-games-claimer =
+        (pkgs.callPackage "${inputs.free-games-claimer}/package.nix" { }).overrideAttrs
+          (old: {
+            # Backport vogler/free-games-claimer#602 (353eaf99) with timeout screenshots.
+            # Reconcile the diagnostics when the fleet fork picks up the login flow.
+            patches = (old.patches or [ ]) ++ [ ./free-games-claimer/epic-checkout.patch ];
+          });
 
       checks.free-games-claimer =
         pkgs.runCommand "check-free-games-claimer"

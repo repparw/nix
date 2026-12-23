@@ -1,0 +1,64 @@
+--- a/epic-games.js
++++ b/epic-games.js
+@@ -285,4 +285,59 @@
+       // it then creates an iframe for the purchase
+-      await page.waitForSelector(CHECKOUT_IFRAME_SELECTOR); // TODO needed?
+-      const iframe = page.frameLocator(CHECKOUT_IFRAME_SELECTOR);
++      // or, if the store only has a cached login, Get redirects to /id/login/switch-account ("Welcome back")
++      // or, for some games (e.g. mobile), Get adds the game directly to the library without checkout
++      const waitAfterGet = () => Promise.any([
++        page.waitForSelector(CHECKOUT_IFRAME_SELECTOR).then(_ => 'checkout'),
++        page.waitForURL(u => ['https://www.epicgames.com', 'https://epicgames.com'].includes(u.origin) && u.pathname.startsWith('/id/login')).then(_ => 'login'),
++        page.locator(BUY_BUTTON_SELECTOR).filter({ hasText: /in library/i }).waitFor({ state: 'attached' }).then(_ => 'library'),
++      ]);
++      let afterGet;
++      try {
++        afterGet = await waitAfterGet();
++        // Epic can briefly visit /id/login before rendering the account chooser.
++        const chooser = u => u.origin === 'https://www.epicgames.com' && /^\/id\/login\/switch-account\/?$/.test(u.pathname);
++        if (afterGet === 'login') {
++          await page.waitForURL(chooser, { timeout: 10000 }).catch(error => {
++            if (error.name !== 'TimeoutError') throw error;
++          });
++        }
++        if (afterGet === 'login' && chooser(new URL(page.url()))) {
++          console.log('  Epic asks to confirm the account ("Welcome back"), selecting the remembered account');
++          await page.locator('[id^="account-"]').click();
++          await page.waitForURL(u => u.origin === 'https://store.epicgames.com', { timeout: cfg.login_timeout });
++          if (!new URL(page.url()).pathname.includes(game_id)) await page.goto(url);
++          await page.waitForTimeout(3000);
++          if (!await page.locator(CHECKOUT_IFRAME_SELECTOR).count()) {
++            await page.click('button:has-text("Continue"):not([disabled])', { timeout: 5000 }).catch(_ => { }); // age gate
++            const label = (await purchaseBtn.innerText()).trim().toLowerCase();
++            if (label === 'get') await purchaseBtn.click({ delay: 11 });
++            else if (label !== 'in library') throw new Error('Unexpected Epic offer after account confirmation');
++          }
++          afterGet = await waitAfterGet();
++        }
++        if (afterGet == 'login') {
++          console.error('  Session expired: Epic asks to sign in again before claiming. Run `SHOW=1 node epic-games` and log in.');
++          throw new Error('epic-games session expired (redirected to /id/login on Get)');
++        }
++      } catch (error) {
++        if (error.name === 'TimeoutError' || error.errors?.some(e => e.name === 'TimeoutError')) {
++          try {
++            const file = screenshot('failed', `checkout-${filenamify(game_id)}-${Date.now()}.png`);
++            await page.screenshot({ path: file, timeout: 10000 });
++            console.error('Checkout timeout screenshot:', file);
++          } catch (captureError) {
++            console.error('Checkout screenshot failed:', captureError.name);
++          }
++        }
++        throw error;
++      }
++      if (afterGet == 'library') {
++        console.log('  Added to library directly (no checkout). Claimed successfully!');
++        game.status = notify_game.status = 'claimed';
++        game.time = datetime();
++        const p = screenshot(`${game_id}.png`);
++        if (!existsSync(p)) await page.screenshot({ path: p, fullPage: false });
++        if (cfg.time) console.timeEnd('claim game');
++        continue;
++      }
++      const iframe = page.frameLocator(CHECKOUT_IFRAME_SELECTOR).first();
+       // skip game if unavailable in region, https://github.com/vogler/free-games-claimer/issues/46 TODO check games for account's region
