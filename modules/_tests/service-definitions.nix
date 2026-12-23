@@ -192,6 +192,10 @@ let
       && bypass.middlewares == [ "strip-access-headers" ]
     ) (lib.attrNames bypasses)
     && epsilon.services.traefik.staticConfigOptions.entryPoints.tunnel.address == "127.0.0.1:8443"
+    &&
+      epsilon.services.traefik.staticConfigOptions.entryPoints.websecure.address
+      == "${epsilon.containers.glance.hostAddress}:443"
+    && builtins.elem "container@glance.service" epsilon.systemd.services.traefik.after
     && !epsilon.services.ddclient.enable;
 
   hardeningMatches =

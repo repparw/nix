@@ -23,6 +23,9 @@ in
     };
   };
 
+  # Glance brings up the host address for local probes. Hermes uses 443 on tailscale0.
+  systemd.services.traefik.after = [ "container@glance.service" ];
+
   services.traefik = {
     enable = true;
     environmentFiles = [
@@ -31,7 +34,7 @@ in
     staticConfigOptions = {
       entryPoints = {
         websecure = {
-          address = ":443";
+          address = "${cfg.bridgePrefix}.1:443";
           asDefault = true;
           http = {
             tls.certResolver = "cloudflare";
