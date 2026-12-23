@@ -17,7 +17,6 @@
     in
     {
       options.modules.grafana-alert-triage = {
-        enable = lib.mkEnableOption "Grafana Cloud webhook intake for Hermes incident triage";
         tokenFile = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
@@ -25,13 +24,18 @@
         };
       };
 
-      config = lib.mkIf cfg.enable {
+      config = {
         assertions = [
           {
             assertion = cfg.tokenFile != null;
             message = "Grafana alert triage requires a dedicated tokenFile; never embed a token in a URL or Nix store.";
           }
         ];
+
+        containers.hermes.bindMounts."/var/lib/hermes/.hermes/alert-triage" = {
+          hostPath = directory;
+          isReadOnly = false;
+        };
 
         systemd.tmpfiles.rules = [ "d ${directory} 0700 ${hermesHostUid} ${hermesHostUid} - -" ];
         modules.persistence.directories = [

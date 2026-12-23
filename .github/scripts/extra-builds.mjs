@@ -35,7 +35,7 @@ function upstreamBuilds(inputChanged, paths, exists) {
     return paths.includes(path) || (nixpkgs && exists(path));
   };
   if (affected('tasks-org')) desktop.push('.#nixosConfigurations.alpha.pkgs.tasks-org');
-  if (affected('vanta-agent')) desktop.push('.#nixosConfigurations.alpha.config.modules.vanta.package');
+  if (affected('vanta-agent')) desktop.push('.#nixosConfigurations.alpha.pkgs.vanta-agent');
   if (affected('wpaperd-fix')) desktop.push('.#nixosConfigurations.alpha.pkgs.wpaperd');
   if (affected('glance-reddit-proxy')) {
     arm.push('.#nixosConfigurations.epsilon.config.containers.glance.config.services.glance.package');

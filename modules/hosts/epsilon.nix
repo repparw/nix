@@ -39,10 +39,7 @@
           sopsFile = ../../secrets + "/${config.networking.hostName}/grafana-alert-triage.sops.yaml";
           restartUnits = [ "grafana-alert-triage.service" ];
         };
-        modules.grafana-alert-triage = {
-          enable = true;
-          tokenFile = config.sops.secrets.grafana-alert-triage-token.path;
-        };
+        modules.grafana-alert-triage.tokenFile = config.sops.secrets.grafana-alert-triage-token.path;
 
         modules.services.bridgePrefix = "10.231.137";
         modules.monitoring.health.disks = [

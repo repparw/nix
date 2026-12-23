@@ -106,7 +106,7 @@ test('a nixpkgs update builds active replacements on their native runners', () =
   const [desktop, arm] = extraBuildsForEvent(event);
   assert.equal(desktop.runner, 'ubuntu-24.04');
   assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
-  assert.match(desktop.command, /alpha\.config\.modules\.vanta\.package/);
+  assert.match(desktop.command, /alpha\.pkgs\.vanta-agent/);
   assert.doesNotMatch(desktop.command, /alpha\.pkgs\.wpaperd/);
   assert.equal(arm.runner, 'ubuntu-24.04-arm');
   assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
