@@ -35,7 +35,6 @@
           clientId = config.sops.placeholder.wealthfolioOidcClientId;
           clientSecretFile = "/run/wealthfolio-oidc-secret";
           redirectUrl = "https://${service.hostname}.${cfg.domain}/api/v1/auth/oidc/callback";
-          # A signed-in web session can switch between all profiles.
           allowedEmails = [ "ubritos@gmail.com" ];
         };
         keyFile = config.sops.secrets.wealthfolioKey.path;
@@ -57,8 +56,6 @@
               restartUnits = [ "container@wealthfolio.service" ];
             });
 
-        # Cloudflare assigns these at provisioning. EnvironmentFile overrides
-        # the module's placeholders after sops-nix renders the registration.
         sops.templates."wealthfolio-oidc.env" = {
           uid = userBase;
           mode = "0400";
