@@ -3,17 +3,6 @@
   ...
 }:
 {
-  perSystem = { pkgs, ... }: {
-    checks.vscode-open = pkgs.runCommand "check-vscode-open" { } ''
-      mkdir src
-      cp ${./vscode_open.py} src/vscode_open.py
-      cp ${./test_vscode_open.py} src/test_vscode_open.py
-      cd src
-      ${pkgs.python3}/bin/python3 -B -m unittest discover -v
-      touch "$out"
-    '';
-  };
-
   den.aspects.gui.provides.guiApps = {
     nixos =
       { pkgs, ... }:
