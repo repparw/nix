@@ -14,11 +14,6 @@
     "repo": "NixOS/nixpkgs",
     "pr": 602811
   },
-  "aw-sync": {
-    "input": "nixpkgs",
-    "repo": "NixOS/nixpkgs",
-    "pr": 602812
-  },
   "tasks-org": {
     "input": "nixpkgs",
     "repo": "NixOS/nixpkgs",
