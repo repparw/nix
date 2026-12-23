@@ -11,6 +11,22 @@ let
   ];
   cfg = host: inputs.self.nixosConfigurations.${host}.config;
   alloyConfig = host: (cfg host).environment.etc."alloy/config.alloy".text;
+  services = (cfg "epsilon").modules.services;
+  privateChecks = lib.filterAttrs (
+    _: s: s.monitor && s.healthcheck != null && s.auth != "bypass"
+  ) services.definitions;
+  privateProbesMatch = lib.all (
+    s:
+    let
+      hostname = "${s.hostname}.${services.domain}";
+      address = "https://${services.bridgePrefix}.1${s.healthcheck}";
+    in
+    lib.hasInfix ''address = "${address}"'' (alloyConfig services.publicEdgeHost)
+    && lib.hasInfix ''__param_hostname = "${hostname}"'' (alloyConfig services.publicEdgeHost)
+    && lib.all (
+      host: !lib.hasInfix ''address = "https://${hostname}${s.healthcheck}"'' (alloyConfig host)
+    ) hosts
+  ) (lib.attrValues privateChecks);
   cloudFixture = signal: {
     url =
       if signal == "metrics" then
@@ -40,6 +56,9 @@ let
     ]
   ];
 in
+assert
+  privateProbesMatch
+  || throw "Alloy must probe protected health checks on the private HTTPS listener";
 pkgs.runCommand "check-monitoring-fleet"
   {
     nativeBuildInputs = [
