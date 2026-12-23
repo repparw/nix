@@ -6,7 +6,7 @@
   den.aspects.fish = {
     includes = [ (den.batteries.user-shell "fish") ];
 
-    provides.to-hosts.nixos =
+    nixos =
       {
         config,
         lib,

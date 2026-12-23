@@ -1,16 +1,25 @@
 # Cloudflare Access and epsilon-edge
 
-Run this root from `infra/cloudflare/`. It uses local state independent of the OCI and router roots, encrypted at rest with OpenTofu native AES-GCM (`enforced = true` for both state and saved plans in `versions.tf`). Keep credentials and the encryption passphrase in sops and inject them into the environment when running OpenTofu.
+Use the [authoritative checkout](../AGENTS.md) on Alpha. Keep credentials and
+the encryption passphrase in SOPS.
 
-## Credentials, state encryption, and existing resources
+## Credentials and login methods
 
-Scope `CLOUDFLARE_API_TOKEN` to the Cloudflare account. Grant account-level **Access: Apps and Policies Edit** and **Access: Organizations, Identity Providers, and Groups Edit**. For the separate remote tunnel, add account-level **Cloudflare Tunnel Edit**. This root uses existing DNS records.
+Scope `CLOUDFLARE_API_TOKEN` to the Cloudflare account. Grant **Access: Apps
+and Policies Edit** and **Access: Organizations, Identity Providers, and
+Groups Edit**. For the remote tunnel, add **Cloudflare Tunnel Edit**.
 
-Manage the **Google OAuth IdP** directly in the Cloudflare Zero Trust dashboard (redirect URI `https://<team>.cloudflareaccess.com/cdn-cgi/access/callback`) so the Google OAuth client secret never enters OpenTofu variables, plans, or state. Home Assistant pins Google to keep the OIDC subject stable. Self-hosted apps inherit the organization login methods. Review every new login method before enabling it because it becomes available on all five apps. Keep an encrypted recovery copy of the Google OAuth JSON in operator-only SOPS, not in plaintext files or Git.
+Manage the Google OAuth identity provider in the Zero Trust dashboard so the
+client secret stays out of plans and state. Use
+`https://<team>.cloudflareaccess.com/cdn-cgi/access/callback` as the redirect
+URI and keep an encrypted recovery copy of the OAuth JSON in operator-only
+SOPS. Home Assistant pins Google to keep the OIDC subject stable. Review new
+organization login methods for every application that inherits them.
 
-Set `TF_VAR_cf_account_id`, `TF_VAR_cf_team_name` (the team name before `.cloudflareaccess.com`), `TF_VAR_google_idp_id` (UUID of the Cloudflare-side Google IdP), and `TF_VAR_state_encryption_passphrase` (16+ characters, injected from SOPS; OpenTofu fails closed if missing or wrong).
-
-Look up the existing Google IdP UUID before planning or applying:
+Set `TF_VAR_cf_account_id` and `TF_VAR_cf_team_name` (the part before
+`.cloudflareaccess.com`). Set `TF_VAR_google_idp_id` to the existing Google
+provider's UUID from Cloudflare. Inject `TF_VAR_state_encryption_passphrase`
+from SOPS before initialization.
 
 ```sh
 tofu init
@@ -21,15 +30,17 @@ curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
 
 ### Encrypted state recovery
 
-Both `terraform.tfstate` and saved `*.tfplan` files are encrypted via PBKDF2 + AES-GCM (`enforced = true`). Running `tofu` without `TF_VAR_state_encryption_passphrase` or with the wrong passphrase fails closed. After any apply or import, back up the encrypted state file via Alpha's encrypted restic backup and verify recovery with:
-
-```sh
-tofu state list
-```
+Home Assistant's OIDC client secret can appear in state. Keep
+[encryption](versions.tf) enforced for both state and plans. Follow
+[Alpha's recovery procedure](../../docs/runbooks/host-recovery.md#restore-the-opentofu-state).
+From an isolated copy of this root with the restored state and the original
+`TF_VAR_state_encryption_passphrase`, verify `tofu state list`. If decryption
+fails, recover the correct passphrase before proceeding.
 
 ## Production changes and recovery
 
-Set both flags before planning against production. They default to false for an empty account. Disabling Access on a running installation would remove the login gate.
+Set both flags before planning against production. The defaults for an empty
+account would remove the login gate from a running installation.
 
 ```sh
 export TF_VAR_enable_service_access=true
@@ -37,15 +48,19 @@ export TF_VAR_enable_remote_tunnel=true
 tofu plan -out=change.tfplan
 ```
 
-Review the plan before applying it. The proxied apex targets `epsilon-edge-remote` and the wildcard follows the apex. Keep Jellyfin outside the tunnel. Restore a known good ingress configuration through this root if a route breaks. The former local tunnel has been deleted. Its UUID cannot serve as a DNS rollback target.
+Reject plans that bypass the [ingress policy](../../docs/architecture/ingress-policy.md)
+or bring Jellyfin into the public tunnel. Recover routes using a known good
+configuration. The deleted local tunnel UUID cannot serve as a DNS rollback.
 
-The connector validates the application audience before Traefik handles a protected request. Keep the listener on loopback. Miniflux maps the owner's Access email to the existing account and trusts only the host side of its container link. Keep API and health routes separate and strip identity headers on them. Disabling local authentication globally in Miniflux also disables Basic Auth for API clients.
+Keep identity headers off Miniflux API and health routes. Disabling local
+authentication globally would break Basic Auth for API clients.
 
 To roll back Miniflux proxy login, restore an Epsilon generation that still uses the remote tunnel and predates proxy login. Verify the RSS web page still requires Access, the health check returns 200 and an anonymous request to `/v1/me` returns 401.
 
 ## Regenerate the service inputs
 
-Run from the repository root after changing the service registry.
+After changing the service registry, regenerate the inputs from the repository
+root and review the diff before committing.
 
 ```sh
 nix eval --json .#cloudflareIngress | jq -S . > infra/cloudflare/services.auto.tfvars.json

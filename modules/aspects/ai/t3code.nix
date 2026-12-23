@@ -25,7 +25,7 @@
       ) den.aspects.style.provides.t3code-theme)
     ];
 
-    provides.to-hosts.nixos = { pkgs, ... }: {
+    nixos = { pkgs, ... }: {
       nixpkgs.overlays = [
         (final: _: {
           t3code = if final.stdenv.hostPlatform.isx86_64 then final.t3code-desktop else final.t3code-cli;
@@ -223,6 +223,7 @@
           userSettings.providerInstances = providerInstances;
 
           server.enable = true;
+          server.extraArgs = [ "--lan" ];
         };
 
         systemd.user.services.t3code.Service.EnvironmentFile = [
@@ -254,6 +255,11 @@
     in
     {
       home.packages = [ launcher ];
+
+      systemd.user.services.t3code = {
+        Unit.After = [ "graphical-session.target" ];
+        Install.WantedBy = lib.mkForce [ "graphical-session.target" ];
+      };
 
       # Browsers resolve URL schemes through GIO, which only consults
       # `mimeinfo.cache` associations when `mimeapps.list` names a default.

@@ -23,49 +23,6 @@
         "type": "github"
       }
     },
-    "ardia": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1798025042,
-        "narHash": "sha256-0VBXTGqjSfzndApkOju4X/bP0JuJaIIlxhHM7aQOsVU=",
-        "owner": "ardia-browser",
-        "repo": "ardia",
-        "rev": "dabe14a153f7a6d239956a6223361f1ed9b50188",
-        "type": "github"
-      },
-      "original": {
-        "owner": "ardia-browser",
-        "repo": "ardia",
-        "type": "github"
-      }
-    },
-    "ardia-hm": {
-      "inputs": {
-        "home-manager": [
-          "home-manager"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797609847,
-        "narHash": "sha256-Ll31GBj6c2vk0ozdhkyGY76o+d8h1p1u3tynpb5ex2Y=",
-        "owner": "DnzzL",
-        "repo": "ardia-flake",
-        "rev": "3de8ef7649fa79418c03f441127ecd81937d23ff",
-        "type": "github"
-      },
-      "original": {
-        "owner": "DnzzL",
-        "repo": "ardia-flake",
-        "type": "github"
-      }
-    },
     "base16": {
       "inputs": {
         "fromYaml": "fromYaml"
@@ -598,8 +555,6 @@
     "root": {
       "inputs": {
         "anomaly-hex": "anomaly-hex",
-        "ardia": "ardia",
-        "ardia-hm": "ardia-hm",
         "den": "den",
         "firefox-addons": "firefox-addons",
         "flake-file": "flake-file",
