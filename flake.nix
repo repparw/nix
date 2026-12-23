@@ -11,17 +11,6 @@
         nixpkgs.follows = "nixpkgs";
       };
     };
-    ardia = {
-      url = "github:ardia-browser/ardia";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    ardia-hm = {
-      url = "github:DnzzL/ardia-flake";
-      inputs = {
-        home-manager.follows = "home-manager";
-        nixpkgs.follows = "nixpkgs";
-      };
-    };
     den.url = "github:denful/den/latest";
     firefox-addons = {
       url = "github:petrkozorezov/firefox-addons-nix";
