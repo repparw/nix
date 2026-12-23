@@ -96,13 +96,8 @@
                     pkgs.git
                   ];
                   text = ''
-                    set -euo pipefail
-                    cd "$(git rev-parse --show-toplevel)"
-                    if nix --extra-experimental-features 'nix-command flakes' run .#write-flake 2>/dev/null; then
-                      git add flake.nix
-                    else
-                      echo "write-flake: failed to run nix (offline sandbox?). Skipping flake.nix regeneration."
-                    fi
+                    nix --extra-experimental-features 'nix-command flakes' run .#write-flake
+                    git add flake.nix
                   '';
                 }
               )}";

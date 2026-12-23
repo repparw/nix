@@ -6,7 +6,7 @@
   den.aspects.fish = {
     includes = [ (den.batteries.user-shell "fish") ];
 
-    provides.to-hosts.nixos =
+    nixos =
       {
         config,
         lib,
@@ -70,10 +70,6 @@
           ];
           interactiveShellInit = ''
             set -g fish_key_bindings fish_vi_key_bindings
-
-            if type -q kitty
-              alias ssh "kitten ssh"
-            end
           '';
           loginShellInit = ''
             set -U fish_greeting

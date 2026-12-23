@@ -238,7 +238,14 @@
                 "vicinae"
                 "vicinae://launch/clipboard/history"
               ];
-              "Mod+X" = titledSpawn "Tasks" [ "tasks-org" ];
+              "Mod+X" =
+                if osConfig.networking.hostName == "alpha" then
+                  titledSpawn "Listo" [
+                    "vicinae"
+                    "vicinae://launch/@repparw/tasks-extension/tasks"
+                  ]
+                else
+                  titledSpawn "Tasks" [ "tasks-org" ];
               "Mod+Y" = titledSpawn "YouTube" [ "helium-youtube" ];
               "Mod+Z" = titledSpawn "MPV Clipboard" [ "mpvclip" ];
 

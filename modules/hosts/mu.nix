@@ -1,17 +1,13 @@
-{ den, lib, ... }:
+{ den, ... }:
 {
   den.aspects.mu = {
     includes = [
-      den.aspects.locations._.oci
-      den.aspects.server
-      den.aspects.low-memory
+      den.aspects.locations._.oci-micro
     ];
 
     nixos =
       { pkgs, ... }:
       {
-        nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
-
         services.tailscale = {
           useRoutingFeatures = "server";
           extraSetFlags = [ "--advertise-exit-node" ];

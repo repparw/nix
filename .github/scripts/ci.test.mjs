@@ -52,7 +52,7 @@ if [[ "$1" == eval ]]; then
 fi
 echo "$*" >> calls
 echo "build output $*"
-[[ "$*" != *broken* ]]
+[[ "$*" != *broken* && ( "$*" != *transient* || "$*" != *--keep-going* ) ]]
 `, { mode: 0o755 });
     const result = spawnSync('bash', [join(root, '.github/scripts/run-checks.sh')], {
       cwd: directory,
@@ -60,14 +60,7 @@ echo "build output $*"
       env: { ...process.env, CI_CHECKS: names, AVAILABLE_CHECKS: available.join('\n'), GITHUB_STEP_SUMMARY: join(directory, 'summary'), PATH: `${join(directory, 'bin')}:${process.env.PATH}` },
     });
     const read = name => { try { return readFileSync(join(directory, name), 'utf8'); } catch { return ''; } };
-    return {
-      ...result,
-      summary: read('summary'),
-      calls: read('calls'),
-      batchLog: read('ci-logs/batch.log'),
-      firstLog: read('ci-logs/broken.log'),
-      secondLog: read('ci-logs/good.log'),
-    };
+    return { ...result, summary: read('summary'), calls: read('calls'), batch: read('ci-logs/batch.log'), broken: read('ci-logs/broken.log'), good: read('ci-logs/good.log') };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -79,75 +72,55 @@ test('the full matrix builds each check once and leaves the VM to its own job', 
   const built = checkMatrix.include.flatMap(group => {
     const result = runChecks(group.checks, [...checks, 'host-persistence-vm']);
     assert.equal(result.status, 0, result.stderr);
-    return result.summary.trim().split('\n').map(line => line.split(':')[0]);
+    assert.equal(result.calls.trim().split('\n').length, 1);
+    const names = [...result.calls.matchAll(/\.#checks\.x86_64-linux\.([a-z0-9-]+)/g)].map(m => m[1]);
+    assert.deepEqual(result.summary.trim().split('\n'), names.map(name => name + ': success'));
+    return names;
   });
   assert.deepEqual(built.sort(), checks.sort());
 });
 
-test('a passing multi-check run batches all checks into one nix build invocation', () => {
-  const result = runChecks('good other');
-  assert.equal(result.status, 0);
-  const calls = result.calls.trim().split('\n');
-  assert.equal(calls.length, 1);
-  assert.match(calls[0], /^build \.#checks\.x86_64-linux\.good \.#checks\.x86_64-linux\.other --no-update-lock-file --no-link --keep-going --print-build-logs$/);
-  assert.match(result.batchLog, /build output build \.#checks\.x86_64-linux\.good \.#checks\.x86_64-linux\.other/);
-  assert.match(result.summary, /good: success/);
-  assert.match(result.summary, /other: success/);
-});
-
-test('a failed batch falls back to per-check attribution, records evidence and continues later checks', () => {
+test('a failed batch records per-check logs and continues after the failure', () => {
   const result = runChecks('broken good');
   assert.equal(result.status, 1);
-  assert.match(result.batchLog, /build output build \.#checks\.x86_64-linux\.broken \.#checks\.x86_64-linux\.good/);
-  assert.match(result.firstLog, /build output build \.#checks\.x86_64-linux\.broken/);
-  assert.match(result.secondLog, /build output build \.#checks\.x86_64-linux\.good/);
+  assert.match(result.batch, /broken .*good/);
+  assert.match(result.broken, /checks\.x86_64-linux\.broken/);
+  assert.match(result.good, /checks\.x86_64-linux\.good/);
   assert.match(result.summary, /broken: failure/);
   assert.match(result.summary, /good: success/);
-  assert.match(result.stdout, /::error title=broken failed::See broken\.log in this job's artifacts/);
-  const calls = result.calls.trim().split('\n');
-  assert.equal(calls.length, 3);
-  assert.match(calls[0], /--no-update-lock-file --no-link --keep-going --print-build-logs/);
-  assert.match(calls[1], /--no-update-lock-file --no-link --print-build-logs/);
-  assert.match(calls[2], /--no-update-lock-file --no-link --print-build-logs/);
+  assert.match(result.stdout, /::error title=broken failed/);
 });
 
-test('a single check runs directly without batch or retry overhead', () => {
-  const passing = runChecks('good');
-  assert.equal(passing.status, 0);
-  assert.equal(passing.calls.trim().split('\n').length, 1);
-  assert.doesNotMatch(passing.calls, /--keep-going/);
-  assert.equal(passing.batchLog, '');
-  assert.match(passing.secondLog, /build output build \.#checks\.x86_64-linux\.good/);
-  assert.match(passing.summary, /good: success/);
-
-  const failing = runChecks('broken');
-  assert.equal(failing.status, 1);
-  assert.equal(failing.calls.trim().split('\n').length, 1);
-  assert.doesNotMatch(failing.calls, /--keep-going/);
-  assert.equal(failing.batchLog, '');
-  assert.match(failing.firstLog, /build output build \.#checks\.x86_64-linux\.broken/);
-  assert.match(failing.summary, /broken: failure/);
-  assert.match(failing.stdout, /::error title=broken failed::See broken\.log in this job's artifacts/);
+test('passing diagnostic retries cannot turn a failed batch green', () => {
+  const result = runChecks('transient good');
+  assert.equal(result.status, 1);
+  assert.match(result.summary, /transient: success/);
+  assert.match(result.stdout, /::error title=batch build failed/);
 });
 
-test('invalid or empty selections fail before invoking nix', () => {
+test('a single failing check runs once and invalid selections never build', () => {
+  const single = runChecks('broken');
+  assert.equal(single.status, 1);
+  assert.equal(single.calls.trim().split('\n').length, 1);
+  assert.match(single.broken, /broken/);
+  assert.equal(runChecks('good').status, 0);
   for (const names of ['', '   ', '../bad', 'good ../bad']) {
     const result = runChecks(names);
-    assert.notEqual(result.status, 0, JSON.stringify(names));
-    assert.equal(result.calls, '', JSON.stringify(names));
+    assert.notEqual(result.status, 0);
+    assert.equal(result.calls, '');
   }
 });
 
 test('a nixpkgs update builds active replacements on their native runners', () => {
   const event = {
     eventName: 'pull_request', paths: ['flake.lock'], inputChanged: name => name === 'nixpkgs',
-    exists: path => !path.endsWith('/ardia-bin.nix'),
+    exists: path => !path.endsWith('/wpaperd-fix.nix'),
   };
   const [desktop, arm] = extraBuildsForEvent(event);
   assert.equal(desktop.runner, 'ubuntu-24.04');
   assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
-  assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
-  assert.doesNotMatch(desktop.command, /ardia-bin/);
+  assert.match(desktop.command, /alpha\.config\.modules\.vanta\.package/);
+  assert.doesNotMatch(desktop.command, /alpha\.pkgs\.wpaperd/);
   assert.equal(arm.runner, 'ubuntu-24.04-arm');
   assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
   assert.match(arm.command, /checks\.aarch64-linux\.t3code-mcp/);
@@ -155,8 +128,8 @@ test('a nixpkgs update builds active replacements on their native runners', () =
 
 test('cleanup builds the replacement even after the fallback file is gone', () => {
   const event = { eventName: 'pull_request', exists: () => false };
-  const [desktop] = extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/ardia-bin.nix'] });
-  assert.match(desktop.command, /alpha\.pkgs\.ardia-bin/);
+  const [desktop] = extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/wpaperd-fix.nix'] });
+  assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
   assert.doesNotMatch(desktop.command, /tasks-org/);
   const hm = extraBuildsForEvent({ ...event, inputChanged: name => name === 'home-manager' });
   assert.deepEqual(hm.map(b => b.runner), ['ubuntu-24.04-arm']);

@@ -1,0 +1,41 @@
+name: Dependabot Actions auto-merge
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: ['dependabot/github_actions/**']
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.pull_requests[0].base.ref == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Use the App so the merge triggers validation and promotion on main.
+      - id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.GH_AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GH_AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Merge the validated Dependabot revision
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          pr=$(gh api "repos/$GH_REPO/pulls/$PR")
+          jq -e '
+            .state == "open" and .base.ref == "main" and .user.login == "dependabot[bot]" and
+            .head.repo.full_name == env.GH_REPO and .head.sha == env.SHA and
+            (.head.ref | startswith("dependabot/github_actions/"))' <<< "$pr" >/dev/null || exit 0
+          gh pr merge "$PR" --auto --squash --match-head-commit "$SHA"
