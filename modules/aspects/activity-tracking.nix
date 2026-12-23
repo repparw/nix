@@ -3,7 +3,12 @@
   # Keep the unauthenticated desktop API on loopback. Tailscale terminates
   # HTTPS and can only reach the Android import handler on its private socket.
   den.aspects.activity-tracking.provides.phone-import.nixos =
-    { config, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
       socket = "/run/aw-phone-import.sock";
     in
@@ -27,10 +32,8 @@
         serviceConfig = {
           StandardInput = "socket";
           LoadCredential = "token:${config.sops.secrets.aw-phone-import.path}";
-          ExecStart = "${pkgs.python3}/bin/python3 -I ${../scripts/aw_phone_import.py}";
+          ExecStart = "${lib.getExe pkgs.python3} -I ${../scripts/aw-phone-import.py}";
           DynamicUser = true;
-          User = "aw-phone-import";
-          PrivateTmp = true;
           ProtectHome = true;
           RuntimeMaxSec = "20s";
           IPAddressDeny = "any";
@@ -48,7 +51,7 @@
           "aw-phone-import.socket"
         ];
         serviceConfig = {
-          ExecStart = "${config.services.tailscale.package}/bin/tailscale serve --https=8444 unix:${socket}";
+          ExecStart = "${lib.getExe config.services.tailscale.package} serve --https=8444 unix:${socket}";
           Restart = "always";
           RestartSec = "15s";
         };
@@ -65,8 +68,7 @@
           ];
         }
         ''
-          export HOME=$TMPDIR
-          python3 ${../scripts/aw_phone_import.test.py} ${../scripts/aw_phone_import.py}
+          python3 ${../scripts/aw-phone-import.test.py} ${../scripts/aw-phone-import.py}
           touch "$out"
         '';
   };

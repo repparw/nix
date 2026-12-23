@@ -16,39 +16,42 @@ IMPORT = "/api/0/import"
 
 
 def phone_batch(payload):
-    try:
-        ((name, bucket),) = payload["buckets"].items()
-        if (
-            set(payload) != {"buckets"}
-            or not re.fullmatch(r"aw-watcher-android_[a-z0-9_-]+", name)
-            or set(bucket) != {"id", "hostname", "client", "type", "events"}
-            or bucket["id"] != name
-            or bucket["hostname"] != name.removeprefix("aw-watcher-android_")
-            or bucket["client"] != "aw-android"
-            or bucket["type"] != "currentwindow"
-        ):
-            return False
-        events = bucket["events"]
-        return (
-            isinstance(events, list)
-            and bool(events)
-            and all(
-                set(event) == {"data", "duration", "timestamp"}
-                and set(event["data"]) == {"app", "package"}
-                and all(isinstance(value, str) for value in event["data"].values())
-                and isinstance(event["timestamp"], str)
-                and type(event["duration"]) in (int, float)
-                and 0 < event["duration"] <= 900
-                for event in events
-            )
-        )
-    except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+    if not isinstance(payload, dict) or payload.keys() != {"buckets"}:
         return False
+    buckets = payload["buckets"]
+    if not isinstance(buckets, dict) or len(buckets) != 1:
+        return False
+    ((name, bucket),) = buckets.items()
+    if (
+        not isinstance(bucket, dict)
+        or not re.fullmatch(r"aw-watcher-android_[a-z0-9_-]+", name)
+        or bucket.keys() != {"id", "hostname", "client", "type", "events"}
+        or bucket["id"] != name
+        or bucket["hostname"] != name.removeprefix("aw-watcher-android_")
+        or bucket["client"] != "aw-android"
+        or bucket["type"] != "currentwindow"
+    ):
+        return False
+    events = bucket["events"]
+    return (
+        isinstance(events, list)
+        and bool(events)
+        and all(
+            isinstance(event, dict)
+            and event.keys() == {"data", "duration", "timestamp"}
+            and isinstance(event["data"], dict)
+            and event["data"].keys() == {"app", "package"}
+            and all(isinstance(value, str) for value in event["data"].values())
+            and isinstance(event["timestamp"], str)
+            and type(event["duration"]) in (int, float)
+            and 0 < event["duration"] <= 900
+            for event in events
+        )
+    )
 
 
 class ImportHandler(BaseHTTPRequestHandler):
     timeout = 10
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 5600
 
     def log_message(self, *_):
         # Request targets, headers and event bodies are private.
@@ -71,18 +74,22 @@ class ImportHandler(BaseHTTPRequestHandler):
         lengths = self.headers.get_all("Content-Length", [])
         if len(lengths) != 1 or "Transfer-Encoding" in self.headers:
             return 400
-        if not re.fullmatch("[0-9]{1,6}", lengths[0]) or int(lengths[0]) > MAX_BYTES:
+        if not re.fullmatch(r"[0-9]+", lengths[0]):
+            return 400
+        if len(lengths[0]) > 6 or (size := int(lengths[0])) > MAX_BYTES:
             return 413
-        body = self.rfile.read(int(lengths[0]))
+        body = self.rfile.read(size)
+        if len(body) != size:
+            return 400
         try:
             payload = json.loads(body)
         except (ValueError, RecursionError):
             return 400
-        if len(body) != int(lengths[0]) or not phone_batch(payload):
+        if not phone_batch(payload):
             return 400
 
         # Re-encode the parsed object to avoid ambiguous duplicate JSON keys.
-        conn = HTTPConnection("127.0.0.1", self.port, timeout=8)
+        conn = HTTPConnection("127.0.0.1", self.server.port, timeout=8)
         try:
             conn.request(
                 "POST",
@@ -102,7 +109,10 @@ if __name__ == "__main__":
     token = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "token").read_bytes().strip()
     if len(token) < 32:
         raise SystemExit("Missing or invalid import credential")
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 5600
     with socket.socket(fileno=0) as connection:
         ImportHandler(
-            connection, ("localhost", 0), SimpleNamespace(bearer=b"Bearer " + token)
+            connection,
+            ("localhost", 0),
+            SimpleNamespace(bearer=b"Bearer " + token, port=port),
         )

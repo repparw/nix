@@ -80,11 +80,16 @@ def check(root):
                         break
                 except ConnectionRefusedError:
                     time.sleep(0.05)
+            else:
+                raise RuntimeError("aw-server did not start")
             assert send(port) == 200
             assert send(port) == 200
             conn = HTTPConnection("127.0.0.1", port, timeout=5)
-            conn.request("GET", f"/api/0/buckets/{NAME}/events")
-            events = json.load(conn.getresponse())
+            try:
+                conn.request("GET", f"/api/0/buckets/{NAME}/events")
+                events = json.load(conn.getresponse())
+            finally:
+                conn.close()
             assert len(events) == 1 and events[0]["data"] == EVENT["data"]
         finally:
             aw.terminate()
