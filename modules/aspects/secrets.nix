@@ -20,7 +20,7 @@
 
   den.aspects.secrets = {
     nixos =
-      { pkgs, ... }:
+      { lib, pkgs, ... }:
       {
         imports = [
           inputs.sops-nix.nixosModules.sops
@@ -29,6 +29,8 @@
         environment.systemPackages = [
           inputs.sops-nix.packages.${pkgs.stdenv.hostPlatform.system}.sops-import-keys-hook
         ];
+
+        sops.age.keyFile = lib.mkDefault "/etc/sops/age/keys.txt";
 
         # sops-nix otherwise imports the OpenSSH host identity by default.
         sops.age.sshKeyPaths = [ ];
