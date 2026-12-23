@@ -30,11 +30,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797938730,
-        "narHash": "sha256-76DYNBH+SoYMFtWI2eeXVZb0b+OowfPktqd5eu1ikEc=",
+        "lastModified": 1798025042,
+        "narHash": "sha256-0VBXTGqjSfzndApkOju4X/bP0JuJaIIlxhHM7aQOsVU=",
         "owner": "ardia-browser",
         "repo": "ardia",
-        "rev": "afbbba169c98ea8af991872cc4432c63be4372ed",
+        "rev": "dabe14a153f7a6d239956a6223361f1ed9b50188",
         "type": "github"
       },
       "original": {
@@ -160,11 +160,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797914758,
-        "narHash": "sha256-i+fWVr69W8u7TXXnz54sfm7KoYnWLc9IzgEjIMHAoO8=",
+        "lastModified": 1797998218,
+        "narHash": "sha256-Gfzb/O1l+LOhOK8i96N2ZsJTmSmNpxvci5BhJpLo4jo=",
         "owner": "petrkozorezov",
         "repo": "firefox-addons-nix",
-        "rev": "562929550bc8cf5c3c9ed3460dac9529444af44a",
+        "rev": "a74e5e0e08f8db738365231d41c569a113cf25e5",
         "type": "github"
       },
       "original": {
@@ -427,11 +427,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797920665,
-        "narHash": "sha256-yZuW6rHmTeupJsav/wrLQDd98EelpRHY67BN71h4G/A=",
+        "lastModified": 1797947730,
+        "narHash": "sha256-k43TF/UcOVGea9bDjoanhevvhwjc2xe+JACCdN8cMys=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "69436795f4d77a0db0af50be012a19f746a44517",
+        "rev": "2bceff1495c3d01fd16f646361c7916b4c1a577c",
         "type": "github"
       },
       "original": {
