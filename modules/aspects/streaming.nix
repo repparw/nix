@@ -140,6 +140,9 @@ in
     in
     {
       config = {
+        # The packaged unit can exhaust its retries before amdgpu creates the render node.
+        systemd.services."moonshine@${sessionUser}".serviceConfig.RestartSec = 5;
+
         services.moonshine = {
           enable = true;
           firewallInterfaces = [ "eth0" ];
