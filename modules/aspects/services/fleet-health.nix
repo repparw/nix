@@ -141,14 +141,29 @@ _: {
               fi
             }
 
+            state_file="$state_dir/instance-free.list"
+            tmp_state=""
+            cleanup() {
+              if [ -n "$tmp_state" ]; then
+                rm -f "$tmp_state"
+              fi
+            }
+            trap cleanup EXIT
+
+            write_snapshot() {
+              tmp_state=$(mktemp "$state_dir/.instance-free.XXXXXX")
+              lines "$1" > "$tmp_state"
+              mv "$tmp_state" "$state_file"
+              tmp_state=""
+            }
+
             compact() {
               sed -n '1,8p' | tr '\n' ' ' |
                 sed 's/[[:space:]]*$//; s/[[:space:]]\{1,\}/, /g' | cut -c 1-400
             }
 
-            state_file="$state_dir/instance-free.list"
             if [ ! -f "$state_file" ]; then
-              lines "$current" > "$state_file"
+              write_snapshot "$current"
               echo "free-model-watch: instance-free baseline recorded ($(wc -l < "$state_file") models)"
               exit 0
             fi
@@ -184,7 +199,7 @@ _: {
               exit 1
             fi
 
-            lines "$current" > "$state_file"
+            write_snapshot "$current"
             printf '%s\n' "$mid" > "$state_dir/.free-models.msgid"
             echo "free-model-watch: catalog change posted ($mid)"
 
