@@ -13,13 +13,3 @@ data "tplink_access_control" "current" {}
 data "tplink_device_isolation" "current" {}
 data "tplink_vpn_client" "current" {}
 data "tplink_vpn_server" "current" {}
-
-data "tplink_wireless_radio" "current" {
-  for_each = setsubtract(keys(local.radios), keys(local.managed_radios))
-  band     = each.key
-}
-
-data "tplink_wireless_network" "current" {
-  for_each = setsubtract(keys(local.networks), keys(local.managed_networks))
-  network  = each.key
-}
