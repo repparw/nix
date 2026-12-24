@@ -45,7 +45,7 @@ fi
 
 ## Setup
 
-The provider is pinned to release `0.2.0` from the
+The provider is pinned to release `0.2.1` from the
 [OpenTofu registry](https://search.opentofu.org/provider/repparw/tplink/latest).
 Run `tofu init` to download it and verify its signed checksums using the
 committed `.terraform.lock.hcl`. No local plugin build is needed.
@@ -63,7 +63,7 @@ Only inventory generation requires a source checkout and Python environment:
 ```sh
 git clone https://github.com/repparw/terraform-provider-tplink
 cd terraform-provider-tplink
-git checkout v0.2.0
+git checkout v0.2.1
 python -m venv .venv
 . .venv/bin/activate
 pip install ./python
