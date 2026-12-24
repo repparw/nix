@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const documentation = 'formatting agent-docs';
-const lightweight = 'formatting hex-annotate-t3 automations agent-docs check-flake-file ci-workflow cloudflare-ingress-drift home-state-backup';
+// Host-dependent checks share the configuration evaluator via @rest.
+const lightweight = 'formatting hex-annotate-t3 automations agent-docs check-flake-file ci-workflow';
 const isolated = 'host-persistence-vm';
 
 const full = reason => ({
