@@ -74,7 +74,9 @@ test('the full matrix builds each check once and leaves the VM to its own job', 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.calls.trim().split('\n').length, 1);
     const names = [...result.calls.matchAll(/\.#checks\.x86_64-linux\.([a-z0-9-]+)/g)].map(m => m[1]);
-    assert.deepEqual(result.summary.trim().split('\n'), names.map(name => name + ': success'));
+    const summary = result.summary.trim().split('\n');
+    assert.deepEqual(summary.slice(0, -1), names.map(name => name + ': success'));
+    assert.match(summary.at(-1), /^batch: success \(\d+s\)$/);
     return names;
   });
   assert.deepEqual(built.sort(), checks.sort());
@@ -88,6 +90,7 @@ test('a failed batch records per-check logs and continues after the failure', ()
   assert.match(result.good, /checks\.x86_64-linux\.good/);
   assert.match(result.summary, /broken: failure/);
   assert.match(result.summary, /good: success/);
+  assert.match(result.summary, /^batch: failure \(\d+s\)$/m);
   assert.match(result.stdout, /::error title=broken failed/);
 });
 

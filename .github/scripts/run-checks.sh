@@ -33,10 +33,13 @@ mkdir -p ci-logs
 build=(nix build --no-update-lock-file --no-link --print-build-logs)
 failed=0
 if (( ${#checks[@]} > 1 )); then
+  batch_started=$SECONDS
   if "${build[@]}" --keep-going "${targets[@]}" 2>&1 | tee ci-logs/batch.log; then
     printf '%s: success\n' "${checks[@]}" >> "$GITHUB_STEP_SUMMARY"
+    printf 'batch: success (%ss)\n' "$((SECONDS - batch_started))" >> "$GITHUB_STEP_SUMMARY"
     exit 0
   fi
+  printf 'batch: failure (%ss)\n' "$((SECONDS - batch_started))" >> "$GITHUB_STEP_SUMMARY"
   # Individual builds diagnose the failure. A successful retry cannot clear it.
   echo "::error title=batch build failed::See batch.log in this job's artifacts"
   failed=1
