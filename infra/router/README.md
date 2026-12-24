@@ -14,23 +14,13 @@ before retrying.
 | Port-forwarding rules    | `tplink_port_forward.rules`       | rule name            |
 
 [Inventory reads](inventory.tf) can include private network details in plans
-and state. By default only the two resource types above are managed.
+and state. OpenTofu also manages [DHCP and Wi-Fi settings](network.tf).
+Set network names and passwords on the router.
 
-Both managed resources carry `lifecycle { prevent_destroy = true }`.
+Both mapping resources above carry `lifecycle { prevent_destroy = true }`.
 This blocks planned destruction while their resource blocks remain configured.
 Removing an entire resource block also removes this protection, so inspect
 every plan before approval.
-
-## Adopting network settings
-
-Set `manage_network = true` in the private inventory to plan adoption of
-[DHCP and Wi-Fi settings](network.tf). Provision network names and passwords
-on the router first. Review the [import plan](#read-only-validation-and-future-imports)
-over Ethernet. Expect nine imports and zero writes. Stop on any difference,
-since a radio or security change can disconnect clients.
-
-Keep the flag when regenerating inventory. Removing it after adoption plans
-to forget those settings without changing the router.
 
 ## Inventory
 
@@ -118,7 +108,8 @@ and moves but cannot tell whether the intended devices were selected.
 
 ## Destructive-operation audit
 
-Review changes to [device mappings](router.tf) and [network settings](network.tf) separately.
+Review changes to [device mappings](router.tf) and [network settings](network.tf)
+separately. Radio and security changes can disconnect clients.
 
 - **Cannot normally** delete an existing reservation or port forward
   while its `prevent_destroy` resource block remains configured.
