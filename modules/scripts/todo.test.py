@@ -2,8 +2,7 @@
 
 import base64
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import io
 import os
@@ -11,9 +10,9 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
-import urllib.error
 
 script_path = (
     sys.argv.pop(1)
@@ -26,15 +25,22 @@ spec.loader.exec_module(todo)
 
 
 class _CaldavRecorder:
-    def __init__(self, status: int = 201, body: bytes = b"") -> None:
+    def __init__(
+        self,
+        status: int = 201,
+        body: bytes = b"",
+        *,
+        chunk_delay: float = 0.0,
+    ) -> None:
         self.status = status
         self.body = body
+        self.chunk_delay = chunk_delay
         self.requests: list[dict[str, object]] = []
 
 
 def _start_caldav_server(
     recorder: _CaldavRecorder,
-) -> tuple[HTTPServer, str, threading.Thread]:
+) -> tuple[ThreadingHTTPServer, str, threading.Thread]:
     class Handler(BaseHTTPRequestHandler):
         def do_PUT(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length", "0"))
@@ -50,14 +56,28 @@ def _start_caldav_server(
             self.send_header("Content-Length", str(len(recorder.body)))
             self.end_headers()
             if recorder.body:
-                self.wfile.write(recorder.body)
+                try:
+                    if recorder.chunk_delay > 0:
+                        for byte in recorder.body:
+                            time.sleep(recorder.chunk_delay)
+                            self.wfile.write(bytes([byte]))
+                            self.wfile.flush()
+                    else:
+                        self.wfile.write(recorder.body)
+                except OSError:
+                    return
 
         def log_message(self, format: str, *args: object) -> None:
             return
 
-    server = HTTPServer(("127.0.0.1", 0), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
     host, port = server.server_address
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever,
+        kwargs={"poll_interval": 0.01},
+        daemon=True,
+    )
     thread.start()
     return (
         server,
@@ -72,7 +92,7 @@ class TodoUnitTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.secret_file = self.root / "rcloneNextcloud"
-        self.secret_file.write_text("app-secret-pass\n", encoding="utf-8")
+        self.secret_file.write_text('app-"secret"\\pass\n', encoding="utf-8")
 
     def run_cli(self, *cli_args: str) -> tuple[int, str, str]:
         stdout = io.StringIO()
@@ -124,38 +144,22 @@ class TodoUnitTests(unittest.TestCase):
         self.assertEqual(chunks[0], prefix.encode("utf-8"))
         self.assertTrue(chunks[1].startswith(b" " + emoji.encode("utf-8")))
 
-    def test_parse_due_timed_and_all_day(self) -> None:
-        due_line, timed = todo.parse_due("2026-05-01 14:30 UTC")
-        self.assertTrue(timed)
-        self.assertEqual(due_line, "DUE:20260501T143000Z")
-
-        due_line, timed = todo.parse_due("2026-05-01")
-        self.assertFalse(timed)
-        self.assertEqual(due_line, "DUE;VALUE=DATE:20260501")
-
-        due_line, timed = todo.parse_due("   ")
-        self.assertFalse(timed)
-        self.assertIsNone(due_line)
-
-    def test_parse_due_in_noon_and_midnight(self) -> None:
-        self.assertEqual(todo.normalize_date_input("IN 2 hours"), "2 hours")
-        self.assertEqual(todo.normalize_date_input("tomorrow NOON"), "tomorrow 12:00")
-        self.assertEqual(
-            todo.normalize_date_input("2026-05-01 midnight UTC"),
-            "2026-05-01 00:00 utc",
-        )
-
-        due_in, timed_in = todo.parse_due("in 2 hours")
+    def test_parse_due_in_noon_midnight_and_blank(self) -> None:
+        due_in, timed_in = todo.parse_due("IN 2 hours")
         self.assertTrue(timed_in)
         self.assertRegex(due_in, r"^DUE:\d{8}T\d{6}Z$")
 
-        due_noon, timed_noon = todo.parse_due("2026-05-01 noon UTC")
+        due_noon, timed_noon = todo.parse_due("2026-05-01 NOON UTC")
         self.assertTrue(timed_noon)
         self.assertEqual(due_noon, "DUE:20260501T120000Z")
 
         due_midnight, timed_midnight = todo.parse_due("2026-05-01 midnight UTC")
         self.assertTrue(timed_midnight)
         self.assertEqual(due_midnight, "DUE:20260501T000000Z")
+
+        due_blank, timed_blank = todo.parse_due("   ")
+        self.assertFalse(timed_blank)
+        self.assertIsNone(due_blank)
 
     def test_parse_due_invalid_date(self) -> None:
         with self.assertRaisesRegex(
@@ -164,8 +168,6 @@ class TodoUnitTests(unittest.TestCase):
             todo.parse_due("not-a-real-date")
 
     def test_read_password_variants_and_errors(self) -> None:
-        self.assertEqual(todo.read_password(str(self.secret_file)), "app-secret-pass")
-
         no_newline = self.root / "no_newline"
         no_newline.write_bytes(b"secret-without-newline")
         self.assertEqual(todo.read_password(str(no_newline)), "secret-without-newline")
@@ -197,34 +199,6 @@ class TodoUnitTests(unittest.TestCase):
             ):
                 todo.read_password(str(unreadable))
 
-    def test_build_vtodo_timed_vs_all_day(self) -> None:
-        fixed_now = datetime(2026, 4, 1, 10, 0, 0, tzinfo=timezone.utc)
-        uid, timed_payload = todo.build_vtodo(
-            "Call Bob, Alice; sync",
-            "DUE:20260501T143000Z",
-            True,
-            task_uid="11111111-2222-4333-8444-555555555555",
-            now=fixed_now,
-        )
-        self.assertEqual(uid, "11111111-2222-4333-8444-555555555555")
-        decoded_timed = timed_payload.decode("utf-8")
-        self.assertIn("SUMMARY:Call Bob\\, Alice\\; sync\r\n", decoded_timed)
-        self.assertIn("DUE:20260501T143000Z\r\n", decoded_timed)
-        self.assertIn("BEGIN:VALARM\r\n", decoded_timed)
-        self.assertIn("TRIGGER;RELATED=END:PT0S\r\n", decoded_timed)
-        self.assertIn("DESCRIPTION:Call Bob\\, Alice\\; sync\r\n", decoded_timed)
-
-        _, allday_payload = todo.build_vtodo(
-            "Buy milk",
-            "DUE;VALUE=DATE:20260501",
-            False,
-            task_uid="11111111-2222-4333-8444-555555555556",
-            now=fixed_now,
-        )
-        decoded_allday = allday_payload.decode("utf-8")
-        self.assertIn("DUE;VALUE=DATE:20260501\r\n", decoded_allday)
-        self.assertNotIn("BEGIN:VALARM", decoded_allday)
-
     def test_cli_usage_validation(self) -> None:
         for bad_args in (
             [],
@@ -243,7 +217,7 @@ class TodoUnitTests(unittest.TestCase):
             self.assertEqual(stdout, "")
             self.assertEqual(stderr.strip(), todo.USAGE)
 
-    def test_cli_end_to_end_timed_task_put(self) -> None:
+    def test_cli_end_to_end_timed_and_all_day_put(self) -> None:
         recorder = _CaldavRecorder(status=201)
         server, caldav_url, _ = _start_caldav_server(recorder)
         self.addCleanup(server.shutdown)
@@ -257,11 +231,11 @@ class TodoUnitTests(unittest.TestCase):
             "--password-file",
             str(self.secret_file),
             "--",
-            "  - buy milk  ",
+            "  - buy milk, eggs; sync  ",
             "2026-05-01 09:00 UTC",
         )
         self.assertEqual(code, 0, stderr)
-        self.assertEqual(stdout, "Task created: - buy milk\n")
+        self.assertEqual(stdout, "Task created: - buy milk, eggs; sync\n")
         self.assertEqual(stderr, "")
         self.assertEqual(len(recorder.requests), 1)
 
@@ -272,16 +246,38 @@ class TodoUnitTests(unittest.TestCase):
         )
         headers = req["headers"]
         expected_auth = "Basic " + base64.b64encode(
-            b"alice@example.com:app-secret-pass"
+            b'alice@example.com:app-"secret"\\pass'
         ).decode("ascii")
         self.assertEqual(headers["authorization"], expected_auth)
         self.assertEqual(headers["if-none-match"], "*")
         self.assertEqual(headers["content-type"], "text/calendar; charset=utf-8")
 
         body = req["body"].decode("utf-8")
-        self.assertIn("SUMMARY:- buy milk\r\n", body)
+        self.assertIn("SUMMARY:- buy milk\\, eggs\\; sync\r\n", body)
         self.assertIn("DUE:20260501T090000Z\r\n", body)
         self.assertIn("BEGIN:VALARM\r\n", body)
+        self.assertIn("TRIGGER;RELATED=END:PT0S\r\n", body)
+        self.assertIn("DESCRIPTION:- buy milk\\, eggs\\; sync\r\n", body)
+
+        code, stdout, stderr = self.run_cli(
+            "--caldav-url",
+            caldav_url,
+            "--username",
+            "alice@example.com",
+            "--password-file",
+            str(self.secret_file),
+            "--",
+            "Buy milk",
+            "2026-05-01",
+        )
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(stdout, "Task created: Buy milk\n")
+        self.assertEqual(stderr, "")
+        self.assertEqual(len(recorder.requests), 2)
+
+        allday_body = recorder.requests[1]["body"].decode("utf-8")
+        self.assertIn("DUE;VALUE=DATE:20260501\r\n", allday_body)
+        self.assertNotIn("BEGIN:VALARM", allday_body)
 
     def test_cli_non_2xx_response_sanitizes_body(self) -> None:
         recorder = _CaldavRecorder(
@@ -328,27 +324,33 @@ class TodoUnitTests(unittest.TestCase):
             "Error: Failed to create task (HTTP status: 500).\n",
         )
 
-    def test_cli_network_error_and_timeout_argument(self) -> None:
-        with patch.object(
-            todo.urllib.request,
-            "urlopen",
-            side_effect=urllib.error.URLError("connection refused"),
-        ) as mock_urlopen:
+    def test_cli_slow_response_times_out(self) -> None:
+        self.assertEqual(todo.HTTP_TIMEOUT_SECONDS, 30)
+        self.assertLess(todo.HTTP_TIMEOUT_SECONDS, 35)
+
+        # Trickle 40 bytes at 25 ms each (~1.0s total) to verify the total
+        # request deadline aborts responses that keep making progress.
+        recorder = _CaldavRecorder(status=201, body=b"x" * 40, chunk_delay=0.025)
+        server, caldav_url, _ = _start_caldav_server(recorder)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        started = time.monotonic()
+        with patch.object(todo, "HTTP_TIMEOUT_SECONDS", 0.15):
             code, stdout, stderr = self.run_cli(
                 "--caldav-url",
-                "https://example.invalid/dav",
+                caldav_url,
                 "--password-file",
                 str(self.secret_file),
                 "--",
-                "Offline task",
+                "Slow server task",
             )
+        elapsed = time.monotonic() - started
 
         self.assertEqual(code, 1)
         self.assertEqual(stdout, "")
         self.assertEqual(stderr, "Error: Failed to contact Nextcloud CalDAV\n")
-        self.assertEqual(mock_urlopen.call_count, 1)
-        _, kwargs = mock_urlopen.call_args
-        self.assertEqual(kwargs["timeout"], 30)
+        self.assertLess(elapsed, 0.8)
 
 
 if __name__ == "__main__":

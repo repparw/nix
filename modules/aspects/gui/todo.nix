@@ -20,6 +20,7 @@
           name = "t";
           runtimeInputs = with pkgs; [
             coreutils
+            curl
             python3
           ];
           text = ''
@@ -53,6 +54,7 @@
           {
             nativeBuildInputs = [
               pkgs.coreutils
+              pkgs.curl
               pkgs.python3
             ];
           }

@@ -1,17 +1,17 @@
 """Create a Nextcloud CalDAV VTODO item from the command line."""
 
 import argparse
-import base64
 from datetime import datetime, timezone
+from pathlib import Path
 import re
 import subprocess
 import sys
-import urllib.error
-import urllib.request
+import tempfile
 import uuid
 
 USAGE = 'Usage: t "TASK SUMMARY" [DATETIME]'
 DEFAULT_USERNAME = "ubritos@gmail.com"
+HTTP_CONNECT_TIMEOUT_SECONDS = 10
 HTTP_TIMEOUT_SECONDS = 30
 FOLD_LIMIT_OCTETS = 75
 
@@ -176,6 +176,11 @@ def format_http_error(status: int, raw_body: bytes) -> str:
     return header
 
 
+def escape_curl_config(value: str) -> str:
+    """Escape backslashes and double quotes for a curl --config quoted string."""
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
 def upload_vtodo(
     caldav_url: str,
     username: str,
@@ -183,40 +188,71 @@ def upload_vtodo(
     task_uid: str,
     payload: bytes,
     *,
-    timeout: int = HTTP_TIMEOUT_SECONDS,
+    timeout: float | None = None,
+    connect_timeout: float | None = None,
 ) -> None:
-    """Upload a VTODO payload via HTTP PUT with If-None-Match: *."""
+    """Upload a VTODO payload via curl HTTP PUT with If-None-Match: *."""
     url = f"{caldav_url.rstrip('/')}/{task_uid}.ics"
-    credentials = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode(
-        "ascii"
+    effective_timeout = HTTP_TIMEOUT_SECONDS if timeout is None else timeout
+    effective_connect_timeout = min(
+        HTTP_CONNECT_TIMEOUT_SECONDS if connect_timeout is None else connect_timeout,
+        effective_timeout,
     )
-    request = urllib.request.Request(
-        url,
-        data=payload,
-        method="PUT",
-        headers={
-            "Authorization": f"Basic {credentials}",
-            "If-None-Match": "*",
-            "Content-Type": "text/calendar; charset=utf-8",
-        },
-    )
+    curl_user = escape_curl_config(f"{username}:{password}")
 
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            status = response.status
-            if not (200 <= status < 300):
-                body = response.read(512)
-                raise TodoError(format_http_error(status, body))
-    except urllib.error.HTTPError as exc:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        config_path = Path(tmp_dir) / "curl.cfg"
+        response_path = Path(tmp_dir) / "response"
+        config_path.write_text(f'user = "{curl_user}"\n', encoding="utf-8")
+
         try:
-            body = exc.read(512)
-        except OSError:
-            body = b""
-        finally:
-            exc.close()
-        raise TodoError(format_http_error(exc.code, body)) from exc
-    except (urllib.error.URLError, OSError) as exc:
-        raise TodoError("Error: Failed to contact Nextcloud CalDAV") from exc
+            result = subprocess.run(
+                [
+                    "curl",
+                    "-sS",
+                    "-o",
+                    str(response_path),
+                    "-w",
+                    "%{http_code}",
+                    "--connect-timeout",
+                    f"{effective_connect_timeout:g}",
+                    "--max-time",
+                    f"{effective_timeout:g}",
+                    "--config",
+                    str(config_path),
+                    "-X",
+                    "PUT",
+                    "-H",
+                    "If-None-Match: *",
+                    "-H",
+                    "Content-Type: text/calendar; charset=utf-8",
+                    "--data-binary",
+                    "@-",
+                    "--",
+                    url,
+                ],
+                input=payload,
+                capture_output=True,
+                timeout=effective_timeout + 2,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise TodoError("Error: Failed to contact Nextcloud CalDAV") from exc
+
+        if result.returncode != 0:
+            raise TodoError("Error: Failed to contact Nextcloud CalDAV")
+
+        try:
+            status = int(result.stdout.decode("ascii", errors="replace").strip())
+        except ValueError as exc:
+            raise TodoError("Error: Failed to contact Nextcloud CalDAV") from exc
+
+        if not (200 <= status < 300):
+            try:
+                with open(response_path, "rb") as handle:
+                    body = handle.read(512)
+            except OSError:
+                body = b""
+            raise TodoError(format_http_error(status, body))
 
 
 def main(argv: list[str] | None = None) -> int:
