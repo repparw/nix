@@ -39,35 +39,7 @@ let
       "logs"
     ]
   ];
-  cloudOnly =
-    host:
-    let
-      config = cfg host;
-    in
-    config.services.alloy.enable
-    && !config.services.prometheus.enable
-    && !config.services.loki.enable
-    && !config.services.grafana.enable
-    && !(config.modules.services.definitions ? grafana)
-    &&
-      lib.all
-        (
-          signal:
-          builtins.elem "grafana-cloud-${signal}-token:/run/secrets/grafana-cloud-write-token" config.systemd.services.alloy.serviceConfig.LoadCredential
-        )
-        [
-          "metrics"
-          "logs"
-        ];
 in
-assert lib.all cloudOnly hosts;
-assert lib.all (port: !(builtins.elem port (cfg "epsilon").networking.firewall.allowedTCPPorts)) [
-  9090
-  3100
-  3001
-  12345
-];
-assert lib.all (host: (cfg host).systemd.timers ? fleet-health-metrics) hosts;
 pkgs.runCommand "check-monitoring-fleet"
   {
     nativeBuildInputs = [

@@ -183,27 +183,7 @@
 
         modules.free-model-watch.enable = true;
 
-        sops.secrets.vanta-owner-email = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/vanta.sops.yaml";
-          owner = "root";
-          group = "root";
-          mode = "0400";
-          restartUnits = [ "vanta.service" ];
-        };
-
-        sops.secrets.vanta-agent-key = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/vanta.sops.yaml";
-          owner = "root";
-          group = "root";
-          mode = "0400";
-          restartUnits = [ "vanta.service" ];
-        };
-
-        modules.vanta = {
-          enable = true;
-          ownerEmailFile = config.sops.secrets.vanta-owner-email.path;
-          agentKeyFile = config.sops.secrets.vanta-agent-key.path;
-        };
+        modules.vanta.enable = true;
 
         boot = {
           kernelPackages = pkgs.linuxPackages_latest;

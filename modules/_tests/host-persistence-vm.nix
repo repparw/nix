@@ -9,15 +9,17 @@ let
       {
         nativeBuildInputs = [
           pkgs.openssh
-          pkgs.ssh-to-age
+          pkgs.age
           pkgs.sops
           pkgs.openssl
         ];
       }
       ''
         mkdir -p "$out"
-        ssh-keygen -q -t ed25519 -N "" -f "$out/ssh_host_ed25519_key"
-        recipient=$(ssh-to-age < "$out/ssh_host_ed25519_key.pub")
+        ssh-keygen -q -t mldsa44-ed25519 -N "" -f "$out/ssh_host_mldsa44_ed25519_key"
+        age-keygen -pq -o "$out/keys.txt" 2>/dev/null
+        recipient=$(age-keygen -y "$out/keys.txt")
+        [[ "$recipient" == age1pq1* ]]
         hash=$(printf '%s' 'Bootstrap-Test-Only-4321!' | openssl passwd -6 -stdin)
         printf 'password: "%s"\n' "$hash" > secret.yaml
         sops --encrypt --age "$recipient" --input-type yaml --output-type yaml secret.yaml > "$out/secret.yaml"
@@ -59,6 +61,7 @@ pkgs.testers.runNixOSTest {
       }
       "/var/lib/auto-update"
     ];
+    sops.age.sshKeyPaths = [ ];
     sops.secrets.bootstrap = {
       sopsFile = "${fixture}/secret.yaml";
       key = "password";
@@ -73,7 +76,7 @@ pkgs.testers.runNixOSTest {
     networking.hostName = "alpha";
     environment.systemPackages = [
       pkgs.sops
-      pkgs.ssh-to-age
+      pkgs.age
       pkgs.restic
       pkgs.acl
       pkgs.attr
@@ -103,8 +106,10 @@ pkgs.testers.runNixOSTest {
           ${pkgs.coreutils}/bin/mkdir -p /seed
           ${pkgs.util-linux}/bin/mount /dev/vda /seed
           ${pkgs.coreutils}/bin/mkdir -p /seed/etc/ssh /seed/var/lib/nixos
-          ${pkgs.coreutils}/bin/cp ${fixture}/ssh_host_ed25519_key* /seed/etc/ssh/
-          ${pkgs.coreutils}/bin/chmod 0600 /seed/etc/ssh/ssh_host_ed25519_key
+          ${pkgs.coreutils}/bin/cp ${fixture}/ssh_host_mldsa44_ed25519_key* /seed/etc/ssh/
+          ${pkgs.coreutils}/bin/chmod 0600 /seed/etc/ssh/ssh_host_mldsa44_ed25519_key
+          ${pkgs.coreutils}/bin/install -d -m 0700 /seed/etc/sops/age
+          ${pkgs.coreutils}/bin/install -m 0600 ${fixture}/keys.txt /seed/etc/sops/age/keys.txt
           echo '0123456789abcdef0123456789abcdef' > /seed/etc/machine-id
           echo 'root:!:1::::::' > /seed/etc/shadow
           echo '${config.networking.hostName}' > /seed/.host-persistence-ready
@@ -123,7 +128,7 @@ pkgs.testers.runNixOSTest {
     machine.succeed("test $(findmnt -n -o FSTYPE /etc) = ext4")
     machine.succeed("test -s /run/secrets-for-users/bootstrap")
     machine.succeed("install -m 0600 /etc/machine-id /persist/expected-machine-id")
-    machine.succeed("cp /etc/ssh/ssh_host_ed25519_key /persist/expected-ssh-key")
+    machine.succeed("cp /etc/ssh/ssh_host_mldsa44_ed25519_key /persist/expected-ssh-key")
     machine.succeed("id -u repparw > /persist/expected-uid")
     machine.succeed("touch /var/lib/auto-update/PAUSE; echo state > /home/repparw/state")
     machine.succeed("setfattr -n user.recovery -v preserved /home/repparw/state; setfacl -m u:nobody:r /home/repparw/state")
@@ -141,7 +146,7 @@ pkgs.testers.runNixOSTest {
         machine.fail("test -e /should-disappear")
         machine.succeed("grep -qx standalone /var/lib/persistence-schema-test")
         machine.succeed("test /var/lib/persistence-schema-test -ef /persist/var/lib/persistence-schema-test")
-        machine.succeed("cmp -s /persist/expected-machine-id /etc/machine-id; cmp -s /persist/expected-ssh-key /etc/ssh/ssh_host_ed25519_key")
+        machine.succeed("cmp -s /persist/expected-machine-id /etc/machine-id; cmp -s /persist/expected-ssh-key /etc/ssh/ssh_host_mldsa44_ed25519_key")
         machine.succeed("id -u repparw > /run/actual-uid; cmp -s /persist/expected-uid /run/actual-uid")
         machine.succeed("test -e /var/lib/auto-update/PAUSE; test -e /var/lib/systemd/timers/stamp-test.timer")
         machine.succeed("grep -qx state /home/repparw/state")
@@ -165,7 +170,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed("getent shadow repparw | cut -d: -f2 > /run/actual-password; cmp -s /persist/expected-password /run/actual-password")
         machine.succeed(restic + "restore --verify latest --target /restored")
         machine.succeed("cmp /etc/shadow /restored/etc/shadow")
-        machine.succeed("cmp /persist/expected-ssh-key /restored/etc/ssh/ssh_host_ed25519_key")
+        machine.succeed("cmp /persist/expected-ssh-key /restored/etc/ssh/ssh_host_mldsa44_ed25519_key")
         machine.succeed("test $(stat -c %a /restored/etc/shadow) = $(stat -c %a /etc/shadow)")
         machine.succeed("test -e /restored/home/repparw/bind/PAUSE")
         machine.fail("test -e /restored/home/repparw/volatile/skip")
@@ -173,14 +178,14 @@ pkgs.testers.runNixOSTest {
         machine.succeed("test $(stat -c %u:%g /restored/home/repparw/state) = $(stat -c %u:%g /home/repparw/state)")
         machine.succeed("getfattr --only-values -n user.recovery /restored/home/repparw/state | grep -qx preserved")
         machine.succeed("getfacl -cp /home/repparw/state > /run/acl-before; getfacl -cp /restored/home/repparw/state > /run/acl-after; cmp -s /run/acl-before /run/acl-after")
-        machine.succeed("umask 077; ssh-to-age -private-key -i /restored/etc/ssh/ssh_host_ed25519_key > /run/restored-age-key")
-        machine.succeed("SOPS_AGE_KEY_FILE=/run/restored-age-key sops --decrypt ${fixture}/secret.yaml > /dev/null")
+        machine.succeed("cmp -s /persist/etc/sops/age/keys.txt /restored/etc/sops/age/keys.txt")
+        machine.succeed("SOPS_AGE_KEY_FILE=/restored/etc/sops/age/keys.txt sops --decrypt ${fixture}/secret.yaml > /dev/null")
 
-    with subtest("An unprepared volume fails before activation and can be rescued offline"):
-        machine.succeed("mv /persist/.host-persistence-ready /persist/.host-persistence-ready.saved; sync")
+    def check_offline_recovery(path: str, message: str) -> None:
+        machine.succeed(f"mv /persist{path} /persist{path}.saved; sync")
         machine.shutdown()
         machine.start()
-        machine.wait_for_console_text("Persistence state is not prepared for this host", timeout=90)
+        machine.wait_for_console_text(message, timeout=90)
         machine.crash()
         disk = machine.state_dir / "empty0.qcow2"
         raw = machine.state_dir / "rescue.raw"
@@ -188,14 +193,20 @@ pkgs.testers.runNixOSTest {
         subprocess.run(["${pkgs.qemu}/bin/qemu-img", "convert", "-f", "qcow2", "-O", "raw", str(disk), str(raw)], check=True)
         checked = subprocess.run(["${pkgs.e2fsprogs}/bin/e2fsck", "-fy", str(raw)])
         assert checked.returncode in (0, 1)
-        subprocess.run(["${pkgs.e2fsprogs}/bin/debugfs", "-w", "-R", "ln /.host-persistence-ready.saved /.host-persistence-ready", str(raw)], check=True)
-        subprocess.run(["${pkgs.e2fsprogs}/bin/debugfs", "-w", "-R", "unlink /.host-persistence-ready.saved", str(raw)], check=True)
+        subprocess.run(["${pkgs.e2fsprogs}/bin/debugfs", "-w", "-R", f"ln {path}.saved {path}", str(raw)], check=True)
+        subprocess.run(["${pkgs.e2fsprogs}/bin/debugfs", "-w", "-R", f"unlink {path}.saved", str(raw)], check=True)
         subprocess.run(["${pkgs.qemu}/bin/qemu-img", "convert", "-f", "raw", "-O", "qcow2", str(raw), str(repaired)], check=True)
         os.replace(repaired, disk)
         machine.start()
         machine.wait_for_unit("multi-user.target")
         machine.succeed("getent shadow repparw | cut -d: -f2 > /run/actual-password; cmp -s /persist/expected-password /run/actual-password")
         machine.succeed("test -s /run/secrets-for-users/bootstrap; test -e /var/lib/auto-update/PAUSE")
+
+    with subtest("A missing age identity stops activation even when the SSH host key is present"):
+        check_offline_recovery("/etc/sops/age/keys.txt", "Missing or unsafe persistent SOPS identity")
+
+    with subtest("An unprepared volume fails before activation and can be rescued offline"):
+        check_offline_recovery("/.host-persistence-ready", "Persistence state is not prepared for this host")
 
     with subtest("Without the persist volume normal boot fails"):
         machine.succeed("${pkgs.e2fsprogs}/bin/e2label /dev/vda offline")

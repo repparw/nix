@@ -5,7 +5,7 @@
 }:
 {
   den.aspects.ai.provides.mcp = {
-    provides.to-hosts.nixos =
+    nixos =
       { config, ... }:
       {
         sops.secrets.instaboxEnv = {

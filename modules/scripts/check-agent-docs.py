@@ -22,7 +22,6 @@ def is_skill_entrypoint(rel: Path) -> bool:
     )
 
 
-BASE_FIELDS = ("type", "title", "description", "when", "tags")
 RESOURCE_EXEMPT_TYPES = frozenset({"Agent Guide"})
 KNOWN_TYPES = frozenset(
     {

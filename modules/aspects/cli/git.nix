@@ -28,7 +28,7 @@
               "--select-1"
               "--reverse"
               "--height 50%"
-              "--inline-info"
+              "--info=inline"
               "--scheme=history"
             ];
             defaultCommand = "fd --type f --hidden --follow --exclude .git";
@@ -45,7 +45,7 @@
               user = {
                 email = "ubritos@gmail.com";
                 name = "repparw";
-                signingKey = "~/.ssh/id_ed25519.pub";
+                signingKey = "~/.ssh/id_ecdsa.pub";
               };
               gpg.format = "ssh";
               commit.gpgSign = true;
