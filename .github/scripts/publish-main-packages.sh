@@ -9,14 +9,24 @@ jq -r '.results[] |
   .outputs[]' ci-logs/packages.json | sort -u > ci-logs/package-outputs
 mapfile -t outputs < ci-logs/package-outputs
 safe=()
-for path in "${outputs[@]}"; do
-  closure=$(nix-store --query --requisites "$path")
-  if grep -E '\.sops\.ya?ml$' <<< "$closure" >/dev/null; then
-    printf 'Skipping vault-containing package closure: %s\n' "$path" >&2
-    continue
+inspect() {
+  local closure path
+  closure=$(nix-store --query --requisites "$@")
+  if [[ ! "$closure" =~ \.sops\.ya?ml($'\n'|$) ]]; then
+    safe+=("$@")
+  elif (( $# == 1 )); then
+    printf 'Skipping vault-containing package closure: %s\n' "$1" >&2
+  else
+    # Only mixed batches need individual attribution.
+    for path in "$@"; do
+      inspect "$path"
+    done
   fi
-  safe+=("$path")
-done
+}
+
+if (( ${#outputs[@]} )); then
+  inspect "${outputs[@]}"
+fi
 if (( ${#safe[@]} )); then
-  cachix push repparw "${safe[@]}"
+  nix shell .#cachix --no-update-lock-file --command cachix push repparw "${safe[@]}"
 fi
