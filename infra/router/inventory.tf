@@ -15,11 +15,11 @@ data "tplink_vpn_client" "current" {}
 data "tplink_vpn_server" "current" {}
 
 data "tplink_wireless_radio" "current" {
-  for_each = toset(["2g", "5g"])
+  for_each = setsubtract(keys(local.radios), keys(local.managed_radios))
   band     = each.key
 }
 
 data "tplink_wireless_network" "current" {
-  for_each = toset(["host_2g", "host_5g", "guest_2g", "guest_5g", "iot_2g", "iot_5g"])
+  for_each = setsubtract(keys(local.networks), keys(local.managed_networks))
   network  = each.key
 }
