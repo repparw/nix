@@ -20,7 +20,10 @@
       };
 
       services.traefik = {
-        staticConfigOptions.certificatesResolvers.cloudflare.acme.storage = "/var/lib/traefik/acme.json";
+        staticConfigOptions = {
+          entryPoints.websecure.address = ":443";
+          certificatesResolvers.cloudflare.acme.storage = "/var/lib/traefik/acme.json";
+        };
         dynamicConfigOptions.http = {
           routers.jellyfin = {
             rule = jellyfinHost;

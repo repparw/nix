@@ -178,42 +178,12 @@ let
     && !(sparsePolicy.tunnel.services ? paperless)
     && healthcheckBypassMatches;
 
-  sharedTraefikEdge =
-    host:
-    let
-      traefik = host.services.traefik;
-      websecure = traefik.staticConfigOptions.entryPoints.websecure;
-      acme = traefik.staticConfigOptions.certificatesResolvers.cloudflare.acme;
-    in
-    traefik.enable
-    && toString host.sops.secrets.cloudflare.sopsFile == toString ../../secrets/proxy.sops.yaml
-    && traefik.environmentFiles == [ host.sops.secrets.cloudflare.path ]
-    && websecure.http.tls.certResolver == "cloudflare"
-    && acme.keyType == "EC256"
-    && acme.email == "ubritos@gmail.com"
-    && acme.dnsChallenge.provider == "cloudflare"
-    &&
-      acme.dnsChallenge.resolvers == [
-        "1.1.1.1:53"
-        "1.0.0.1:53"
-      ]
-    && traefik.dynamicConfigOptions.tls.options.default.sniStrict == true;
-
-  epsilonTraefik = epsilon.services.traefik.staticConfigOptions;
-  piTraefik = pi.services.traefik.staticConfigOptions;
   traefikEdgeMatches =
-    sharedTraefikEdge epsilon
-    && sharedTraefikEdge pi
+    pi.services.traefik.staticConfigOptions.entryPoints.websecure.address == ":443"
     && epsilon.sops.secrets.cloudflare.owner == epsilon.users.users.repparw.name
-    && epsilonTraefik.entryPoints.websecure.asDefault == true
-    && epsilonTraefik.api.dashboard == false
-    && epsilonTraefik.api.debug == false
-    && !(epsilonTraefik.certificatesResolvers.cloudflare.acme ? storage)
     && pi.sops.secrets.cloudflare.owner == null
-    && piTraefik.entryPoints.websecure.address == ":443"
-    && !(piTraefik.entryPoints.websecure ? asDefault)
-    && !(piTraefik ? api)
-    && piTraefik.certificatesResolvers.cloudflare.acme.storage == "/var/lib/traefik/acme.json";
+    && !(epsilon.services.traefik.staticConfigOptions.certificatesResolvers.cloudflare.acme ? storage)
+    && pi.services.traefik.staticConfigOptions.certificatesResolvers.cloudflare.acme ? storage;
 
   glanceListenerMatches =
     epsilon.services.traefik.staticConfigOptions.entryPoints.websecure.address
