@@ -36,25 +36,32 @@ let
     username = "fixture-${signal}";
     tokenFile = "/run/secrets/fixture-${signal}";
   };
+  signals = [
+    "metrics"
+    "logs"
+  ];
+  activeSignals = lib.filter (
+    signal: (cfg "epsilon").modules.monitoring.agent.cloud.${signal} != null
+  ) signals;
   cloudConfig =
-    signals:
+    enabled:
     (inputs.self.nixosConfigurations.epsilon.extendModules {
       modules = [
         {
-          modules.monitoring.agent.cloud = lib.genAttrs [ "metrics" "logs" ] (
-            signal: if builtins.elem signal signals then cloudFixture signal else null
+          modules.monitoring.agent.cloud = lib.genAttrs signals (
+            signal: if builtins.elem signal enabled then cloudFixture signal else null
           );
         }
       ];
     }).config;
-  cloudVariants = map cloudConfig [
-    [ "metrics" ]
-    [ "logs" ]
-    [
-      "metrics"
-      "logs"
+  # The real Epsilon config already goes through alloy validate below.
+  cloudVariants = map cloudConfig (
+    lib.remove activeSignals [
+      [ "metrics" ]
+      [ "logs" ]
+      signals
     ]
-  ];
+  );
 in
 assert
   privateProbesMatch
