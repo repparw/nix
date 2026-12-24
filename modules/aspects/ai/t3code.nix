@@ -223,6 +223,7 @@
           package = lib.mkDefault pkgs.t3code-desktop;
 
           userSettings.providerInstances = providerInstances;
+          userSettings.usageHistoryRetentionDays = 365;
 
           server.enable = true;
           server.extraArgs = [ "--lan" ];
