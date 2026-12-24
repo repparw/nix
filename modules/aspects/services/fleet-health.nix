@@ -143,12 +143,7 @@ _: {
 
             state_file="$state_dir/instance-free.list"
             tmp_state=""
-            cleanup() {
-              if [ -n "$tmp_state" ]; then
-                rm -f "$tmp_state"
-              fi
-            }
-            trap cleanup EXIT
+            trap 'if [ -n "$tmp_state" ]; then rm -f "$tmp_state"; fi' EXIT
 
             write_snapshot() {
               tmp_state=$(mktemp "$state_dir/.instance-free.XXXXXX")
