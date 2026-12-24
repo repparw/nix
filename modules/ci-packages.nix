@@ -1,4 +1,9 @@
-{ inputs, lib, ... }:
+{
+  inputs,
+  lib,
+  den,
+  ...
+}:
 let
   packagesFor =
     config: serviceOptions:
@@ -32,11 +37,16 @@ let
     ++ lib.concatMap (container: packagesFor container.config serviceOptions) (
       lib.attrValues config.containers
     );
-  hosts = map (host: inputs.self.nixosConfigurations.${host}) [
+  hosts = [
     "alpha"
     "pi"
     "epsilon"
   ];
+  hostsFor =
+    system:
+    map (name: inputs.self.nixosConfigurations.${name}) (
+      lib.filter (name: builtins.hasAttr name den.hosts.${system}) hosts
+    );
   # Auto-include custom flake packages (excluding CI helpers and host images) so
   # aspects whose services don't expose enable/package options (e.g.
   # free-games-claimer) are built and cached without manual registration.
@@ -61,9 +71,7 @@ let
           value = package;
         })
         (
-          (lib.concatMap (host: packagesFor host.config host.options.services) (
-            lib.filter (host: host.config.nixpkgs.hostPlatform.system == system) hosts
-          ))
+          (lib.concatMap (host: packagesFor host.config host.options.services) (hostsFor system))
           ++ (selfPackages system)
         )
     );

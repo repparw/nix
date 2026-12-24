@@ -43,36 +43,48 @@ let
       package.visible = false;
     };
   };
-  host = system: {
-    inherit options;
-    config = lib.recursiveUpdate config { nixpkgs.hostPlatform.system = system; };
+  hosts = {
+    x86_64-linux = {
+      alpha = { };
+      iota = { };
+    };
+    aarch64-linux = {
+      pi = { };
+      epsilon = { };
+    };
   };
-  module = import ../ci-packages.nix {
-    inherit lib;
-    inputs = {
-      self.nixosConfigurations = {
-        alpha = host "x86_64-linux";
-        pi = host "aarch64-linux";
-        epsilon = host "aarch64-linux";
-      };
-      self.packages = {
-        x86_64-linux = {
-          custom = pkgs.gawk;
-          cachix = pkgs.coreutils;
-          nix-fast-build = pkgs.bash;
-          vmAlpha = throw "host VM image must never be a CI package target";
-        };
-        aarch64-linux = {
-          free-games-claimer = pkgs.hello;
-          cachix = pkgs.coreutils;
-          nix-fast-build = pkgs.bash;
-          pi-sd-image = throw "host SD image must never be a CI package target";
-          vmAlpha = throw "host VM image must never be a CI package target";
+  module =
+    system:
+    import ../ci-packages.nix {
+      inherit lib;
+      den.hosts = hosts;
+      inputs = {
+        self.nixosConfigurations = lib.genAttrs [ "alpha" "pi" "epsilon" "iota" ] (
+          name:
+          if name == "iota" || !(builtins.hasAttr name hosts.${system}) then
+            throw "unselected host ${name} forced on ${system}"
+          else
+            { inherit config options; }
+        );
+        self.packages = {
+          x86_64-linux = {
+            custom = pkgs.gawk;
+            cachix = pkgs.coreutils;
+            nix-fast-build = pkgs.bash;
+            vmAlpha = throw "host VM image must never be a CI package target";
+          };
+          aarch64-linux = {
+            free-games-claimer = pkgs.hello;
+            cachix = pkgs.coreutils;
+            nix-fast-build = pkgs.bash;
+            pi-sd-image = throw "host SD image must never be a CI package target";
+            vmAlpha = throw "host VM image must never be a CI package target";
+          };
         };
       };
     };
-  };
-  paths = system: map (package: package.drvPath) (lib.attrValues module.flake.ciPackages.${system});
+  paths =
+    system: map (package: package.drvPath) (lib.attrValues (module system).flake.ciPackages.${system});
   expected = map (package: package.drvPath) [
     pkgs.hello
     pkgs.coreutils
