@@ -87,6 +87,7 @@
                   "Tray"
                   "Settings"
                   "Notifications"
+                  "WorkTimer"
                 ];
               };
               notifications = {
@@ -97,6 +98,15 @@
                 clock_format = "%a %d %b %R";
                 weather_indicator = "None";
               };
+              CustomModule = [
+                {
+                  name = "WorkTimer";
+                  type = "Text";
+                  icon = "󰔟";
+                  listen_cmd = "work-timer watch";
+                  alert = ".*due";
+                }
+              ];
               appearance = {
                 style = "Islands";
                 opacity = 1.0;
