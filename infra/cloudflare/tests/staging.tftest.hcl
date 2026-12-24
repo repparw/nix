@@ -91,15 +91,11 @@ run "stage2_default_one_factor_and_tight_bypasses" {
 
   assert {
     condition = toset(keys(cloudflare_zero_trust_access_application.bypass)) == toset([
-      "paper.repparw.com/accounts/login/",
       "paper.repparw.com/api/*",
       "paper.repparw.com/share/*",
-      "portfolio.repparw.com/api/v1/auth/status",
-      "prowlarr.repparw.com/ping",
-      "rss.repparw.com/healthcheck",
       "rss.repparw.com/v1/*",
     ])
-    error_message = "Bypass Access apps must include only verified active healthcheck, share, and API paths."
+    error_message = "Only API clients and Paperless share links may bypass Access."
   }
 }
 

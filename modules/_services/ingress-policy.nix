@@ -20,7 +20,6 @@ let
   publicTunnelRoute = hostname: {
     inherit hostname;
     auth = "bypass";
-    healthcheck = null;
     bypass_paths = [ ];
   };
   tunnelApiPaths = {
@@ -30,19 +29,11 @@ let
     ];
     miniflux = [ "/v1/*" ];
   };
-  tunnelRoute =
-    name: service:
-    let
-      healthcheck = service.healthcheck or null;
-    in
-    {
-      hostname = serviceHost name;
-      inherit (service) auth;
-      inherit healthcheck;
-      bypass_paths =
-        (tunnelApiPaths.${name} or [ ])
-        ++ lib.optional (healthcheck != null && protected service) healthcheck;
-    };
+  tunnelRoute = name: service: {
+    hostname = serviceHost name;
+    inherit (service) auth;
+    bypass_paths = tunnelApiPaths.${name} or [ ];
+  };
   mkRouter =
     name: service:
     {
