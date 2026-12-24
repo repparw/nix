@@ -8,7 +8,6 @@
       ...
     }:
     let
-      cfg = config.modules.grafana-alert-triage;
       alertTriage = (import ./hermes/_packages.nix { inherit pkgs; }).alert;
       directory = "/var/lib/grafana-alert-triage";
       # systemd-nspawn's private-users shift: Hermes uid/gid 345 on the
@@ -16,73 +15,61 @@
       hermesHostUid = "328025";
     in
     {
-      options.modules.grafana-alert-triage = {
-        tokenFile = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
-          default = null;
-          description = "Runtime path of the private bearer credential configured in Grafana Cloud.";
+      sops.secrets.grafana-alert-triage-token = {
+        sopsFile = ../../../secrets + "/${config.networking.hostName}/grafana-alert-triage.sops.yaml";
+        restartUnits = [ "grafana-alert-triage.service" ];
+      };
+
+      containers.hermes.bindMounts."/var/lib/hermes/.hermes/alert-triage" = {
+        hostPath = directory;
+        isReadOnly = false;
+      };
+
+      systemd.tmpfiles.rules = [ "d ${directory} 0700 ${hermesHostUid} ${hermesHostUid} - -" ];
+      modules.persistence.directories = [
+        {
+          directory = directory;
+          mode = "0700";
+        }
+      ];
+
+      systemd.services.grafana-alert-triage = {
+        description = "Authenticated Grafana Cloud alert intake for Hermes";
+        wantedBy = [ "multi-user.target" ];
+        requires = [ "container@hermes.service" ];
+        after = [
+          "network.target"
+          "container@hermes.service"
+        ];
+        serviceConfig = {
+          Type = "simple";
+          User = hermesHostUid;
+          Group = hermesHostUid;
+          StateDirectory = "grafana-alert-triage";
+          StateDirectoryMode = "0700";
+          LoadCredential = "token:${config.sops.secrets.grafana-alert-triage-token.path}";
+          ExecStart = "${lib.getExe alertTriage.receiver} serve --state ${directory} --token-file %d/token";
+          Restart = "on-failure";
+          RestartSec = "10s";
+          NoNewPrivileges = true;
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          PrivateTmp = true;
+          UMask = "0077";
         };
       };
 
-      config = {
-        assertions = [
-          {
-            assertion = cfg.tokenFile != null;
-            message = "Grafana alert triage requires a dedicated tokenFile; never embed a token in a URL or Nix store.";
-          }
-        ];
-
-        containers.hermes.bindMounts."/var/lib/hermes/.hermes/alert-triage" = {
-          hostPath = directory;
-          isReadOnly = false;
-        };
-
-        systemd.tmpfiles.rules = [ "d ${directory} 0700 ${hermesHostUid} ${hermesHostUid} - -" ];
-        modules.persistence.directories = [
-          {
-            directory = directory;
-            mode = "0700";
-          }
-        ];
-
-        systemd.services.grafana-alert-triage = {
-          description = "Authenticated Grafana Cloud alert intake for Hermes";
-          wantedBy = [ "multi-user.target" ];
-          requires = [ "container@hermes.service" ];
-          after = [
-            "network.target"
-            "container@hermes.service"
-          ];
-          serviceConfig = {
-            Type = "simple";
-            User = hermesHostUid;
-            Group = hermesHostUid;
-            StateDirectory = "grafana-alert-triage";
-            StateDirectoryMode = "0700";
-            LoadCredential = "token:${toString cfg.tokenFile}";
-            ExecStart = "${lib.getExe alertTriage.receiver} serve --state ${directory} --token-file %d/token";
-            Restart = "on-failure";
-            RestartSec = "10s";
-            NoNewPrivileges = true;
-            ProtectSystem = "strict";
-            ProtectHome = true;
-            PrivateTmp = true;
-            UMask = "0077";
-          };
-        };
-
-        # Reuse the existing Cloudflare Tunnel's apex hostname: no new public
-        # DNS record or port. Traefik routes this exact path to loopback only.
-        services.traefik.dynamicConfigOptions.http.routers.grafana-alert-triage = {
-          rule = "Host(`${config.modules.services.domain}`) && Path(`/hooks/grafana`)";
-          priority = 1000;
-          entryPoints = [ "tunnel" ];
-          service = "grafana-alert-triage";
-          tls = { };
-        };
-        services.traefik.dynamicConfigOptions.http.services.grafana-alert-triage.loadBalancer.servers = [
-          { url = "http://127.0.0.1:3988"; }
-        ];
+      # Reuse the existing Cloudflare Tunnel's apex hostname: no new public
+      # DNS record or port. Traefik routes this exact path to loopback only.
+      services.traefik.dynamicConfigOptions.http.routers.grafana-alert-triage = {
+        rule = "Host(`${config.modules.services.domain}`) && Path(`/hooks/grafana`)";
+        priority = 1000;
+        entryPoints = [ "tunnel" ];
+        service = "grafana-alert-triage";
+        tls = { };
       };
+      services.traefik.dynamicConfigOptions.http.services.grafana-alert-triage.loadBalancer.servers = [
+        { url = "http://127.0.0.1:3988"; }
+      ];
     };
 }
