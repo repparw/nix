@@ -35,4 +35,3 @@ runs:
         key: nix-cache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-${{ hashFiles('flake.lock') }}
         restore-keys: |
           nix-cache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-
-          nix-cache-${{ runner.os }}-${{ runner.arch }}-
