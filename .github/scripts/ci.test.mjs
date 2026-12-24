@@ -51,8 +51,8 @@ if [[ "$1" == eval ]]; then
   exit 0
 fi
 echo "$*" >> calls
-echo "build output $2"
-[[ "$2" != *broken ]]
+echo "build output $*"
+[[ "$*" != *broken* && ( "$*" != *transient* || "$*" != *--keep-going* ) ]]
 `, { mode: 0o755 });
     const result = spawnSync('bash', [join(root, '.github/scripts/run-checks.sh')], {
       cwd: directory,
@@ -60,7 +60,7 @@ echo "build output $2"
       env: { ...process.env, CI_CHECKS: names, AVAILABLE_CHECKS: available.join('\n'), GITHUB_STEP_SUMMARY: join(directory, 'summary'), PATH: `${join(directory, 'bin')}:${process.env.PATH}` },
     });
     const read = name => { try { return readFileSync(join(directory, name), 'utf8'); } catch { return ''; } };
-    return { ...result, summary: read('summary'), calls: read('calls'), firstLog: read('ci-logs/broken.log'), secondLog: read('ci-logs/good.log') };
+    return { ...result, summary: read('summary'), calls: read('calls'), batch: read('ci-logs/batch.log'), broken: read('ci-logs/broken.log'), good: read('ci-logs/good.log') };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -72,26 +72,42 @@ test('the full matrix builds each check once and leaves the VM to its own job', 
   const built = checkMatrix.include.flatMap(group => {
     const result = runChecks(group.checks, [...checks, 'host-persistence-vm']);
     assert.equal(result.status, 0, result.stderr);
-    return result.summary.trim().split('\n').map(line => line.split(':')[0]);
+    assert.equal(result.calls.trim().split('\n').length, 1);
+    const names = [...result.calls.matchAll(/\.#checks\.x86_64-linux\.([a-z0-9-]+)/g)].map(m => m[1]);
+    const summary = result.summary.trim().split('\n');
+    assert.deepEqual(summary.slice(0, -1), names.map(name => name + ': success'));
+    assert.match(summary.at(-1), /^batch: success \(\d+s\)$/);
+    return names;
   });
   assert.deepEqual(built.sort(), checks.sort());
 });
 
-test('a failed build remains failed through tee, records evidence and continues later checks', () => {
+test('a failed batch records per-check logs and continues after the failure', () => {
   const result = runChecks('broken good');
   assert.equal(result.status, 1);
-  assert.match(result.firstLog, /build output .#checks.x86_64-linux.broken/);
-  assert.match(result.secondLog, /build output .#checks.x86_64-linux.good/);
+  assert.match(result.batch, /broken .*good/);
+  assert.match(result.broken, /checks\.x86_64-linux\.broken/);
+  assert.match(result.good, /checks\.x86_64-linux\.good/);
   assert.match(result.summary, /broken: failure/);
   assert.match(result.summary, /good: success/);
+  assert.match(result.summary, /^batch: failure \(\d+s\)$/m);
   assert.match(result.stdout, /::error title=broken failed/);
-  assert.equal(result.calls.trim().split('\n').length, 2);
-  assert.match(result.calls, /--no-update-lock-file --no-link --print-build-logs/);
 });
 
-test('all successful checks pass and invalid or empty selections cannot pass silently', () => {
+test('passing diagnostic retries cannot turn a failed batch green', () => {
+  const result = runChecks('transient good');
+  assert.equal(result.status, 1);
+  assert.match(result.summary, /transient: success/);
+  assert.match(result.stdout, /::error title=batch build failed/);
+});
+
+test('a single failing check runs once and invalid selections never build', () => {
+  const single = runChecks('broken');
+  assert.equal(single.status, 1);
+  assert.equal(single.calls.trim().split('\n').length, 1);
+  assert.match(single.broken, /broken/);
   assert.equal(runChecks('good').status, 0);
-  for (const names of ['', '   ', '../bad']) {
+  for (const names of ['', '   ', '../bad', 'good ../bad']) {
     const result = runChecks(names);
     assert.notEqual(result.status, 0);
     assert.equal(result.calls, '');
