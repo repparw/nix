@@ -31,34 +31,22 @@ let
     lib.filterAttrs (_: isGeneratedShellPackage) config.packages
   );
   generatedShellRecords = homePackageRecords ++ flakePackageRecords;
-  generatedShellsByScript = lib.foldl' (
-    scripts: record:
-    let
-      key = builtins.unsafeDiscardStringContext record.script;
-      previous =
-        scripts.${key} or {
-          inherit (record) script;
-          labels = [ ];
-        };
-    in
-    scripts
-    // {
-      ${key} = previous // {
-        labels = previous.labels ++ [ record.label ];
-      };
-    }
-  ) { } generatedShellRecords;
+  generatedShellsByScript = builtins.groupBy (
+    record: builtins.unsafeDiscardStringContext record.script
+  ) generatedShellRecords;
   generatedShellChecks = lib.concatStringsSep "\n" (
     lib.mapAttrsToList (
-      _: entry:
+      _: entries:
       let
-        description = lib.concatStringsSep ", " (lib.sort builtins.lessThan (lib.unique entry.labels));
+        script = (builtins.head entries).script;
+        labels = map (entry: entry.label) entries;
+        description = lib.concatStringsSep ", " (lib.sort builtins.lessThan (lib.unique labels));
       in
       ''
         printf 'ShellCheck generated application: %s\n' ${lib.escapeShellArg description}
-        if ! shellcheck ${lib.escapeShellArg entry.script}; then
+        if ! shellcheck ${lib.escapeShellArg script}; then
           printf 'ShellCheck failed for generated application: %s (%s)\n' \
-            ${lib.escapeShellArg description} ${lib.escapeShellArg entry.script} >&2
+            ${lib.escapeShellArg description} ${lib.escapeShellArg script} >&2
           exit 1
         fi
       ''
