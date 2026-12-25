@@ -37,16 +37,6 @@ let
     ++ lib.concatMap (container: packagesFor container.config serviceOptions) (
       lib.attrValues config.containers
     );
-  hosts = [
-    "alpha"
-    "pi"
-    "epsilon"
-  ];
-  hostsFor =
-    system:
-    map (name: inputs.self.nixosConfigurations.${name}) (
-      lib.filter (name: builtins.hasAttr name den.hosts.${system}) hosts
-    );
   # Auto-include custom flake packages (excluding CI helpers and host images) so
   # aspects whose services don't expose enable/package options (e.g.
   # free-games-claimer) are built and cached without manual registration.
@@ -63,21 +53,26 @@ let
       )
     );
   targetsFor =
-    system:
+    system: hosts:
+    let
+      selected = lib.filterAttrs (_: host: host.prebuildPackages or true) hosts;
+      hostPackages = lib.concatMap (
+        name:
+        let
+          host = inputs.self.nixosConfigurations.${name};
+        in
+        packagesFor host.config host.options.services
+      ) (lib.attrNames selected);
+    in
     lib.listToAttrs (
-      lib.imap0
-        (index: package: {
-          name = "package-${toString index}";
-          value = package;
-        })
-        (
-          (lib.concatMap (host: packagesFor host.config host.options.services) (hostsFor system))
-          ++ (selfPackages system)
-        )
+      lib.imap0 (index: package: {
+        name = "package-${toString index}";
+        value = package;
+      }) (hostPackages ++ selfPackages system)
     );
 in
 {
-  flake.ciPackages = lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] targetsFor;
+  flake.ciPackages = lib.mapAttrs targetsFor den.hosts;
 
   perSystem = { pkgs, ... }: {
     packages.cachix = pkgs.cachix;

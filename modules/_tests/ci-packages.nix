@@ -45,12 +45,15 @@ let
   };
   hosts = {
     x86_64-linux = {
-      alpha = { };
-      iota = { };
+      workstation = { };
+      excluded.prebuildPackages = false;
     };
     aarch64-linux = {
-      pi = { };
-      epsilon = { };
+      server = { };
+      device = { };
+    };
+    riscv64-linux = {
+      newHost = { };
     };
   };
   module =
@@ -59,9 +62,9 @@ let
       inherit lib;
       den.hosts = hosts;
       inputs = {
-        self.nixosConfigurations = lib.genAttrs [ "alpha" "pi" "epsilon" "iota" ] (
+        self.nixosConfigurations = lib.genAttrs (lib.concatMap lib.attrNames (lib.attrValues hosts)) (
           name:
-          if name == "iota" || !(builtins.hasAttr name hosts.${system}) then
+          if name == "excluded" || !(builtins.hasAttr name hosts.${system}) then
             throw "unselected host ${name} forced on ${system}"
           else
             { inherit config options; }
@@ -99,4 +102,5 @@ assert
 assert
   lib.sort builtins.lessThan (paths "aarch64-linux")
   == lib.sort builtins.lessThan (expected ++ expected ++ [ pkgs.hello.drvPath ]);
+assert paths "riscv64-linux" == expected;
 pkgs.runCommand "check-ci-package-targets" { } "touch $out"
