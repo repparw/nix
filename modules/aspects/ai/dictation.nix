@@ -82,7 +82,7 @@ in
             PartOf = [ "graphical-session.target" ];
           };
           Service = {
-            ExecStart = "${pythonFor pkgs}/bin/python ${./hex-annotate/t3.py}";
+            ExecStart = "${pythonFor pkgs}/bin/python -P ${./hex-annotate/t3.py}";
             Environment = "PATH=${
               lib.makeBinPath [
                 pkgs.systemd

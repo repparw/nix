@@ -36,7 +36,7 @@
             export WORK_TIMER_BREAK_SECONDS="''${WORK_TIMER_BREAK_SECONDS:-${toString breakSeconds}}"
             export WORK_TIMER_BREAK_TARGET="''${WORK_TIMER_BREAK_TARGET:-${toString breakTargetSeconds}}"
             export WORK_TIMER_SHIFT_SECONDS="''${WORK_TIMER_SHIFT_SECONDS:-${toString shiftSeconds}}"
-            exec python3 ${./activity-tracking/work_timer.py} "$@"
+            exec python3 -P ${./activity-tracking/work_timer.py} "$@"
           '';
         };
       in

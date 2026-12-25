@@ -97,7 +97,7 @@
             export WF_SRC="/var/lib/wealthfolio"
             export WF_KEY=${lib.escapeShellArg keyFile}
             export WF_STAGE="$stage"
-            PYTHONPATH=${../../scripts/backup} python3 ${./wealthfolio/backup.py}
+            PYTHONPATH=${../../scripts/backup} python3 -P ${./wealthfolio/backup.py}
 
             test -s "$stage/wealthfolio.tar"
             mkdir -p ${lib.escapeShellArg backupDir}
