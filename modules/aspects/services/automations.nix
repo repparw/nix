@@ -25,7 +25,7 @@
           serviceConfig = {
             Type = "oneshot";
             UMask = "0077";
-            ExecStart = "${lib.getExe watcher} ${stateDir} ${lib.getExe discord}";
+            ExecStart = "${lib.getExe watcher} ${watcher.urls} ${stateDir} ${lib.getExe discord}";
           };
         };
         systemd.timers.urlwatch = {
