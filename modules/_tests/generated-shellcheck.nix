@@ -48,28 +48,25 @@ let
       };
     }
   ) { } generatedShellRecords;
-  generatedShellChecks = lib.concatStringsSep "\n" (
-    lib.mapAttrsToList (
-      _: entry:
-      let
-        description = lib.concatStringsSep ", " (lib.sort builtins.lessThan (lib.unique entry.labels));
-      in
-      ''
-        printf 'ShellCheck generated application: %s\n' ${lib.escapeShellArg description}
-        if ! shellcheck ${lib.escapeShellArg entry.script}; then
-          printf 'ShellCheck failed for generated application: %s (%s)\n' \
-            ${lib.escapeShellArg description} ${lib.escapeShellArg entry.script} >&2
-          exit 1
-        fi
-      ''
-    ) generatedShellsByScript
-  );
+  entries = lib.attrValues generatedShellsByScript;
+  scriptLabels = lib.concatMapStringsSep "\n" (
+    entry:
+    let
+      description = lib.concatStringsSep ", " (lib.sort builtins.lessThan (lib.unique entry.labels));
+    in
+    "${entry.script}: ${description}"
+  ) entries;
 in
 pkgs.runCommandLocal "check-generated-shellcheck"
   {
     nativeBuildInputs = [ pkgs.shellcheck ];
   }
   ''
-    ${generatedShellChecks}
+    ${lib.optionalString (entries != [ ]) ''
+      if ! shellcheck ${lib.escapeShellArgs (map (entry: entry.script) entries)}; then
+        printf '%s\n' ${lib.escapeShellArg scriptLabels} >&2
+        exit 1
+      fi
+    ''}
     touch $out
   ''
