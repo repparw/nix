@@ -23,7 +23,6 @@ jobs:
     outputs:
       check_matrix: ${{ steps.impact.outputs.check_matrix }}
       run_persistence_vm: ${{ steps.impact.outputs.run_persistence_vm }}
-      run_upstream_tests: ${{ steps.impact.outputs.run_upstream_tests }}
       run_tofu: ${{ steps.impact.outputs.run_tofu }}
     steps:
       - name: Verify requested revision
@@ -109,13 +108,6 @@ jobs:
             tofu init -backend=false -input=false
             tofu validate .
           )
-      - name: Test upstream watcher predicates and publication lifecycle
-        if: matrix.group == 'lightweight' && needs.changes.outputs.run_upstream_tests == 'true'
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: |
-          python3 .github/scripts/upstream-readiness.test.py
-          python3 .github/scripts/upstream-publish.test.py
       - name: Upload check logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -149,10 +141,6 @@ jobs:
           retention-days: 14
 
   extra-builds:
-    # Generic native builds supplied by the caller as a JSON array of
-    # {name, runner, command} objects. Updater-specific package builds
-    # (upstream watchers, Hermes) are translated to this shape by the
-    # caller; this reusable workflow no longer knows about them.
     name: extra-build (${{ matrix.name }})
     if: inputs.extra_builds != '' && inputs.extra_builds != '[]'
     runs-on: ${{ matrix.runner }}

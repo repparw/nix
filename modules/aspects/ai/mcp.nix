@@ -101,7 +101,7 @@
     in
     {
       checks = {
-        t3code-mcp = pkgs.runCommand "check-t3code-mcp" { } ''
+        t3code-mcp = pkgs.runCommandLocal "check-t3code-mcp" { } ''
           ${lib.concatMapStringsSep "\n" checkSettings hosts.${system}}
           touch "$out"
         '';
@@ -111,7 +111,7 @@
           let
             browse = inputs.self.nixosConfigurations.alpha.pkgs.opencode-browse;
           in
-          pkgs.runCommand "check-browse-mcp" { } ''
+          pkgs.runCommandLocal "check-browse-mcp" { } ''
             BROWSE_BIN=${lib.getExe browse} \
             BROWSE_VERSION=${browse.version} \
               ${lib.getExe pkgs.python3} -m unittest discover -s ${../../scripts} -p test_browse_mcp_lazy.py

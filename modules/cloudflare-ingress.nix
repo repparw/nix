@@ -18,7 +18,7 @@ in
           expected = pkgs.writeText "cloudflare-ingress.json" (builtins.toJSON tunnel);
           committed = ../infra/cloudflare/services.auto.tfvars.json;
         in
-        pkgs.runCommand "cloudflare-ingress-drift" { nativeBuildInputs = [ pkgs.jq ]; } ''
+        pkgs.runCommandLocal "cloudflare-ingress-drift" { nativeBuildInputs = [ pkgs.jq ]; } ''
           jq -S . ${expected} > expected.json
           jq -S . ${committed} > committed.json
           if ! diff -u committed.json expected.json; then

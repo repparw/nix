@@ -42,7 +42,14 @@ in
     homeManager =
       { config, ... }:
       let
-        external = {
+        multiplexing = {
+          ControlMaster = "auto";
+          ControlPath = "~/.ssh/cm-%C";
+          ControlPersist = "10m";
+          ServerAliveInterval = 15;
+          ServerAliveCountMax = 3;
+        };
+        external = multiplexing // {
           IdentityFile = "~/.ssh/id_ecdsa";
           IdentitiesOnly = true;
         };
@@ -53,11 +60,15 @@ in
           enable = true;
           enableDefaultConfig = false;
           settings =
-            lib.genAttrs (lib.subtractLists (lib.attrNames fleet) (lib.attrNames hosts)) (_: {
-              User = config.home.username;
-            })
+            lib.genAttrs (lib.subtractLists (lib.attrNames fleet) (lib.attrNames hosts)) (
+              _:
+              multiplexing
+              // {
+                User = config.home.username;
+              }
+            )
             // {
-              "${lib.concatStringsSep " " fleetNames}" = {
+              "${lib.concatStringsSep " " fleetNames}" = multiplexing // {
                 User = config.home.username;
                 IdentityFile = "~/.ssh/id_mldsa44_ed25519";
                 IdentitiesOnly = true;

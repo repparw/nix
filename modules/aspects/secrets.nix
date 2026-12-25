@@ -10,7 +10,7 @@
 
   perSystem = { pkgs, ... }: {
     checks.sops-recipients =
-      pkgs.runCommand "check-sops-recipients"
+      pkgs.runCommandLocal "check-sops-recipients"
         { nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ]; }
         ''
           python3 ${../_tests/sops-recipients.py} ${../../.sops.yaml} ${../../secrets}
