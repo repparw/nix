@@ -53,8 +53,9 @@
           --password-store=basic \
           "$@"
       '';
+      # Skip the script directory so Python doesn't index /nix/store for imports.
       browseMcp = pkgs.writeShellScript "browse-mcp" ''
-        exec ${lib.getExe pkgs.python3} ${../../scripts/browse-mcp-lazy.py} \
+        exec ${lib.getExe pkgs.python3} -P ${../../scripts/browse-mcp-lazy.py} \
           ${lib.getExe pkgs.opencode-browse} \
           ${heliumBrowse} \
           ${lib.escapeShellArg profileDir} \
