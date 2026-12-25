@@ -23,6 +23,7 @@
       { config, pkgs, ... }:
       let
         cfg = config.modules.services;
+        inherit (cfg.definitions.prowlarr) port;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
       in
       {
@@ -32,6 +33,7 @@
           serviceConfig.prowlarr = {
             enable = true;
             openFirewall = true;
+            settings.server.port = port;
           };
           extraConfig = {
             users.groups.media.gid = 900;
@@ -46,8 +48,8 @@
           forwardPorts = [
             {
               protocol = "tcp";
-              hostPort = 9696;
-              containerPort = 9696;
+              hostPort = port;
+              containerPort = port;
             }
           ];
           bindMounts = {
