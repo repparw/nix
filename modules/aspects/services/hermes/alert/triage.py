@@ -1,9 +1,9 @@
 """Authenticated Grafana alert HTTP receiver for Hermes triage. No host actions."""
 
 import argparse
+import asyncio
 import hashlib
 import hmac
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -11,6 +11,8 @@ import re
 import sys
 import tempfile
 import time
+
+from aiohttp import web
 
 HOSTS = {"alpha", "epsilon", "pi"}
 MAX_BODY = 65536
@@ -143,50 +145,42 @@ def ingest(state, payload, now=None):
     return len(events)
 
 
-class Handler(BaseHTTPRequestHandler):
-    state = None
-    token_file = None
+def application(state, token_file):
+    def reply(status):
+        return web.Response(status=status, headers={"Cache-Control": "no-store"})
 
-    def setup(self):
-        self.request.settimeout(10)
-        super().setup()
-
-    def reply(self, code):
-        self.send_response(code)
-        self.send_header("Content-Length", "0")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-
-    def do_POST(self):
-        if self.path != "/hooks/grafana":
-            return self.reply(404)
+    async def receive(request):
+        if request.raw_path != "/hooks/grafana":
+            return reply(404)
         try:
-            token = self.token_file.read_text().strip()
+            token = token_file.read_text().strip()
         except OSError:
-            return self.reply(503)
+            return reply(503)
         if len(token) < 32 or not hmac.compare_digest(
-            self.headers.get("Authorization", ""), "Bearer " + token
+            request.headers.get("Authorization", "").encode(),
+            f"Bearer {token}".encode(),
         ):
-            return self.reply(401)
+            return reply(401)
+        if "Transfer-Encoding" in request.headers:
+            return reply(400)
+        if request.content_length is None or not 0 < request.content_length <= MAX_BODY:
+            return reply(413)
         try:
-            if self.headers.get("Transfer-Encoding"):
-                return self.reply(400)
-            length = int(self.headers.get("Content-Length", ""))
-            if not 0 < length <= MAX_BODY:
-                return self.reply(413)
-            payload = json.loads(self.rfile.read(length))
-            ingested = ingest(self.state, payload)
-        except QueueFullError:
-            return self.reply(503)
+            async with asyncio.timeout(10):
+                body = await request.read()
+            ingested = ingest(state, json.loads(body))
+        except (QueueFullError, OSError):
+            return reply(503)
         except (ValueError, TypeError, KeyError):
-            return self.reply(422)
-        except OSError:
-            return self.reply(503)
+            return reply(422)
         print(f"grafana-alert-triage: accepted {ingested} alerts", flush=True)
-        self.reply(202)
+        return reply(202)
 
-    def log_message(self, *_):
-        pass
+    app = web.Application(
+        client_max_size=MAX_BODY, handler_args={"auto_decompress": False}
+    )
+    app.router.add_post("/hooks/grafana", receive)
+    return app
 
 
 def main():
@@ -198,9 +192,13 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     private_dir(args.state)
-    Handler.state = args.state
-    Handler.token_file = args.token_file
-    HTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
+    web.run_app(
+        application(args.state, args.token_file),
+        host="127.0.0.1",
+        port=args.port,
+        access_log=None,
+        print=None,
+    )
 
 
 if __name__ == "__main__":

@@ -4,12 +4,10 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
-import threading
-from http.server import HTTPServer
-import urllib.error
-import urllib.request
 import unittest
 import sys
+
+from aiohttp.test_utils import TestClient, TestServer
 
 spec = importlib.util.spec_from_file_location("triage", sys.argv.pop(1))
 triage = importlib.util.module_from_spec(spec)
@@ -37,7 +35,7 @@ def webhook(status="firing", severity="critical", service="authelia", host="epsi
     }
 
 
-class TriageReceiverTests(unittest.TestCase):
+class TriageReceiverTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -129,41 +127,35 @@ class TriageReceiverTests(unittest.TestCase):
             triage.normalize({"bad": "payload"}, 10)
         self.assertEqual(triage.normalize(webhook(service="../etc"), 10), [])
 
-    def test_bearer_auth_and_body_limits(self):
-        triage.Handler.state = self.state
-        triage.Handler.token_file = self.token
-        server = HTTPServer(("127.0.0.1", 0), triage.Handler)
-        self.addCleanup(server.server_close)
-        runner = threading.Thread(target=server.serve_forever, daemon=True)
-        runner.start()
-        self.addCleanup(server.shutdown)
-        url = f"http://127.0.0.1:{server.server_port}/hooks/grafana"
+    async def test_bearer_auth_and_body_limits(self):
+        client = TestClient(TestServer(triage.application(self.state, self.token)))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
         payload = json.dumps(webhook()).encode()
+        auth = "Bearer " + "q" * 48
 
-        def post(body, authorization=None):
-            headers = {"Content-Type": "application/json"}
-            if authorization:
-                headers["Authorization"] = authorization
-            request = urllib.request.Request(url, data=body, headers=headers)
-            try:
-                with urllib.request.urlopen(request, timeout=2) as response:
-                    return response.status
-            except urllib.error.HTTPError as error:
-                return error.code
+        async def post(body, authorization=auth, **kwargs):
+            headers = {"Authorization": authorization} if authorization else {}
+            async with client.post(
+                "/hooks/grafana", data=body, headers=headers, **kwargs
+            ) as response:
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                return response.status
 
-        self.assertEqual(post(payload), 401)
-        self.assertEqual(post(payload, "Bearer bad"), 401)
-        self.assertEqual(post(b"x" * (triage.MAX_BODY + 1), "Bearer " + "q" * 48), 413)
-        self.assertEqual(post(b"{", "Bearer " + "q" * 48), 422)
-        self.assertEqual(post(payload, "Bearer " + "q" * 48), 202)
+        self.assertEqual(await post(payload, None), 401)
+        self.assertEqual(await post(payload, "Bearer bad"), 401)
+        self.assertEqual(await post(payload, chunked=True), 400)
+        self.assertEqual(await post(b"x" * (triage.MAX_BODY + 1)), 413)
+        self.assertEqual(await post(b"{"), 422)
+        self.assertEqual(await post(payload.ljust(triage.MAX_BODY)), 202)
         self.assertEqual(len(list((self.state / "events").glob("*.json"))), 1)
         original_limit = triage.MAX_EVENTS
         triage.MAX_EVENTS = 1
         self.addCleanup(setattr, triage, "MAX_EVENTS", original_limit)
         another = webhook()
         another["alerts"][0]["fingerprint"] = "abcdef9876543210"
-        self.assertEqual(post(json.dumps(another).encode(), "Bearer " + "q" * 48), 503)
-        self.assertEqual(post(payload, "Bearer " + "q" * 48), 202)
+        self.assertEqual(await post(json.dumps(another).encode()), 503)
+        self.assertEqual(await post(payload), 202)
 
 
 if __name__ == "__main__":
