@@ -12,8 +12,20 @@ Trace the changed aspect to its hosts and users. For shared changes, check every
 affected host in `nixosConfigurations`. Compare with the previous value or an
 unaffected host to catch unintended changes.
 
+Before evaluating a new file, run `git add -N -- <file>`. If the index is
+read-only, use [with-sources.sh](scripts/with-sources.sh) from the repository
+root. It copies tracked working files and only the new files you name.
+Nix ignores a temporary `GIT_INDEX_FILE`.
+
+```sh
+bash .agents/skills/verify-fleet-change/scripts/with-sources.sh modules/example.nix -- eval .#nixosConfigurations.alpha.config.networking.hostName
+```
+
 Use `nix eval --no-update-lock-file` or `nix build --no-update-lock-file --no-link`.
-Make sure Git tracks new sources. Respect configured build limits.
+Parse changed modules with `nix-instantiate --parse <file>` if evaluations are
+stubbed. Respect configured build limits.
+For a foreign architecture, inspect `nix build --dry-run` and confirm a compatible
+builder before attempting a build.
 
 - For wiring, inspect the effective option, rendered unit or individual Home Manager
   file. Some hosts have no Home Manager users.
