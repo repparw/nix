@@ -114,18 +114,27 @@ test('a single failing check runs once and invalid selections never build', () =
   }
 });
 
-test('native builds follow active pins and still run when a workaround is deleted', () => {
-  const registry = JSON.parse(readFileSync(join(root, 'modules/aspects/upstream/watchers.json'), 'utf8'));
-  for (const [name, { input, build }] of Object.entries(registry)) {
-    if (!build) continue;
-    const path = `modules/aspects/upstream/${name}.nix`;
-    const selected = options => extraBuildsForEvent({ eventName: 'pull_request', ...options })
-      .some(job => job.runner === build.runner && job.command.split(' ').includes(`.#${build.attr}`));
-    const update = { inputChanged: key => key === input };
-    assert.ok(selected({ ...update, exists: file => file === path }), name);
-    assert.ok(selected({ paths: [path], exists: () => false }), name);
-    if (input === 'nixpkgs') assert.ok(!selected({ ...update, exists: () => false }), name);
-  }
+test('nixpkgs updates and workaround deletions build the selected packages natively', () => {
+  const event = { eventName: 'pull_request' };
+  const builds = extraBuildsForEvent({ ...event, inputChanged: name => name === 'nixpkgs' });
+  const [desktop, arm] = builds;
+  assert.equal(desktop.runner, 'ubuntu-24.04');
+  assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
+  assert.match(desktop.command, /alpha\.config\.modules\.vanta\.package/);
+  assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
+  assert.equal(arm.runner, 'ubuntu-24.04-arm');
+  assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
+  assert.match(arm.command, /checks\.aarch64-linux\.t3code-mcp/);
+  assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/removed.nix'] }), builds);
+});
+
+test('Home Manager and AI changes still check ARM MCP settings independently', () => {
+  const event = { eventName: 'pull_request' };
+  const builds = extraBuildsForEvent({ ...event, inputChanged: name => name === 'home-manager' });
+  assert.deepEqual(builds.map(b => b.runner), ['ubuntu-24.04-arm']);
+  assert.match(builds[0].command, /checks\.aarch64-linux\.t3code-mcp/);
+  assert.doesNotMatch(builds[0].command, /glance/);
+  assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/ai/mcp.nix'] }), builds);
 });
 
 test('Hermes input changes select native ARM and x86 builds on PRs', () => {

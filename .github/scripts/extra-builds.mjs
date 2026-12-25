@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -23,33 +23,6 @@ const hermesBuilds = [
     command: 'nix build --no-link --print-build-logs --no-update-lock-file ".#nixosConfigurations.alpha.config.home-manager.users.repparw.modules.hermes-desktop.package"',
   },
 ];
-
-// A pin can supersede a fallback before its file is removed. Build the
-// selected packages on both changes, then stop once the file is gone.
-function upstreamBuilds(inputChanged, paths, exists) {
-  const file = new URL('../../modules/aspects/upstream/watchers.json', import.meta.url);
-  const registry = JSON.parse(readFileSync(file, 'utf8'));
-  const targets = new Map([...runners].map(runner => [runner, new Set()]));
-  for (const [name, { input, build }] of Object.entries(registry)) {
-    if (!build) continue;
-    const path = `modules/aspects/upstream/${name}.nix`;
-    if (!paths.includes(path) && (!inputChanged(input) || !exists(path))) continue;
-    if (!runners.has(build.runner) || typeof build.attr !== 'string' || !/^[a-zA-Z0-9_.-]+$/.test(build.attr)) {
-      throw new Error(`Invalid build target for ${name}`);
-    }
-    targets.get(build.runner).add(`.#${build.attr}`);
-  }
-  // The MCP check also covers changes independent of the temporary workaround.
-  if (inputChanged('nixpkgs') || inputChanged('home-manager') || paths.some(path => path.startsWith('modules/aspects/ai/'))) {
-    targets.get('ubuntu-24.04-arm').add('.#checks.aarch64-linux.t3code-mcp');
-  }
-
-  return [...targets].filter(([, attrs]) => attrs.size).map(([runner, attrs]) => ({
-    name: `upstream-${runner}`,
-    runner,
-    command: `nix build --no-link --print-build-logs --no-update-lock-file ${[...attrs].join(' ')}`,
-  }));
-}
 
 export function parseExtraBuilds(raw) {
   if (!String(raw ?? '').trim()) return [];
@@ -81,7 +54,7 @@ export function parseExtraBuilds(raw) {
   });
 }
 
-export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged = () => false, paths = [], exists = existsSync } = {}) {
+export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged = () => false, paths = [] } = {}) {
   if (eventName === 'workflow_dispatch') return parseExtraBuilds(extraBuilds);
   if (eventName !== 'pull_request') return [];
   const builds = inputChanged('hermes-agent') ? [...hermesBuilds] : [];
@@ -105,7 +78,28 @@ export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged 
       });
     }
   }
-  return [...builds, ...upstreamBuilds(inputChanged, paths, exists)];
+  // Host evaluation uses stubs. Build the real packages when a pin can
+  // replace a fallback or a PR changes or deletes a workaround.
+  const packagesChanged = inputChanged('nixpkgs') || paths.some(path => path.startsWith('modules/aspects/upstream/'));
+  const arm = [];
+  if (packagesChanged) {
+    builds.push({
+      name: 'alpha-packages',
+      runner: 'ubuntu-24.04',
+      command: 'nix build --no-link --print-build-logs --no-update-lock-file ' +
+        '.#nixosConfigurations.alpha.pkgs.tasks-org .#nixosConfigurations.alpha.config.modules.vanta.package .#nixosConfigurations.alpha.pkgs.wpaperd',
+    });
+    arm.push('.#nixosConfigurations.epsilon.config.containers.glance.config.services.glance.package');
+  }
+  if (packagesChanged || inputChanged('home-manager') || paths.some(path => path.startsWith('modules/aspects/ai/'))) {
+    arm.push('.#checks.aarch64-linux.t3code-mcp');
+  }
+  if (arm.length) builds.push({
+    name: 'arm-packages',
+    runner: 'ubuntu-24.04-arm',
+    command: `nix build --no-link --print-build-logs --no-update-lock-file ${arm.join(' ')}`,
+  });
+  return builds;
 }
 
 function changesInMerge(headRef) {
