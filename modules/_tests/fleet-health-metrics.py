@@ -3,6 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -15,6 +16,98 @@ spec.loader.exec_module(collector)
 
 
 class MetricsTests(unittest.TestCase):
+    def test_required_units_use_one_ordered_query(self):
+        states = [
+            "failed",
+            "active",
+            "inactive",
+            "reloading",
+            "activating",
+            "deactivating",
+            "refreshing",
+            "maintenance",
+        ]
+        units = [f"container@{i}.service" for i in range(len(states))]
+        with patch.object(subprocess, "run") as run:
+            self.assertEqual(collector.required_unit_metrics([]), [])
+            run.return_value = SimpleNamespace(returncode=0, stdout="\n".join(states))
+            lines = collector.required_unit_metrics(units)
+        run.assert_called_once()
+        self.assertEqual(
+            run.call_args.args[0], ["systemctl", "is-active", "--", *units]
+        )
+        self.assertEqual(run.call_args.kwargs["timeout"], 10)
+        self.assertEqual(
+            lines,
+            [
+                f'fleet_required_unit_active{{name="{unit}"}} {value}\n'
+                for unit, value in zip(units, [0, 1, 0, 1, 0, 0, 1, 0], strict=True)
+            ],
+        )
+
+    def test_inactive_and_missing_units_are_reported(self):
+        for code in (3, 4):
+            with self.subTest(code=code), patch.object(subprocess, "run") as run:
+                run.return_value = SimpleNamespace(returncode=code, stdout="inactive\n")
+                self.assertEqual(
+                    collector.required_unit_metrics(["example.service"]),
+                    ['fleet_required_unit_active{name="example.service"} 0\n'],
+                )
+
+    def test_invalid_unit_query_aborts_publication(self):
+        settings = {
+            "requiredUnits": ["a.service", "b.service"],
+            "probes": [],
+            "exports": [],
+        }
+        with (
+            patch.object(sys, "argv", ["collector", "settings.json"]),
+            patch.object(Path, "read_text", return_value=json.dumps(settings)),
+            patch.object(Path, "exists", return_value=False),
+            patch.object(collector, "command", return_value=""),
+            patch.object(collector, "reboot_required", return_value=0),
+            patch.object(collector, "atomic_write") as write,
+            patch.object(subprocess, "run") as run,
+        ):
+            for code, output in [
+                (1, "active\ninactive\n"),
+                (0, "active\n"),
+                (0, "active\nunknown\n"),
+                (3, "active\ninactive\n"),
+            ]:
+                run.return_value = SimpleNamespace(returncode=code, stdout=output)
+                with (
+                    self.subTest(code=code, output=output),
+                    self.assertRaises(RuntimeError),
+                ):
+                    collector.main()
+            run.side_effect = subprocess.TimeoutExpired("systemctl", 10)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                collector.main()
+            write.assert_not_called()
+
+    def test_unchanged_state_still_publishes_fresh_metrics(self):
+        settings = {"requiredUnits": [], "probes": [], "exports": []}
+        with (
+            patch.object(sys, "argv", ["collector", "settings.json"]),
+            patch.object(
+                Path, "read_text", side_effect=[json.dumps(settings), '{"since": 1}']
+            ),
+            patch.object(Path, "exists", side_effect=[True, False]),
+            patch.object(collector, "command", return_value=""),
+            patch.object(collector, "reboot_required", return_value=0),
+            patch.object(collector.time, "time", return_value=20),
+            patch.object(collector, "atomic_write") as write,
+        ):
+            collector.main()
+        write.assert_called_once()
+        path, text = write.call_args.args
+        self.assertEqual(path.name, "fleet-host.prom")
+        self.assertIn("fleet_backup_monitoring_since_timestamp_seconds 1\n", text)
+        self.assertIn(
+            'fleet_health_collection_timestamp_seconds{collector="host"} 20\n', text
+        )
+
     def test_sleeping_mount_is_never_accessed(self):
         disk = {"mount": "/media", "warn": 95, "crit": 98, "sleeping": True}
         mounts = collector.mounted_filesystems(
