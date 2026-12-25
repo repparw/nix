@@ -46,7 +46,7 @@ let
   hosts = {
     x86_64-linux = {
       workstation = { };
-      excluded.prebuildPackages = false;
+      micro = { };
     };
     aarch64-linux = {
       server = { };
@@ -64,8 +64,17 @@ let
       inputs = {
         self.nixosConfigurations = lib.genAttrs (lib.concatMap lib.attrNames (lib.attrValues hosts)) (
           name:
-          if name == "excluded" || !(builtins.hasAttr name hosts.${system}) then
-            throw "unselected host ${name} forced on ${system}"
+          if !(builtins.hasAttr name hosts.${system}) then
+            throw "foreign host ${name} forced on ${system}"
+          else if name == "micro" then
+            {
+              inherit options;
+              config = {
+                environment.systemPackages = [ pkgs.gzip ];
+                services = { };
+                containers = { };
+              };
+            }
           else
             { inherit config options; }
         );
@@ -97,8 +106,13 @@ let
   ];
 in
 assert
-  lib.sort builtins.lessThan (paths "x86_64-linux")
-  == lib.sort builtins.lessThan (expected ++ [ pkgs.gawk.drvPath ]);
+  lib.sort builtins.lessThan (paths "x86_64-linux") == lib.sort builtins.lessThan (
+    expected
+    ++ [
+      pkgs.gzip.drvPath
+      pkgs.gawk.drvPath
+    ]
+  );
 assert
   lib.sort builtins.lessThan (paths "aarch64-linux")
   == lib.sort builtins.lessThan (expected ++ expected ++ [ pkgs.hello.drvPath ]);

@@ -10,13 +10,11 @@
 
       iota = {
         serviceAddress = "100.81.73.3";
-        prebuildPackages = false;
         users.repparw.classes = [ ];
       };
 
       mu = {
         serviceAddress = "100.92.101.78";
-        prebuildPackages = false;
         users.repparw.classes = [ ];
       };
     };

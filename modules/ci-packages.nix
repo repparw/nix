@@ -55,14 +55,13 @@ let
   targetsFor =
     system: hosts:
     let
-      selected = lib.filterAttrs (_: host: host.prebuildPackages or true) hosts;
       hostPackages = lib.concatMap (
         name:
         let
           host = inputs.self.nixosConfigurations.${name};
         in
         packagesFor host.config host.options.services
-      ) (lib.attrNames selected);
+      ) (lib.attrNames hosts);
     in
     lib.listToAttrs (
       lib.imap0 (index: package: {
