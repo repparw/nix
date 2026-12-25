@@ -93,6 +93,9 @@
       };
     in
     {
+      packages = lib.optionalAttrs (system == "x86_64-linux") {
+        inherit (inputs.self.nixosConfigurations.alpha.pkgs) opencode-browse;
+      };
       checks = {
         t3code-mcp = pkgs.runCommandLocal "check-t3code-mcp" { } ''
           ${lib.concatMapStringsSep "\n" checkSettings hosts.${system}}
