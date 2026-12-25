@@ -4,25 +4,7 @@
   lib,
   ...
 }:
-let
-  catalogWatcher =
-    pkgs: ids:
-    let
-      python = pkgs.python3.withPackages (ps: [ ps.inotify-simple ]);
-    in
-    "${lib.getExe python} ${./t3code-model-watch.py} ${
-      lib.concatMapStringsSep " " (id: "${id}.json") ids
-    }";
-in
 {
-  perSystem = { pkgs, ... }: {
-    checks.t3code-model-visibility = pkgs.runCommand "check-t3code-model-visibility" { } ''
-      ${lib.getExe pkgs.nodejs} ${../../_tests/t3code-model-visibility.mjs} \
-        ${./t3code-model-hides.mjs} ${catalogWatcher pkgs [ "codex" ]}
-      touch "$out"
-    '';
-  };
-
   flake-file.inputs = {
     fromYaml.follows = "stylix/base16/fromYaml";
     t3code-sums = {
@@ -169,15 +151,25 @@ in
           run ${modelCommand}
         '';
 
-        # Probe bursts can exhaust a path unit's start limit. Keep watching during
-        # publication and queue one more pass if a catalog changes underneath it.
+        # Health probes rewrite the same files as model changes. A burst of
+        # path activations can hit systemd's start limit and stop updates.
+        systemd.user.timers.t3code-model-visibility = {
+          Unit.Description = "Periodically reconcile T3 model visibility";
+          Timer = {
+            OnActiveSec = "1min";
+            OnCalendar = "*:0/15";
+          };
+          Install.WantedBy = [ "timers.target" ];
+        };
+
         systemd.user.services.t3code-model-visibility = {
-          Unit.Description = "Reconcile T3 model visibility";
-          Install.WantedBy = [ "default.target" ];
+          Unit = {
+            Description = "Reconcile T3 model visibility";
+            ConditionPathExists = "%h/.t3/userdata/settings.json";
+          };
           Service = {
-            ExecStart = "${catalogWatcher pkgs (builtins.attrNames providerInstances)} -- ${modelCommand} --watch";
-            Restart = "on-failure";
-            RestartSec = 5;
+            Type = "oneshot";
+            ExecStart = "${modelCommand} --watch";
           };
         };
 
