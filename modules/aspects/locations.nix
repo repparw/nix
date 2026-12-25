@@ -79,7 +79,7 @@
       nixos = {
         nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
 
-        fileSystems = lib.mkDefault {
+        fileSystems = {
           "/" = {
             device = "/dev/disk/by-uuid/61d93295-69b3-4851-b245-53f83b6f58a0";
             fsType = "ext4";
