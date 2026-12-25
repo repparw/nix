@@ -28,6 +28,7 @@
           servers = {
             nixos = {
               command = lib.getExe pkgs.mcp-nixos;
+              env.FASTMCP_SHOW_SERVER_BANNER = "false";
               args = [ ];
             };
 
