@@ -2,7 +2,11 @@
   "t3code-mcp-integration": {
     "input": "home-manager",
     "repo": "nix-community/home-manager",
-    "pr": 10312
+    "pr": 10312,
+    "build": {
+      "runner": "ubuntu-24.04-arm",
+      "attr": "checks.aarch64-linux.t3code-mcp"
+    }
   },
   "opencode-browse": {
     "input": "nixpkgs",
@@ -12,12 +16,20 @@
   "vanta-agent": {
     "input": "nixpkgs",
     "repo": "NixOS/nixpkgs",
-    "pr": 602811
+    "pr": 602811,
+    "build": {
+      "runner": "ubuntu-24.04",
+      "attr": "nixosConfigurations.alpha.config.modules.vanta.package"
+    }
   },
   "tasks-org": {
     "input": "nixpkgs",
     "repo": "NixOS/nixpkgs",
-    "pr": 518221
+    "pr": 518221,
+    "build": {
+      "runner": "ubuntu-24.04",
+      "attr": "nixosConfigurations.alpha.pkgs.tasks-org"
+    }
   },
   "chromium-policy-mode": {
     "input": "nixpkgs",
@@ -30,9 +42,23 @@
     "pr": 599560
   },
   "wpaperd-fix": {
-    "input": "nixpkgs"
+    "input": "nixpkgs",
+    "repo": "danyspin97/wpaperd",
+    "package": "wpaperd",
+    "commit": "442b962df717dfb6e3d86a3a4bfd1111882323b8",
+    "build": {
+      "runner": "ubuntu-24.04",
+      "attr": "nixosConfigurations.alpha.pkgs.wpaperd"
+    }
   },
   "glance-reddit-proxy": {
-    "input": "nixpkgs"
+    "input": "nixpkgs",
+    "repo": "glanceapp/glance",
+    "package": "glance",
+    "commit": "1cfc5e0e5d355ecf281eacc6bbdf556077383575",
+    "build": {
+      "runner": "ubuntu-24.04-arm",
+      "attr": "nixosConfigurations.epsilon.config.containers.glance.config.services.glance.package"
+    }
   }
 }

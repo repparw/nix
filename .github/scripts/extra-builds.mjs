@@ -27,31 +27,27 @@ const hermesBuilds = [
 // A pin can supersede a fallback before its file is removed. Build the
 // selected packages on both changes, then stop once the file is gone.
 function upstreamBuilds(inputChanged, paths, exists) {
-  const desktop = [];
-  const arm = [];
-  const nixpkgs = inputChanged('nixpkgs');
-  const affected = name => {
+  const file = new URL('../../modules/aspects/upstream/watchers.json', import.meta.url);
+  const registry = JSON.parse(readFileSync(file, 'utf8'));
+  const targets = new Map([...runners].map(runner => [runner, new Set()]));
+  for (const [name, { input, build }] of Object.entries(registry)) {
+    if (!build) continue;
     const path = `modules/aspects/upstream/${name}.nix`;
-    return paths.includes(path) || (nixpkgs && exists(path));
-  };
-  if (affected('tasks-org')) desktop.push('.#nixosConfigurations.alpha.pkgs.tasks-org');
-  if (affected('vanta-agent')) desktop.push('.#nixosConfigurations.alpha.config.modules.vanta.package');
-  if (affected('wpaperd-fix')) desktop.push('.#nixosConfigurations.alpha.pkgs.wpaperd');
-  if (affected('glance-reddit-proxy')) {
-    arm.push('.#nixosConfigurations.epsilon.config.containers.glance.config.services.glance.package');
+    if (!paths.includes(path) && (!inputChanged(input) || !exists(path))) continue;
+    if (!runners.has(build.runner) || typeof build.attr !== 'string' || !/^[a-zA-Z0-9_.-]+$/.test(build.attr)) {
+      throw new Error(`Invalid build target for ${name}`);
+    }
+    targets.get(build.runner).add(`.#${build.attr}`);
   }
-  // Regular x86 checks cover Browse, rollback, Chromium and Alpha's MCP settings.
-  if (nixpkgs || inputChanged('home-manager') || paths.some(path =>
-    path.startsWith('modules/aspects/ai/') || path === 'modules/aspects/upstream/t3code-mcp-integration.nix'
-  )) arm.push('.#checks.aarch64-linux.t3code-mcp');
+  // The MCP check also covers changes independent of the temporary workaround.
+  if (inputChanged('nixpkgs') || inputChanged('home-manager') || paths.some(path => path.startsWith('modules/aspects/ai/'))) {
+    targets.get('ubuntu-24.04-arm').add('.#checks.aarch64-linux.t3code-mcp');
+  }
 
-  return [
-    ['ubuntu-24.04', desktop],
-    ['ubuntu-24.04-arm', arm],
-  ].filter(([, targets]) => targets.length).map(([runner, targets]) => ({
+  return [...targets].filter(([, attrs]) => attrs.size).map(([runner, attrs]) => ({
     name: `upstream-${runner}`,
     runner,
-    command: `nix build --no-link --print-build-logs --no-update-lock-file ${targets.join(' ')}`,
+    command: `nix build --no-link --print-build-logs --no-update-lock-file ${[...attrs].join(' ')}`,
   }));
 }
 

@@ -14,10 +14,6 @@ ROOT = Path(__file__).resolve().parents[2]
 REGISTRY_PATH = Path("modules/aspects/upstream/watchers.json")
 
 
-def load_registry():
-    return json.loads((ROOT / REGISTRY_PATH).read_text())
-
-
 def api(endpoint):
     result = subprocess.run(
         ["gh", "api", endpoint], capture_output=True, text=True, timeout=45, check=True
@@ -61,54 +57,27 @@ def source_ref(text):
     )
 
 
-def package_contains(package, repository, merge, revision):
-    package_text = source(
-        "NixOS/nixpkgs", f"pkgs/by-name/{package[:2]}/{package}/package.nix", revision
-    )
-    return contains(repository, merge, source_ref(package_text))
-
-
-def detect(name, lock):
-    if name == "glance-reddit-proxy":
-        pr = api("repos/glanceapp/glance/pulls/1142")
-        if not pr.get("merged"):
-            return "waiting-upstream"
-        revision = pin(lock, "nixpkgs")
-        fixed = package_contains(
-            "glance", "glanceapp/glance", pr["merge_commit_sha"], revision
-        )
-        return "PINNED-READY" if fixed else "merged-not-pinned"
-    spec = load_registry().get(name, {})
+def detect(spec, lock):
+    repo = spec["repo"]
+    revision = pin(lock, spec["input"])
     if "pr" in spec:
-        repo = spec["repo"]
-        number = spec["pr"]
-        input_name = spec["input"]
-        pr = api(f"repos/{repo}/pulls/{number}")
-        if not pr.get("merged"):
+        pr = api(f"repos/{repo}/pulls/{spec['pr']}")
+        if not pr["merged"]:
             return "waiting-upstream"
-        return (
-            "PINNED-READY"
-            if contains(repo, pr["merge_commit_sha"], pin(lock, input_name))
-            else "merged-not-pinned"
-        )
-    revision = pin(lock, "nixpkgs")
-    if name == "wpaperd-fix":
-        fixed = package_contains(
-            "wpaperd",
-            "danyspin97/wpaperd",
-            "442b962df717dfb6e3d86a3a4bfd1111882323b8",
-            revision,
-        )
+        fix = pr["merge_commit_sha"]
     else:
-        raise ValueError(f"unknown watcher {name}")
-    return "PINNED-READY" if fixed else "merged-not-pinned"
+        fix = spec["commit"]
+        package = spec["package"]
+        path = f"pkgs/by-name/{package[:2]}/{package}/package.nix"
+        revision = source_ref(source("NixOS/nixpkgs", path, revision))
+    return "PINNED-READY" if contains(repo, fix, revision) else "merged-not-pinned"
 
 
-def inspect(name, lock):
+def inspect(name, spec, lock):
     try:
         if not (ROOT / module_path(name)).exists():
             return "completed"
-        return detect(name, lock)
+        return detect(spec, lock)
     except (
         subprocess.SubprocessError,
         OSError,
@@ -125,8 +94,8 @@ def main():
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     lock = json.loads((ROOT / "flake.lock").read_text())
-    registry = load_registry()
-    results = {name: inspect(name, lock) for name in registry}
+    registry = json.loads((ROOT / REGISTRY_PATH).read_text())
+    results = {name: inspect(name, spec, lock) for name, spec in registry.items()}
     if args.json:
         print(json.dumps(results, sort_keys=True))
     else:
