@@ -44,6 +44,15 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           EXTRA_BUILDS_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.extra_builds || '' }}
         run: node .github/scripts/extra-builds.mjs
+      - name: Annotate new comments and summarize test changes
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          node --test .github/scripts/pr-feedback.test.mjs
+          git -c core.quotePath=false diff --no-prefix --no-color --no-ext-diff -U0 HEAD^1 HEAD |
+            node .github/scripts/pr-feedback.mjs
 
   validate:
     needs: extra-builds
@@ -51,24 +60,6 @@ jobs:
     with:
       expected_sha: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_sha || '' }}
       extra_builds: ${{ needs.extra-builds.outputs.extra_builds }}
-
-  pr-feedback:
-    if: github.event_name == 'pull_request'
-    continue-on-error: true
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - name: Test PR feedback
-        run: node --test .github/scripts/pr-feedback.test.mjs
-      - name: Annotate new comments and summarize test changes
-        shell: bash
-        run: |
-          git -c core.quotePath=false diff --no-prefix --no-color --no-ext-diff -U0 HEAD^1 HEAD |
-            node .github/scripts/pr-feedback.mjs
 
   promote:
     needs: validate
