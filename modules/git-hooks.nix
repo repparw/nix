@@ -117,12 +117,16 @@
         shellHook = ''
           ${config.pre-commit.installationScript}
           if repo_hooks_common_dir="$(${pkgs.lib.getExe pkgs.git} rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
-            ${pkgs.lib.getExe pkgs.git} config --local core.hooksPath "$repo_hooks_common_dir/hooks"
+            if [ "$(${pkgs.lib.getExe pkgs.git} config --local --get core.hooksPath)" != "$repo_hooks_common_dir/hooks" ]; then
+              ${pkgs.lib.getExe pkgs.git} config --local core.hooksPath "$repo_hooks_common_dir/hooks"
+            fi
             repo_post_checkout="$repo_hooks_common_dir/hooks/post-checkout"
-            if ${shouldInstallBootstrap}; then
-              ${pkgs.lib.getExe' pkgs.nix "nix-store"} --add-root "$repo_post_checkout" --indirect --realise ${worktreeBootstrap} >/dev/null
-            else
-              echo "Preserving existing post-checkout hook: $repo_post_checkout" >&2
+            if [ ! "$repo_post_checkout" -ef ${worktreeBootstrap} ]; then
+              if ${shouldInstallBootstrap}; then
+                ${pkgs.lib.getExe' pkgs.nix "nix-store"} --add-root "$repo_post_checkout" --indirect --realise ${worktreeBootstrap} >/dev/null
+              else
+                echo "Preserving existing post-checkout hook: $repo_post_checkout" >&2
+              fi
             fi
           fi
         '';
