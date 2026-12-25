@@ -86,24 +86,11 @@
           linger = true;
         };
 
-        homeManager =
-          {
-            config,
-            lib,
-            pkgs,
-            ...
-          }:
-          {
-            xdg.enable = true;
-            home.preferXdgDirectories = true;
-            # OpenTofu fails if TF_PLUGIN_CACHE_DIR does not exist yet.
-            home.activation.createTofuPluginCache = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-              run ${lib.getExe' pkgs.coreutils "mkdir"} -p ${lib.escapeShellArg "${config.xdg.cacheHome}/tofu/plugin-cache"}
-            '';
-            systemd.user.tmpfiles.rules = [
-              "d ${config.xdg.cacheHome}/tofu/plugin-cache 0755 - - -"
-            ];
-          };
+        homeManager = _: {
+          xdg.enable = true;
+          home.preferXdgDirectories = true;
+          systemd.user.tmpfiles.rules = [ "d %C/tofu/plugin-cache 0755 - - -" ];
+        };
       };
     };
   };
