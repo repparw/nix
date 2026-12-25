@@ -17,7 +17,7 @@ let
   hook = machine.config.systemd.services.restic-backups-offsite.postStart;
   report = builtins.head machine.config.services.restic.backups.offsite.paths;
 in
-pkgs.runCommand "backup-exports"
+pkgs.runCommandLocal "backup-exports"
   {
     nativeBuildInputs = [
       pkgs.python3

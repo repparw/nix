@@ -59,7 +59,7 @@ in
 assert
   privateProbesMatch
   || throw "Alloy must probe protected health checks on the private HTTPS listener";
-pkgs.runCommand "check-monitoring-fleet"
+pkgs.runCommandLocal "check-monitoring-fleet"
   {
     nativeBuildInputs = [
       pkgs.grafana-alloy

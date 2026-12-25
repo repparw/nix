@@ -446,7 +446,7 @@
     { pkgs, ... }:
     {
       checks.service-backup =
-        pkgs.runCommand "service-backup"
+        pkgs.runCommandLocal "service-backup"
           {
             nativeBuildInputs = [
               pkgs.python3

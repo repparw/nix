@@ -138,7 +138,7 @@
       packages.free-games-claimer = pkgs.callPackage "${inputs.free-games-claimer}/package.nix" { };
 
       checks.free-games-claimer =
-        pkgs.runCommand "check-free-games-claimer"
+        pkgs.runCommandLocal "check-free-games-claimer"
           {
             nativeBuildInputs = with pkgs; [
               bash

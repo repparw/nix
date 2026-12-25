@@ -65,7 +65,7 @@ let
     ) generatedShellsByScript
   );
 in
-pkgs.runCommand "check-generated-shellcheck"
+pkgs.runCommandLocal "check-generated-shellcheck"
   {
     nativeBuildInputs = [ pkgs.shellcheck ];
   }
