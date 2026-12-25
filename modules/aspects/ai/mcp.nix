@@ -3,6 +3,24 @@
   lib,
   ...
 }:
+let
+  lazyNixos =
+    pkgs:
+    let
+      server = pkgs.mcp-nixos;
+      python = lib.getExe pkgs.python3;
+      # Use the application's scoped dependencies (including its own MCP SDK).
+      paths = "${server}/${pkgs.python3.sitePackages}:${pkgs.python3.pkgs.makePythonPath server.propagatedBuildInputs}";
+      snapshot = pkgs.runCommand "mcp-nixos-discovery.json" { } ''
+        export HOME=$TMPDIR FASTMCP_CHECK_FOR_UPDATES=off PYTHONPATH=${paths}
+        timeout 120 ${python} ${./mcp/discover.py} ${lib.getExe server} > "$out"
+      '';
+    in
+    pkgs.writeShellScript "mcp-nixos-stdio" ''
+      export MCP_SERVER_PATH=${paths}
+      exec ${python} -I ${./mcp/lazy.py} ${lib.getExe server} ${snapshot} "$@"
+    '';
+in
 {
   den.aspects.ai.provides.mcp = {
     nixos =
@@ -27,7 +45,7 @@
           enable = true;
           servers = {
             nixos = {
-              command = lib.getExe pkgs.mcp-nixos;
+              command = "${lazyNixos pkgs}";
               args = [ ];
             };
 
@@ -85,10 +103,12 @@
         ) "${host} is missing T3 MCP integration or generated settings";
         ''
           echo "Checking T3 MCP settings on ${host}"
-          ${lib.getExe pkgs.jq} -e '
-            .mcpServers.instabox.transport |
-            .type == "http" and .url == "https://api.instabox.sh/mcp" and
-            any(.headers[]; .name == "X-API-Key" and .value == "''${INSTABOX_API_KEY}")
+          ${lib.getExe pkgs.jq} -e --arg command "${lazyNixos pkgs}" '
+            (.mcpServers.nixos.transport |
+              .type == "stdio" and .command == $command and .args == []) and
+            (.mcpServers.instabox.transport |
+              .type == "http" and .url == "https://api.instabox.sh/mcp" and
+              any(.headers[]; .name == "X-API-Key" and .value == "''${INSTABOX_API_KEY}"))
           ' ${settings}
         '';
       hosts = {
@@ -103,6 +123,9 @@
       checks = {
         t3code-mcp = pkgs.runCommandLocal "check-t3code-mcp" { } ''
           ${lib.concatMapStringsSep "\n" checkSettings hosts.${system}}
+          export HOME=$TMPDIR FASTMCP_CHECK_FOR_UPDATES=off
+          timeout 180 ${lib.getExe pkgs.python3} ${./mcp/test_stdio.py} \
+            ${lib.getExe pkgs.mcp-nixos} ${lazyNixos pkgs}
           touch "$out"
         '';
       }
