@@ -30,8 +30,6 @@ WATCH_POLL_SECONDS = 1
 WATCH_REFRESH_SECONDS = 30
 AW_URL = "http://127.0.0.1:5600"
 
-_bucket_ready = False
-
 
 def local_day(timestamp):
     return datetime.fromtimestamp(timestamp).date().isoformat()
@@ -261,37 +259,33 @@ def derive_presence(signals):
 
 
 def heartbeat(event):
-    global _bucket_ready
     host = socket.gethostname()
-    bucket = f"aw-watcher-presence_{host}"
+    bucket = f"/api/0/buckets/aw-watcher-presence_{host}"
+    payload = {
+        "timestamp": datetime.now().astimezone().isoformat(),
+        "duration": 0,
+        "data": event,
+    }
+    path = f"{bucket}/heartbeat?pulsetime=25"
     try:
-        if not _bucket_ready:
+        try:
+            aw_request(path, payload, method="POST")
+        except urllib.error.HTTPError as err:
+            if err.code != 404:
+                raise
             aw_request(
-                f"/api/0/buckets/{bucket}",
+                bucket,
                 {
                     "client": "aw-watcher-presence",
                     "type": "presence",
                     "hostname": host,
                     "name": "Presence",
                 },
-                method="PUT",
+                method="POST",
             )
-            _bucket_ready = True
-        aw_request(
-            f"/api/0/buckets/{bucket}/heartbeat?pulsetime=25",
-            {
-                "timestamp": datetime.now().astimezone().isoformat(),
-                "duration": 0,
-                "data": event,
-            },
-            method="POST",
-        )
+            aw_request(path, payload, method="POST")
         return True
-    except urllib.error.HTTPError as err:
-        if err.code == 404:
-            _bucket_ready = False
-        return False
-    except (OSError, urllib.error.URLError):
+    except OSError:
         return False
 
 
