@@ -97,8 +97,6 @@
               fqdnsFor true;
           };
 
-        # Both store aliases become bind mounts after boot. Copy boot
-        # assets to /boot so GRUB never derives paths from those mounts.
         boot.loader.grub = {
           copyKernels = true;
           mirroredBoots = lib.mkForce [
@@ -164,8 +162,6 @@
         services.resolved.settings.Resolve.DNSStubListenerExtra =
           "${config.modules.services.bridgePrefix}.1";
 
-        # Claim these links before systemd's generic 80-container-ve.network,
-        # which would otherwise add an unrelated DHCP subnet and its own NAT.
         systemd.network.networks."10-nixos-container" = {
           matchConfig = {
             Kind = "veth";

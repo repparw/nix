@@ -32,8 +32,6 @@
         users.groups.hermes.gid = 345;
         users.users.repparw.extraGroups = [ "hermes" ];
 
-        # sops-nix's `owner` option takes a username, not a number; `uid`
-        # is the numeric variant and applies even though no host user has that id.
         sops.secrets."hermes-env" = {
           sopsFile = ../../../secrets/hermes.sops.yaml;
           uid = 327680;
@@ -59,9 +57,6 @@
           extraFlags = [
             "--drop-capability=CAP_SYS_PTRACE,CAP_SYS_MODULE,CAP_SYS_RAWIO,CAP_MKNOD,CAP_AUDIT_READ,CAP_AUDIT_WRITE,CAP_AUDIT_CONTROL,CAP_LINUX_IMMUTABLE,CAP_SYS_BOOT,CAP_SYS_TIME,CAP_SYS_PACCT,CAP_SYS_NICE,CAP_SYS_RESOURCE,CAP_LEASE,CAP_WAKE_ALARM,CAP_BLOCK_SUSPEND,CAP_BPF,CAP_PERFMON,CAP_MAC_ADMIN,CAP_MAC_OVERRIDE"
 
-            # EXTRA_NSPAWN_FLAGS word-splits; a multi-word flag shatters
-            # into positional args and nspawn execs "@debug" as init.
-            # One family per flag: --restrict-address-families rejects comma lists.
             "--restrict-address-families=AF_UNIX"
             "--restrict-address-families=AF_INET"
             "--restrict-address-families=AF_INET6"
@@ -95,8 +90,6 @@
             { pkgs, ... }:
             {
               services.resolved.enable = true;
-              # Keep .env as live Hermes state; inject deployment credentials
-              # into the processes instead of regenerating the profile file.
               systemd.services = lib.genAttrs [ "hermes-agent" "hermes-backend" ] (_: {
                 environment = {
                   HERMES_MANAGED = lib.mkForce "false";
@@ -107,9 +100,6 @@
                   "/run/secrets/hermes-llm-env"
                 ];
               });
-              # Upstream's activation writes a `.managed` marker, which makes
-              # interactive shells refuse config changes. Keep runtime platform
-              # toggles editable by removing the marker after upstream writes it.
               system.activationScripts.hermes-agent-setup.text = lib.mkAfter ''
                 rm -f /var/lib/hermes/.hermes/.managed
               '';
@@ -132,13 +122,6 @@
                 };
                 package = pkgs.callPackage ../../_packages/hermes-agent.nix {
                   upstream = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.messaging;
-                  # Agent-authored scripts run under HERMES_PYTHON, upstream's
-                  # sealed uv2nix venv. The `.messaging` variant excludes
-                  # `voice` and parses YAML through ruamel.yaml behind its own
-                  # shim without exposing `import yaml`, so cron scripts
-                  # importing PyYAML fail with ModuleNotFoundError. Inject it
-                  # via extraPythonPackages on the pinned interpreter;
-                  # python-dotenv is already a core dependency.
                   extraPythonPackages = ps: [ ps.pyyaml ];
                 };
                 extraPackages = with pkgs; [
@@ -165,13 +148,11 @@
             };
         };
 
-        # systemd.nspawn's [Exec] has no MemoryMax/TasksMax keys.
         systemd.services."container@hermes".serviceConfig = {
           MemoryMax = "2G";
           TasksMax = 512;
         };
 
-        # Use the node URL. The NixOS Serve module configures separate Tailscale Services.
         systemd.services.tailscale-serve-hermes-webapp = {
           wantedBy = [ "multi-user.target" ];
           wants = [ "tailscaled.service" ];

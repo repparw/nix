@@ -40,7 +40,6 @@ def secure_open(path, flags):
 
 
 def snapshot_database(parent, name, destination):
-    # Keep SQLite on the pinned directory and reject a substituted symlink.
     escaped = str(destination).replace("'", "''")
     subprocess.run(
         [
@@ -75,8 +74,6 @@ def copy_tree(source, destination, *, required=(), exclude=(), strict=False):
     def copy_directory(parent, relative):
         target = destination / relative
         target.mkdir(mode=0o700)
-        # A database sorts before its sidecars. Never copy a live journal
-        # beside a standalone snapshot or an alias to a database.
         skip_sidecars = set()
         for name in sorted(os.listdir(parent)):
             path = relative / name
@@ -122,7 +119,6 @@ def copy_tree(source, destination, *, required=(), exclude=(), strict=False):
         copy_metadata(target, os.fstat(parent))
 
     def copy_metadata(output, attrs):
-        # The enclosing generation stays root-only even for shifted container UIDs.
         if not strict:
             os.chown(output, attrs.st_uid, attrs.st_gid)
         os.chmod(

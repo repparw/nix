@@ -1,6 +1,5 @@
 { lib, ... }:
 {
-  # Temporary: glanceapp/glance#1142 (dropped by glance-reddit-proxy watcher once pinned).
   den.aspects.nixos-services.provides.edge.nixos.containers.glance.config.nixpkgs.overlays = [
     (_final: prev: {
       glance = prev.glance.overrideAttrs (old: {

@@ -1,11 +1,3 @@
-# OCI compute instances and the public IP addresses on Epsilon's primary VNIC.
-#
-# Epsilon must never be recreated: Always Free A1 capacity is scarce and
-# its boot volume holds the NixOS installation.
-
-# The Ubuntu images the instances were launched from (then converted in
-# place with nixos-infect). Pinned by OCID on purpose: following Oracle's
-# image list would surface new images as forced replacements.
 locals {
   epsilon_source_image_id = "ocid1.image.oc1.sa-santiago-1.aaaaaaaagnsi2dl2vkmgvo2qc3rh2i2plsw72evc6c5qwfecieti4mdqwyka"
   micro_source_image_id   = "ocid1.image.oc1.sa-santiago-1.aaaaaaaalpyzxfrgg57igq6ciepyejva3nh5cujcjbdrtpgxcy6jsoqtosaq"
@@ -25,14 +17,11 @@ data "oci_core_vnic_attachments" "epsilon" {
   instance_id    = oci_core_instance.epsilon.id
 }
 
-# Assign IPv6 to the existing VNIC. Changing assign_ipv6ip would replace epsilon.
 resource "oci_core_ipv6" "epsilon" {
   vnic_id         = data.oci_core_vnic_attachments.epsilon.vnic_attachments[0].vnic_id
   ipv6subnet_cidr = oci_core_subnet.main.ipv6cidr_block
 }
 
-# The primary VNIC has a single private IP; the reserved public IP attaches to
-# it. Resolved from the live VNIC so the mapping survives a re-import.
 data "oci_core_private_ips" "epsilon_vnic" {
   vnic_id = data.oci_core_vnic_attachments.epsilon.vnic_attachments[0].vnic_id
 }
@@ -101,8 +90,6 @@ resource "oci_core_instance" "epsilon" {
   }
 
   lifecycle {
-    # The boot volume holds the only NixOS install; a replacement is not
-    # recoverable while Always Free A1 capacity is unavailable.
     prevent_destroy = true
   }
 }
@@ -150,12 +137,6 @@ resource "oci_core_instance" "micro" {
   }
 }
 
-# The boot volume itself is intentionally NOT managed as oci_core_boot_volume:
-# the provider requires a `source_details` block that the OCI API never reports
-# for instance-launched boot volumes (oracle/terraform-provider-oci#2422), so
-# adopting it would force a replacement. Its size and performance are pinned
-# through the instance's source_details above; the volume is inventoried in
-# README.md.
 
 resource "oci_core_public_ip" "epsilon" {
   compartment_id = var.compartment_id

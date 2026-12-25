@@ -104,8 +104,6 @@
                   hostPath = cfg.mediaPortalDir;
                   isReadOnly = false;
                 };
-                # allowedDevices only sets cgroup policy; without this bind
-                # mount no /dev/dri nodes exist inside the container.
                 "/dev/dri" = {
                   hostPath = "/dev/dri";
                   isReadOnly = true;
@@ -121,7 +119,6 @@
                   modifier = "rwm";
                 }
                 {
-                  # DRM card numbering can shift across boots/kernel updates.
                   node = "/dev/dri/card1";
                   modifier = "rwm";
                 }

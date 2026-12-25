@@ -13,10 +13,6 @@
           extraSetFlags = [ "--advertise-exit-node" ];
         };
 
-        # Restrictive second forward hook: tailscaled's ts-forward accepts and
-        # marks all traffic from tailscale0 (and ts-postrouting masquerades it),
-        # so this chain is what blocks forwarded private/metadata destinations.
-        # No masquerade here on purpose: it would duplicate ts-postrouting.
         networking.nftables.tables.tailscale-exit = {
           family = "inet";
           content = ''

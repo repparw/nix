@@ -33,7 +33,6 @@
               package = pkgs.nerd-fonts.googlesanscode;
             };
 
-            # Original generated image from the repparw/wallpapers input.
             inputImage = "${inputs.wallpapers}/wallpapers/sci-fi/violet-monolith.png";
 
             brightness = -15;
@@ -115,9 +114,6 @@
         ];
       };
 
-    # T3 Code maps its environment theme roles onto the Stylix palette. The
-    # theme lives in the style aspect because it is a palette concern; the
-    # t3code aspect pulls it in so the theme follows the application.
     provides.t3code-theme.homeManager =
       { config, ... }:
       let

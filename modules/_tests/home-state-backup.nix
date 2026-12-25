@@ -48,7 +48,6 @@ pkgs.runCommandLocal "check-home-state-backup"
     export RESTIC_CACHE_DIR="$TMPDIR/cache"
     restic init
 
-    # Copy while the connection is open so only the WAL contains the commit.
     mkdir live
     sqlite3 live/statev2.sqlite <<'SQL'
     PRAGMA journal_mode=WAL;

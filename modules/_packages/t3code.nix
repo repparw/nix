@@ -56,7 +56,6 @@ let
     dontStrip = true;
     strictDeps = true;
     autoPatchelfFlags = [ "--preserve-origin" ];
-    # The release includes both glibc and musl variants of native addons.
     preFixup = ''
       find "$out" -type f -path '*musl*/*.node' -delete
     '';
@@ -134,7 +133,6 @@ rec {
       pango
       systemdLibs
     ];
-    # Electron loads graphics, sound and screen sharing libraries with dlopen.
     runtimeDependencies = with pkgs; [
       libGL
       libpulseaudio
@@ -148,7 +146,6 @@ rec {
       mkdir -p "$out"/{bin,libexec,share}
       mv opt/T3*/ "$out/libexec/t3code"
       mv usr/share/icons "$out/share/"
-      # Home Manager starts the server from the selected desktop package.
       ln -s ${lib.getExe t3code-cli} "$out/bin/t3"
       runHook postInstall
     '';

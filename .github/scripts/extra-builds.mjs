@@ -3,14 +3,8 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-// Caller-side policy for generic extra builds. revision-validation only
-// executes the JSON this planner emits; automation branch names and the
-// native package attributes are translated here, not in the reusable workflow.
 const runners = new Set(['ubuntu-24.04', 'ubuntu-24.04-arm']);
 
-// Build the fleet's selected, patched Hermes derivations natively on each
-// target architecture (Epsilon's server package on aarch64-linux and
-// Alpha's desktop package on x86_64-linux), not stubbed NixOS toplevels.
 const hermesBuilds = [
   {
     name: 'hermes-epsilon-server',
@@ -24,8 +18,6 @@ const hermesBuilds = [
   },
 ];
 
-// A pin can supersede a fallback before its file is removed. Build the
-// selected packages on both changes, then stop once the file is gone.
 function upstreamBuilds(inputChanged, paths, exists) {
   const desktop = [];
   const arm = [];
@@ -40,7 +32,6 @@ function upstreamBuilds(inputChanged, paths, exists) {
   if (affected('glance-reddit-proxy')) {
     arm.push('.#nixosConfigurations.epsilon.config.containers.glance.config.services.glance.package');
   }
-  // Regular x86 checks cover Browse, rollback, Chromium and Alpha's MCP settings.
   if (nixpkgs || inputChanged('home-manager') || paths.some(path =>
     path.startsWith('modules/aspects/ai/') || path === 'modules/aspects/upstream/t3code-mcp-integration.nix'
   )) arm.push('.#checks.aarch64-linux.t3code-mcp');

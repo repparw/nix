@@ -76,8 +76,6 @@
                     }
                   ];
                 };
-                # Substituted at runtime by `replace-secret` in the preStart
-                # below; ASF only accepts a literal string for SteamLogin.
                 username = "#steamUsername#";
                 passwordFile = credentialPasswordPath;
               };

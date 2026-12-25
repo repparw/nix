@@ -82,8 +82,6 @@ class TriageReceiverTests(unittest.TestCase):
         self.assertEqual(events[0]["host"], "pi")
         self.assertEqual(events[0]["service"], "")
 
-        # A severity=critical signal with a unit-name label does not opt in
-        # other fleet alerts unless the dedicated triage label is present.
         labels = failed_unit["alerts"][0]["labels"]
         labels.pop("hermes_triage")
         self.assertEqual(triage.normalize(failed_unit, 10), [])
@@ -102,7 +100,6 @@ class TriageReceiverTests(unittest.TestCase):
         self.assertEqual(json.loads(files[0].read_text())["status"], "firing")
         triage.ingest(self.state, webhook(status="resolved"), now=130)
         self.assertEqual(json.loads(files[0].read_text())["status"], "resolved")
-        # A late firing replay must not overwrite a resolved event.
         triage.ingest(self.state, payload, now=150)
         self.assertEqual(json.loads(files[0].read_text())["status"], "resolved")
 

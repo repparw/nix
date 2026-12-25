@@ -29,7 +29,6 @@
     };
   };
 
-  # Exercise the selected module on lock bumps as well as cleanup PRs.
   perSystem = { pkgs, ... }: {
     checks.auto-upgrade-rollback =
       assert lib.all (
@@ -40,7 +39,6 @@
       pkgs.runCommandLocal "check-auto-upgrade-rollback" { } "touch $out";
   };
 
-  # Headless servers reboot into new kernels/initrds during their maintenance window.
   den.aspects.server.nixos.system.autoUpgrade = {
     allowReboot = true;
     rebootWindow = {

@@ -1,6 +1,5 @@
 { pkgs }:
 let
-  # Render the same retention hook as the service, using a disposable local repository.
   machine = pkgs.nixos {
     imports = [
       (import ../aspects/backup.nix { den = null; }).den.aspects.backup.nixos

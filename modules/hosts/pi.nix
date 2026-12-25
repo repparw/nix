@@ -48,25 +48,6 @@
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
 
-        # RP1's Cadence GEM (macb over PCIe) silently stalls its TX ring: a
-        # TSTART doorbell write or a TCOMP completion can be lost on the PCIe
-        # fabric, and the 7.3 driver's recovery re-writes the same posted
-        # register. On 2026-11-07 the NETDEV WATCHDOG fired twice on eth0 and
-        # the network never came back (pi went dark until a power cycle; see
-        # raspberrypi/linux#7661 for the same re-fire pattern). Two userspace
-        # layers, no kernel build:
-        #
-        # 1. prevention: TSO + scatter-gather off -- a reporter on
-        #    LP #2133877 (comment 52) went 256 node-hours with zero stalls
-        #    (baseline ~18). SG off is the load-bearing bit; TSO/GSO off with
-        #    SG left on still hung (dtype.org). Negligible CPU cost on a 1G
-        #    service box.
-        # 2. recovery: the timer below bounces the link when the gateway is
-        #    unreachable while the link reports up -- a link down/up resets
-        #    the stalled GEM and always recovers (dtype.org; their same
-        #    watchdog was the primary protection before their driver patch).
-        #    Not deferred for an in-flight nixos-upgrade: if eth0 is wedged
-        #    the upgrade cannot fetch/build either, so bounce regardless.
         systemd.services.eth0-rp1-tx-mitigation = {
           description = "Disable TSO and scatter-gather on eth0 (RP1 macb TX stall mitigation)";
           after = [ "network-pre.target" ];
@@ -154,10 +135,6 @@
           ];
         };
 
-        # /nix is neededForBoot, so stage-1 must enumerate the NVMe: the
-        # BCM2712 PCIe host driver is a module (PCIE_BRCMSTB=m) and without
-        # it in the initrd the device never appears (90s timeout ->
-        # emergency). nvme alone is not enough.
         boot = {
           kernelPackages = pkgs.linuxPackages_latest;
           initrd.availableKernelModules = [
@@ -235,8 +212,6 @@
             ]
             ++ lib.optional (!config.modules.persistence.enable) "nofail"
             ++ [
-              # BCM2712 PCIe link training can take >90s on this board;
-              # default device timeout aborted the boot first.
               "x-systemd.device-timeout=5min"
             ];
           };

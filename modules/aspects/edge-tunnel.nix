@@ -11,7 +11,6 @@
         restartUnits = [ "cloudflared-tunnel-epsilon-edge-remote.service" ];
       };
 
-      # nftables must resolve the connector's UID before the service starts.
       users.users.cloudflared = {
         isSystemUser = true;
         group = "cloudflared";
@@ -36,7 +35,6 @@
         };
       };
 
-      # Only the connector validates Access tokens before forwarding to Traefik.
       networking.nftables.tables.edge-tunnel = {
         family = "inet";
         content = ''
@@ -47,7 +45,6 @@
           }
         '';
       };
-      # The build sandbox lacks the host's passwd entry. Only edit the check copy.
       networking.nftables.preCheckRuleset = ''
         sed -i 's/meta skuid "cloudflared"/meta skuid 0/g' ruleset.conf
       '';

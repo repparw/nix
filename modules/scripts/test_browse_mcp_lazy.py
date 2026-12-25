@@ -319,12 +319,10 @@ elif sys.argv[1:] == ["status", "--json"]:
             root = Path(directory)
             browse_profile = root / "browse-profile"
             browse_profile.mkdir()
-            # Current test runner is python without "helium" in cmdline.
             (browse_profile / "SingletonLock").symlink_to(
                 f"{socket.gethostname()}-{os.getpid()}"
             )
             self.assertFalse(browse.profile_running(browse_profile))
-            # Non-existent PID should also be treated as stale.
             (browse_profile / "SingletonLock").unlink()
             (browse_profile / "SingletonLock").symlink_to(
                 f"{socket.gethostname()}-99999999"

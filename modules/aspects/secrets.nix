@@ -28,7 +28,6 @@
 
         sops.age.keyFile = lib.mkDefault "/etc/sops/age/keys.txt";
 
-        # sops-nix otherwise imports the OpenSSH host identity by default.
         sops.age.sshKeyPaths = [ ];
       };
 

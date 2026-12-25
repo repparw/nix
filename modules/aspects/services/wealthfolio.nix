@@ -50,9 +50,6 @@
           TZ = "UTC";
           WF_MCP_ENABLED = "true";
         };
-        # Snapshot every profile SQLite database online (VACUUM INTO + quick_check)
-        # alongside the profile registry, secrets vault, and encryption key.
-        # Publish the complete archive atomically.
         modules = {
           persistence.directories = [
             {

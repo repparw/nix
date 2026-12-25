@@ -17,13 +17,11 @@ in
   den.aspects.ai.provides.dictation = {
     nixos.nixpkgs.overlays = [
       (final: _: {
-        # anomalyco/hex#1401 needs a native picker hook. Keep the release and its Cargo pins.
         anomaly-hex =
           inputs.anomaly-hex.packages.${final.stdenv.hostPlatform.system}.hex.overrideAttrs
             (old: {
               patches = (old.patches or [ ]) ++ [
                 ./hex-annotate/destination.patch
-                # Linux search focus and scrolling (anomalyco/hex#4339 and #4340).
                 ./hex-annotate/picker.patch
               ];
             });
@@ -33,8 +31,6 @@ in
     homeManager =
       { pkgs, lib, ... }:
       let
-        # Hex can already be running when a capture starts. Give every entry
-        # point the same registration path, independent of the adapter lifetime.
         hex = pkgs.symlinkJoin {
           name = "hex-t3-${pkgs.anomaly-hex.version}";
           paths = [ pkgs.anomaly-hex ];
@@ -67,7 +63,6 @@ in
             if ! hex status >/dev/null 2>&1; then
               hex start
             fi
-            # Keep recording and stopping independent of OAuth approval.
             systemctl --user start --no-block hex-annotate-t3.service || echo "T3 picker unavailable" >&2
             hex annotate toggle
           '';

@@ -40,7 +40,6 @@ if (( ${#checks[@]} > 1 )); then
     exit 0
   fi
   printf 'batch: failure (%ss)\n' "$((SECONDS - batch_started))" >> "$GITHUB_STEP_SUMMARY"
-  # Individual builds diagnose the failure. A successful retry cannot clear it.
   echo "::error title=batch build failed::See batch.log in this job's artifacts"
   failed=1
 fi

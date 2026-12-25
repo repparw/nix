@@ -53,7 +53,6 @@
                   useNetworkd = true;
                   firewall.interfaces.eth0.allowedTCPPorts = [ hassPort ];
 
-                  # networkd owns eth0 and would drop the init-added route.
                   interfaces.eth0.ipv4.routes = [
                     {
                       address = "0.0.0.0";
@@ -64,9 +63,6 @@
                   ];
                 };
 
-                # Secondary LAN macvlan for L2 ARP presence (nmap_tracker) and
-                # local discovery. Keep default route and DNS on eth0 so
-                # reverse-proxy and internet traffic stay on the private veth.
                 systemd.network = {
                   enable = true;
                   networks."40-mv-eth0" = {
@@ -90,10 +86,6 @@
                   };
                 };
 
-                # The nspawn unit PATH omits system packages, so ssh and nmap
-                # must be added explicitly. NMAP_PRIVILEGED tells nmap to use
-                # the CAP_NET_RAW/CAP_NET_ADMIN ambient capabilities that the
-                # nixpkgs home-assistant module grants for nmap_tracker.
                 systemd.services.home-assistant = {
                   path = [
                     pkgs.openssh
@@ -119,22 +111,15 @@
                     "workday"
                     "google_drive"
                   ];
-                  # Keep third-party Marketplace-managed components (auth_oidc,
-                  # adaptive_lighting) in live /var/lib/hass/custom_components
-                  # state instead of Nix symlinks: Marketplace replaces symlinks
-                  # with real directories on update, which makes nixpkgs'
-                  # preStart `ln -fns` fail on the next restart. Their Python
-                  # runtime dependencies still live in extraPackages because
-                  # NixOS wraps hass with --skip-pip.
                   extraPackages =
                     ps: with ps; [
-                      aiogithubapi # hacs
+                      aiogithubapi
                       aiofiles
                       jinja2
-                      joserfc # auth_oidc
+                      joserfc
                       anthropic
                       litellm
-                      pyyaml # ai_automation_suggester
+                      pyyaml
                       pkgs.openssh
                     ];
                 };

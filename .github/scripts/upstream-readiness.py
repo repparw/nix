@@ -40,7 +40,6 @@ def contains(repository, merge, revision):
 
 def pin(lock, input_name):
     node = lock["nodes"][lock.get("root", "root")]["inputs"][input_name]
-    # Root inputs are direct references. Reject unsupported lock shapes.
     return lock["nodes"][node]["locked"]["rev"]
 
 
@@ -116,7 +115,6 @@ def inspect(name, lock):
         KeyError,
         TypeError,
     ) as error:
-        # Do not echo raw transport output, which can contain credentials.
         return f"unavailable ({type(error).__name__})"
 
 

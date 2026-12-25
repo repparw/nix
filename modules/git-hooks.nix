@@ -13,8 +13,6 @@
       commentPython = pkgs.python3.withPackages (ps: [ ps.ast-grep-py ]);
       agentDocsPython = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
       bootstrapMarker = "# Managed by modules/git-hooks.nix: worktree bootstrap";
-      # [ ! -e ] is true for both absent paths and dangling symlinks.
-      # Preserve existing, readable foreign hooks.
       shouldInstallBootstrap = "[ ! -e \"$repo_post_checkout\" ] || ${pkgs.lib.getExe pkgs.gnugrep} -qFx ${pkgs.lib.escapeShellArg bootstrapMarker} \"$repo_post_checkout\"";
       worktreeBootstrap = pkgs.writeShellScript "nix-worktree-bootstrap" ''
         ${bootstrapMarker}
@@ -87,7 +85,6 @@
             };
             shellcheck = {
               enable = true;
-              # treefmt handles *.sh; retain shebang-detected scripts without that extension.
               excludes = [ "\\.sh$" ];
               types_or = [
                 "shell"
@@ -105,7 +102,6 @@
                     pkgs.git
                   ];
                   text = ''
-                    # Check whole files on both sides for multiline inputs and removed declarations.
                     mapfile -d "" -t paths < <(git diff --cached --no-renames --name-only -z -- '*.nix')
                     (( ''${#paths[@]} )) || exit 0
                     if git rev-parse --verify --quiet HEAD >/dev/null \
@@ -122,7 +118,6 @@
               )}";
               language = "system";
               pass_filenames = false;
-              # prek excludes deleted files from its filename filter.
               always_run = true;
             };
           };

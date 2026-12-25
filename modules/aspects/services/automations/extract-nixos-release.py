@@ -27,7 +27,6 @@ def extract(body: str) -> str:
         if len(blocks) != 1:
             raise ValueError(f"Missing or ambiguous {label} section")
         fragment = "<h3" + blocks[0]
-        # HTML parsers silently repair a truncated response. Check boundaries first.
         for tag in ("h3", "ul", "li", "p"):
             count = len(re.findall(rf"<{tag}\b", fragment))
             if not count or count != fragment.count(f"</{tag}>"):

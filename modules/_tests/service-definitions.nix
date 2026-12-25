@@ -139,9 +139,6 @@ let
     _: route: route.auth != "bypass" && route.bypass_paths != [ ]
   ) epsilonPolicy.tunnel.services;
 
-  # Cross-module header contract: Traefik and Miniflux must agree on the
-  # proxy-auth header, and bypass/healthcheck routes must strip both Access
-  # identity headers and the injected proxy header.
   headerContractMatches =
     http.middlewares.miniflux-user.headers.customRequestHeaders ? ${rssConfig.AUTH_PROXY_HEADER}
     &&

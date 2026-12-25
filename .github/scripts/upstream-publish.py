@@ -24,7 +24,6 @@ def gh_json(*args):
 
 
 def arm_automerge(repo, number):
-    # A repeat request on an already-armed candidate is not an error.
     try:
         run("gh", "pr", "merge", str(number), "--repo", repo, "--squash", "--auto")
     except subprocess.CalledProcessError as error:
@@ -36,7 +35,6 @@ def arm_automerge(repo, number):
 
 
 def cleanup_tree(base, path):
-    # Use the same single-file deletion for verification and publication.
     run("git", "cat-file", "-e", f"{base}:{path}")
     with tempfile.TemporaryDirectory(prefix="upstream-index-") as directory:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index")}
@@ -72,7 +70,6 @@ def push_cleanup(name, path, branch, base, previous):
         "-m",
         f"fix(upstream): retire {name} workaround",
     )
-    # An empty lease requires a new branch. A refresh must still own its tip.
     run(
         "git",
         "push",
@@ -116,8 +113,6 @@ def publish(name, repo):
     if prs and (len(prs) != 1 or not sha or prs[0]["headRefOid"] != sha):
         raise ValueError("open PR and remote branch disagree")
     if not prs:
-        # Check before branch creation, including a closed PR whose branch was
-        # deleted. Rejected candidates must not recreate an orphan branch.
         previous = gh_json(
             "pr",
             "list",
@@ -136,7 +131,6 @@ def publish(name, repo):
     if prs:
         number = prs[0]["number"]
     else:
-        # Also recovers a published branch whose PR creation failed.
         url = run(
             "gh",
             "pr",
@@ -177,7 +171,6 @@ def sweep(registry, readiness, repo):
             KeyError,
             TypeError,
         ) as error:
-            # Avoid emitting transport output or credentials from subprocesses.
             results[name] = {"status": f"needs-attention ({type(error).__name__})"}
             failed = True
     return results, failed

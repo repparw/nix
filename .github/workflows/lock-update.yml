@@ -39,7 +39,6 @@ jobs:
           permission-pull-requests: write
       - name: Update flake.lock
         id: update
-        # DeterminateSystems/update-flake-lock#333 adds flake-options.
         uses: repparw/update-flake-lock@bbf1b7f0c78c7128776bad57304268e5035478d0
         with:
           token: ${{ steps.app-token.outputs.token }}

@@ -45,8 +45,6 @@ def ingest_event(home, raw, namespace, decode):
     event = decode(raw)
     if home.is_symlink() or not home.is_dir():
         raise ValueError("Hermes home is unavailable")
-    # The root-owned host command may write only as the unprivileged Hermes user.
-    # Enter before dropping privileges: private ancestors can be inaccessible.
     owner = home.stat()
     if os.geteuid() == 0:
         if owner.st_uid == 0:
@@ -69,8 +67,6 @@ def ingest_event(home, raw, namespace, decode):
         event, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode()
 
-    # Use a relative path after privilege drop; mkstemp resolves private ancestors
-    # to an absolute path, which may no longer be accessible.
     temporary = inbox / (".ingest-" + secrets.token_hex(16))
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:

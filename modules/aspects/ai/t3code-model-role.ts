@@ -21,7 +21,6 @@ function allZero(value: unknown): boolean {
   return parts.length > 0 && parts.every(allZero);
 }
 
-// Only the provider can confirm current charges. A free label alone is insufficient.
 async function verified(provider: string, url: string, eligible: (m: any) => boolean) {
   const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   if (!response.ok) throw new Error(provider + " HTTP " + response.status);

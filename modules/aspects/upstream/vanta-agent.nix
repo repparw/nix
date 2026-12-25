@@ -1,6 +1,5 @@
 { ... }:
 let
-  # Keep the local package until the pin includes NixOS/nixpkgs#602811.
   vantaAgent =
     {
       lib,
@@ -36,7 +35,6 @@ let
         runHook postInstall
       '';
 
-      # The agent updates its own executables in /var/vanta and verifies vendor binaries.
       dontFixup = true;
 
       meta = {

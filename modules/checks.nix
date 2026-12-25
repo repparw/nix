@@ -62,8 +62,6 @@
           host-persistence = import ./_tests/host-persistence.nix { inherit inputs lib pkgs; };
           host-persistence-vm = import ./_tests/host-persistence-vm.nix { inherit inputs pkgs; };
 
-          # Every host must see the same topology, including machines that
-          # publish no services and LAN addresses only where configured.
           service-host-inventory =
             let
               hosts = lib.concatMapAttrs (_system: machines: machines) den.hosts;
@@ -133,7 +131,7 @@
               {
                 nativeBuildInputs = [
                   config.formatter
-                  pkgs.cacert # Lychee loads CA roots even in offline mode.
+                  pkgs.cacert
                 ];
               }
               ''

@@ -1,6 +1,3 @@
-# Virtual networking for Epsilon: one VCN with a single public subnet and an
-# internet gateway.
-
 resource "oci_core_vcn" "main" {
   compartment_id = var.compartment_id
   cidr_blocks    = ["10.0.0.0/16"]
@@ -9,7 +6,6 @@ resource "oci_core_vcn" "main" {
   is_ipv6enabled = true
 }
 
-# OCI provider 6.37.0 keeps the old empty prefix list in the update plan.
 data "oci_core_vcn" "main" {
   vcn_id     = oci_core_vcn.main.id
   depends_on = [oci_core_vcn.main]

@@ -3,11 +3,6 @@ provider "tplink" {
   password = var.router_password
 }
 
-# Static DHCP address assignments, keyed by the device MAC address.
-# prevent_destroy is deliberate: these rows cover infrastructure hosts
-# (pi, alpha) and appliances; a stray destroy would re-address them on
-# their next DHCP renewal. Removing a row on purpose is a documented
-# two-step (see README).
 resource "tplink_dhcp_reservation" "entries" {
   for_each = var.dhcp_reservations
 
@@ -36,7 +31,6 @@ resource "tplink_port_forward" "rules" {
   }
 }
 
-# Stable identification of the managed device; read-only.
 data "tplink_firmware" "current" {}
 
 output "router_firmware" {

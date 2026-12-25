@@ -106,7 +106,6 @@ class Publication(unittest.TestCase):
             self.automerges,
             [["pr", "merge", "42", "--repo", "fixture/repo", "--squash", "--auto"]],
         )
-        # Re-arming an already-armed candidate stays a success.
         self.assertEqual(self.publish(), first)
 
     def test_stale_candidate_refreshes_onto_current_main(self):
@@ -135,7 +134,6 @@ class Publication(unittest.TestCase):
 
     def replace_candidate(self, *, stacked):
         first = self.publish()
-        # Reintroduce the deleted file, either in the candidate or on top of it.
         parent = first["sha"] if stacked else "HEAD"
         tip = self.git("commit-tree", "HEAD^{tree}", "-p", parent, "-m", "human edit")
         self.git(
@@ -172,16 +170,12 @@ class Publication(unittest.TestCase):
 
     def test_conflicting_main_advance_fails_closed(self):
         first = self.publish()
-        # Main changes the owned file, so the deletion matches neither the
-        # new main nor the stale tip's parent reconstruction.
         (self.root / "modules/aspects/upstream/fixture.nix").write_text(
             "keep\nreworked\n"
         )
         self.git("add", ".")
         self.git("commit", "--quiet", "-m", "main moved on")
         self.git("push", "--quiet", "origin", "main")
-        # The file changed on new main: the stale candidate
-        # must be left alone for review, never force-updated.
         with self.assertRaises(ValueError):
             self.publish()
         self.assert_candidate_untouched(first["sha"])

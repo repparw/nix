@@ -1,6 +1,5 @@
 name: upstream-watch
 on:
-  # Nix selects fallbacks during evaluation. Collect obsolete files weekly.
   schedule:
     - cron: '17 11 * * 3'
   workflow_dispatch:
@@ -21,7 +20,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
-          # Read-only checkout. PR publishing configures Git with the App token.
           persist-credentials: false
       - name: Inspect upstream readiness
         id: readiness

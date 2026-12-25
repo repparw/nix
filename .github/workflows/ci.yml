@@ -1,5 +1,4 @@
 name: ci
-# Ordinary PR/push runs get compact titles.
 run-name: >-
   ${{ github.event_name == 'pull_request' && format('PR #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title) || (github.event_name == 'push' && 'main push' || 'manual validate') }}
 on:
@@ -21,7 +20,6 @@ permissions:
   contents: read
 
 concurrency:
-  # Exact SHA does not identify all required checks: isolate the manifests.
   group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && format('{0}-{1}-{2}', github.sha, inputs.expected_sha, inputs.extra_builds || 'none') || github.run_id) }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
@@ -34,7 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # Compare the proposed merge with its first parent on main.
           fetch-depth: 2
           persist-credentials: false
       - name: Plan extra builds

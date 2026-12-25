@@ -16,9 +16,6 @@ import tempfile
 import time
 from pathlib import Path
 
-# nvd lines: "[U.]  #01  name  1.0 -> 2.0" - marker, index, name, transition.
-# <none> marks a path without version metadata; multi-output drv versions
-# stay comma-separated on each side of the arrow.
 MARKER = re.compile(r"^\[[A-Z*.]+\]\s+#\d+\s+(\S+)\s+(.+)$")
 ARROW = " -> "
 NONE = "<none>"
@@ -65,7 +62,7 @@ def parse_diff(diff):
         if not relevant(name) or name in seen:
             continue
         if not old and not new:
-            continue  # pure path addition or removal, not a version transition
+            continue
         packages.append(
             {
                 "name": name,
