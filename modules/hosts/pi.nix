@@ -67,16 +67,17 @@
         #    watchdog was the primary protection before their driver patch).
         #    Not deferred for an in-flight nixos-upgrade: if eth0 is wedged
         #    the upgrade cannot fetch/build either, so bounce regardless.
-        systemd.services.eth0-rp1-tx-mitigation = {
-          description = "Disable TSO and scatter-gather on eth0 (RP1 macb TX stall mitigation)";
-          after = [ "network-pre.target" ];
-          before = [ "network.target" ];
-          wantedBy = [ "network.target" ];
-          unitConfig.ConditionPathExists = "/sys/class/net/eth0";
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-            ExecStart = "${pkgs.ethtool}/bin/ethtool -K eth0 tso off sg off";
+        systemd.network.links."40-eth0" = {
+          matchConfig.OriginalName = "eth0";
+          linkConfig = {
+            MACAddressPolicy = "persistent";
+            AlternativeNamesPolicy = "database onboard slot path mac";
+            ScatterGather = false;
+            ScatterGatherFragmentList = false;
+            TCPSegmentationOffload = false;
+            TCP6SegmentationOffload = false;
+            TCPECNSegmentationOffload = false;
+            TCPMangleIdSegmentationOffload = false;
           };
         };
 
@@ -91,9 +92,10 @@
           serviceConfig = {
             Type = "oneshot";
             RuntimeDirectory = "eth0-rp1-recovery";
+            RuntimeDirectoryPreserve = "yes";
             ExecStart = pkgs.writeShellScript "eth0-rp1-recovery" ''
               set -eu
-              stamp=/run/eth0-rp1-recovery/last-bounce
+              stamp="$RUNTIME_DIRECTORY/last-bounce"
               if [ -e "$stamp" ]; then
                 last=$(cat "$stamp" 2>/dev/null || echo 0)
                 now=$(date +%s)
