@@ -74,6 +74,10 @@ pkgs.testers.runNixOSTest {
     };
     services.openssh.enable = true;
     networking.hostName = "alpha";
+    environment.systemPackages = [
+      pkgs.restic
+      pkgs.sops
+    ];
     system.stateVersion = "26.05";
     virtualisation.emptyDiskImages = [ 512 ];
     boot.initrd.systemd.storePaths = [
@@ -132,6 +136,10 @@ pkgs.testers.runNixOSTest {
         machine.succeed("getent shadow repparw | cut -d: -f2 > /persist/expected-password")
         machine.succeed("/run/current-system/activate")
         machine.succeed("getent shadow repparw | cut -d: -f2 > /run/actual-password; cmp -s /persist/expected-password /run/actual-password")
+        # Offsite backups read the mounted /etc.
+        restic = "RESTIC_PASSWORD=fixture restic -r /persist/test-repository "
+        machine.succeed(restic + "init")
+        machine.succeed(restic + "backup --one-file-system /etc")
         machine.succeed("sync")
         machine.crash()
         machine.start()
@@ -144,6 +152,12 @@ pkgs.testers.runNixOSTest {
         machine.succeed("id -u repparw > /run/actual-uid; cmp -s /persist/expected-uid /run/actual-uid")
         machine.succeed("test -e /var/lib/auto-update/PAUSE; test -e /var/lib/systemd/timers/stamp-test.timer")
         machine.succeed("grep -qx state /home/repparw/state")
+
+    with subtest("The restored /etc can unlock the bootstrap secret"):
+        machine.succeed(restic + "restore --verify latest --target /restored")
+        machine.succeed("cmp -s /etc/shadow /restored/etc/shadow")
+        machine.succeed("cmp -s /persist/expected-ssh-key /restored/etc/ssh/ssh_host_mldsa44_ed25519_key")
+        machine.succeed("SOPS_AGE_KEY_FILE=/restored/etc/sops/age/keys.txt sops --decrypt ${fixture}/secret.yaml > /dev/null")
 
     def check_offline_recovery(path: str, message: str) -> None:
         machine.succeed(f"mv /persist{path} /persist{path}.saved; sync")
