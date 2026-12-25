@@ -80,3 +80,30 @@ output "homeassistant_oidc_client_secret" {
   value     = cloudflare_zero_trust_access_application.homeassistant.saas_app.client_secret
   sensitive = true
 }
+
+resource "cloudflare_zero_trust_access_application" "wealthfolio" {
+  account_id = var.cf_account_id
+  name       = "wealthfolio"
+  type       = "saas"
+  policies   = [{ id = cloudflare_zero_trust_access_policy.admin.id, precedence = 1 }]
+  saas_app = {
+    auth_type                        = "oidc"
+    redirect_uris                    = ["https://${var.services.wealthfolio.hostname}/api/v1/auth/oidc/callback"]
+    grant_types                      = ["authorization_code"]
+    scopes                           = ["openid", "email", "profile"]
+    allow_pkce_without_client_secret = false
+  }
+}
+
+output "wealthfolio_oidc_issuer_url" {
+  value = cloudflare_zero_trust_access_application.wealthfolio.saas_app.client_id != null ? "https://${var.cf_team_name}.cloudflareaccess.com/cdn-cgi/access/sso/oidc/${cloudflare_zero_trust_access_application.wealthfolio.saas_app.client_id}" : null
+}
+
+output "wealthfolio_oidc_client_id" {
+  value = cloudflare_zero_trust_access_application.wealthfolio.saas_app.client_id
+}
+
+output "wealthfolio_oidc_client_secret" {
+  value     = cloudflare_zero_trust_access_application.wealthfolio.saas_app.client_secret
+  sensitive = true
+}
