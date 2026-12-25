@@ -92,56 +92,29 @@
                 pkgs.writeShellApplication {
                   name = "write-flake-hook";
                   runtimeInputs = [
-                    pkgs.coreutils
-                    pkgs.diffutils
-                    pkgs.git
-                    pkgs.gnugrep
                     pkgs.nix
+                    pkgs.git
                   ];
                   text = ''
-                    needs_write_flake=0
-                    if ! git rev-parse --verify --quiet HEAD >/dev/null; then
-                      needs_write_flake=1
-                    else
-                      while IFS= read -r -d "" path; do
-                        if [ "$path" = "flake.nix" ]; then
-                          needs_write_flake=1
-                          break
-                        fi
-                        if (git show ":$path" 2>/dev/null | grep -F 'flake-file' >/dev/null) \
-                          || (git show "HEAD:$path" 2>/dev/null | grep -F 'flake-file' >/dev/null); then
-                          needs_write_flake=1
-                          break
-                        fi
-                      done < <(git diff --cached --no-renames --name-only -z -- '*.nix')
-                    fi
-
-                    if [ "$needs_write_flake" -eq 0 ]; then
+                    # Check whole files on both sides for multiline inputs and removed declarations.
+                    mapfile -d "" -t paths < <(git diff --cached --no-renames --name-only -z -- '*.nix')
+                    (( ''${#paths[@]} )) || exit 0
+                    if git rev-parse --verify --quiet HEAD >/dev/null \
+                      && git diff --cached --quiet -- flake.nix \
+                      && ! git --literal-pathspecs grep -qF --cached flake-file -- "''${paths[@]}" \
+                      && ! git --literal-pathspecs grep -qF flake-file HEAD -- "''${paths[@]}"; then
                       exit 0
                     fi
 
-                    before_backup=""
-                    if [ -f flake.nix ]; then
-                      before_backup="$(mktemp)"
-                      trap 'rm -f "$before_backup"' EXIT
-                      cp -p flake.nix "$before_backup"
-                    fi
-
                     nix --extra-experimental-features 'nix-command flakes' run --no-update-lock-file .#write-flake
-
-                    if [ -n "$before_backup" ] && cmp -s "$before_backup" flake.nix; then
-                      # Preserve flake.nix mtime when unchanged so nix-direnv does not
-                      # invalidate its devShell cache and re-archive flake inputs.
-                      touch -r "$before_backup" flake.nix
-                    else
-                      git add flake.nix
-                    fi
+                    git add flake.nix
                   '';
                 }
               )}";
               language = "system";
               pass_filenames = false;
-              files = "\\.nix$";
+              # prek excludes deleted files from its filename filter.
+              always_run = true;
             };
           };
         };
