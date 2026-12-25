@@ -3,76 +3,6 @@
   pkgs,
 }:
 let
-  discordNotifyText = ''
-    if [ "$#" -lt 1 ]; then
-      echo "usage: discord-notify post <content> | delete <message-id>" >&2
-      exit 2
-    fi
-    cmd="$1"; shift
-
-    # shellcheck disable=SC1091
-    source /run/secrets/hermes-env
-    token="''${DISCORD_BOT_TOKEN:-}"
-    token="''${token%$'\r'}"
-    if [ -z "$token" ]; then
-      echo "discord-notify: DISCORD_BOT_TOKEN missing (hermes-env unreadable?)" >&2
-      exit 1
-    fi
-    case "$token" in
-      *$'\n'* | *$'\r'*)
-        echo "discord-notify: DISCORD_BOT_TOKEN contains invalid control characters" >&2
-        exit 1
-        ;;
-    esac
-    if [ -z "''${DISCORD_CHANNEL_ID:-}" ]; then
-      echo "discord-notify: DISCORD_CHANNEL_ID not set" >&2
-      exit 1
-    fi
-    api="https://discord.com/api/v10/channels/$DISCORD_CHANNEL_ID/messages"
-
-    case "$cmd" in
-      post)
-        content="''${1:-}"
-        resp=$(curl -s -m 15 -w '\n%{http_code}' -X POST \
-          --header @- \
-          -H "Content-Type: application/json" \
-          -d "$(jq -n --arg c "$content" '{content: $c}')" "$api" \
-          <<< "Authorization: Bot $token" || true)
-        code=$(printf '%s' "$resp" | tail -n 1)
-        mid=$(printf '%s' "$resp" | sed '$d' | jq -r '.id // empty' 2>/dev/null || true)
-        if [ -n "$mid" ]; then
-          echo "discord-notify: posted msg $mid (http $code)" >&2
-          printf '%s' "$mid"
-        else
-          echo "discord-notify: POST failed (http $code)" >&2
-          exit 1
-        fi
-        ;;
-      delete)
-        id="''${1:-}"
-        code=$(curl -s -m 15 -o /dev/null -w '%{http_code}' -X DELETE \
-          --header @- \
-          "$api/messages/$id" \
-          <<< "Authorization: Bot $token" || echo curl-fail)
-        case "$code" in
-          200 | 204)
-            echo "discord-notify: deleted msg $id (http $code)" >&2
-            ;;
-          404)
-            echo "discord-notify: msg $id already absent (http 404), treating as cleared" >&2
-            ;;
-          *)
-            echo "discord-notify: DELETE failed: msg $id http=$code (msgid kept for retry)" >&2
-            exit 1
-            ;;
-        esac
-        ;;
-      *)
-        echo "usage: discord-notify post <content> | delete <message-id>" >&2
-        exit 2
-        ;;
-    esac
-  '';
   serviceAddress =
     cfg: hostConfig: name:
     let
@@ -95,14 +25,17 @@ in
 
   mkDiscordNotify =
     channel:
+    let
+      python = pkgs.python3.withPackages (ps: [
+        ps.hikari
+        ps.python-dotenv
+      ]);
+    in
     pkgs.writeShellApplication {
       name = "discord-notify";
-      runtimeInputs = with pkgs; [
-        curl
-        jq
-        gnused
-      ];
-      text = "export DISCORD_CHANNEL_ID=" + lib.escapeShellArg channel + "\n" + discordNotifyText;
+      text = ''
+        exec ${lib.getExe python} -I ${./discord-notify.py} ${lib.escapeShellArg channel} "$@"
+      '';
     };
 
   monitorSites =
