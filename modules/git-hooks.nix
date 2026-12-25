@@ -211,8 +211,11 @@
         nativeBuildInputs = [
           config.formatter
           config.pre-commit.settings.package
+          pkgs.actionlint
+          pkgs.deadnix
           pkgs.nixfmt
           pkgs.opentofu
+          pkgs.ruff
           pkgs.shellcheck
           pkgs.sqlite
         ];
