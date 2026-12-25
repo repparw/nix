@@ -1,0 +1,155 @@
+import importlib.util
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+source = (
+    Path(sys.argv.pop(1))
+    if len(sys.argv) > 1 and sys.argv[1].endswith(".py")
+    else Path(__file__).with_name("work_timer.py")
+)
+spec = importlib.util.spec_from_file_location("work_timer", source)
+timer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(timer)
+
+
+class WorkTimerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name)
+        self.paths = patch.multiple(
+            timer,
+            BASE=root,
+            STATE_PATH=root / "state.json",
+            LOG_PATH=root / "sessions.jsonl",
+            LOCK_PATH=root / "state.lock",
+        )
+        self.paths.start()
+
+    def tearDown(self):
+        self.paths.stop()
+        self.temp.cleanup()
+
+    def test_timer_lifecycle_away_pause_and_logging(self):
+        s = timer.transition(timer.default_state(100_000), "work-toggle", 100_000)
+        timer.tick(s, 100_100, "away")
+        self.assertEqual(
+            (s["stretch_seconds"], timer.logged_today(s, 100_100)), (0, 100)
+        )
+        timer.tick(s, 100_200, "present")
+        self.assertEqual(
+            (s["stretch_seconds"], timer.logged_today(s, 100_200)), (100, 200)
+        )
+
+        s["break_notified"] = True
+        s = timer.transition(s, "break-toggle", 100_200)
+        self.assertEqual(
+            (s["state"], s["break_notified"], s["today_work_seconds"]),
+            ("break", False, 200),
+        )
+        s = timer.transition(s, "break-toggle", 100_300)
+        s = timer.transition(s, "work-toggle", 100_450)
+        self.assertEqual((s["state"], s["today_work_seconds"]), ("off", 350))
+
+        entries = [json.loads(line) for line in timer.LOG_PATH.read_text().splitlines()]
+        self.assertEqual(
+            [(e["kind"], e.get("duration_seconds")) for e in entries],
+            [
+                ("work-start", None),
+                ("work", 200),
+                ("break-start", None),
+                ("break", 100),
+                ("work-start", None),
+                ("work", 150),
+            ],
+        )
+
+    def test_break_nudge_call_deferral_and_one_shot_notify(self):
+        s = timer.default_state(100_000)
+        s.update(
+            state="working", started_at=97_300, stretch_seconds=timer.BREAK_SECONDS - 1
+        )
+        with patch.object(timer.subprocess, "run") as send:
+            send.return_value.returncode = 0
+            timer.maybe_notify_break(s, "present")
+            s["stretch_seconds"] += 1
+            self.assertEqual(
+                timer.display_status(s, 100_000, "present")["alt"], "break-due"
+            )
+            self.assertEqual(
+                timer.display_status(s, 100_000, "in-call")["alt"], "working"
+            )
+            for presence in ("in-call", "away", None):
+                timer.maybe_notify_break(s, presence)
+            send.assert_not_called()
+            timer.maybe_notify_break(s, "present")
+            timer.save_state(s)
+            timer.maybe_notify_break(timer.load_state(100_000), "present")
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[0][0], "notify-send")
+
+    def test_four_hour_midday_cue_is_one_time_per_day(self):
+        t0 = 100_000
+        s = timer.transition(timer.default_state(t0), "work-toggle", t0)
+        timer.tick(s, t0 + timer.SHIFT_SECONDS)
+        self.assertEqual(
+            timer.display_status(s, t0 + timer.SHIFT_SECONDS, "present")["alt"],
+            "midday-due",
+        )
+        s = timer.transition(s, "work-toggle", t0 + timer.SHIFT_SECONDS + 1)
+        s = timer.transition(s, "work-toggle", t0 + timer.SHIFT_SECONDS + 20)
+        self.assertTrue(s["midday_cued"])
+        self.assertFalse(s["midday_visible"])
+
+    def test_presence_signals_and_precedence(self):
+        for sig, expected in [
+            ({"locked": True, "mic_active": True, "afk": False}, "away"),
+            ({"locked": False, "mic_active": True, "afk": True}, "in-call"),
+            ({"locked": False, "mic_active": False, "afk": True}, "away"),
+            ({"locked": False, "mic_active": False, "afk": False}, "present"),
+        ]:
+            self.assertEqual(timer.derive_presence(sig)["status"], expected)
+
+        sources = json.dumps(
+            [{"index": 1, "name": "alsa.monitor"}, {"index": 2, "name": "alsa.mic"}]
+        )
+        ignored = json.dumps(
+            [
+                {"source": 1, "corked": False, "properties": {"media.name": "capture"}},
+                {
+                    "source": 2,
+                    "corked": False,
+                    "properties": {"media.name": "Peak detect"},
+                },
+                {"source": 2, "corked": True, "properties": {"media.name": "Discord"}},
+            ]
+        )
+        active = json.dumps(
+            [{"source": 2, "corked": False, "properties": {"media.name": "Discord"}}]
+        )
+        self.assertFalse(timer.mic_active(sources, ignored))
+        self.assertTrue(timer.mic_active(sources, active))
+
+        self.assertFalse(
+            timer.all_outputs_off(
+                json.dumps(
+                    {
+                        "A": {"current_mode": 0, "logical": {}},
+                        "B": {"current_mode": None, "logical": None},
+                    }
+                )
+            )
+        )
+        self.assertTrue(
+            timer.all_outputs_off(
+                json.dumps({"A": {"current_mode": None, "logical": None}})
+            )
+        )
+        self.assertFalse(timer.all_outputs_off("{}"))
+
+
+if __name__ == "__main__":
+    unittest.main()
