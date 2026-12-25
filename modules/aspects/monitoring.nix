@@ -1,15 +1,10 @@
 { den, ... }:
 {
-  den.aspects.monitoring.includes = [
-    den.aspects.monitoring._.cloud
-    den.aspects.monitoring._.agent
-  ];
+  den.aspects.monitoring.includes = [ den.aspects.monitoring._.health ];
 
-  den.aspects.monitoring.provides.agent.includes = [ den.aspects.monitoring._.health ];
-  den.aspects.monitoring.provides.agent.nixos =
+  den.aspects.monitoring.nixos =
     { config, lib, ... }:
     let
-      cfg = config.modules.monitoring.agent;
       excludedMounts = [
         "/dev"
         "/proc"
@@ -18,25 +13,7 @@
         "/var/lib/docker"
         "/var/lib/containers/storage"
       ]
-      ++ cfg.extraExcludedMounts;
-      cloudMetricsEnabled = cfg.cloud.metrics != null;
-      cloudLogsEnabled = cfg.cloud.logs != null;
-      cloudDestinationType = lib.types.submodule {
-        options = {
-          url = lib.mkOption {
-            type = lib.types.str;
-            description = "Full Grafana Cloud HTTPS ingestion URL.";
-          };
-          username = lib.mkOption {
-            type = lib.types.str;
-            description = "Grafana Cloud metrics or logs instance ID.";
-          };
-          tokenFile = lib.mkOption {
-            type = lib.types.str;
-            description = "Runtime path to a write-scoped Cloud access-policy token (never its value).";
-          };
-        };
-      };
+      ++ config.modules.monitoring.agent.extraExcludedMounts;
       excludedMountsRegex =
         "^(" + lib.concatStringsSep "|" (map lib.escapeRegex excludedMounts) + ")($|/)";
     in
@@ -46,46 +23,27 @@
         default = "https://repparw.grafana.net";
         description = "Grafana Cloud stack origin for the dashboard and independent reachability checks.";
       };
-      options.modules.monitoring.agent = {
-        cloud = {
-          metrics = lib.mkOption {
-            type = lib.types.nullOr cloudDestinationType;
-            default = null;
-            description = "Cloud metrics destination scraped every 60s.";
-          };
-          logs = lib.mkOption {
-            type = lib.types.nullOr cloudDestinationType;
-            default = null;
-            description = "Cloud logs destination using the native secret redaction pipeline.";
-          };
-        };
-        extraExcludedMounts = lib.mkOption {
-          type = lib.types.listOf lib.types.str;
-          default = [ ];
-          description = "Additional literal filesystem mountpoints omitted from Alloy collection.";
-        };
+      options.modules.monitoring.agent.extraExcludedMounts = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "Additional literal filesystem mountpoints omitted from Alloy collection.";
       };
 
       config = {
         assertions = [
           {
-            assertion = cloudMetricsEnabled || cloudLogsEnabled;
-            message = "The monitoring agent requires a Cloud metrics or logs destination";
-          }
-          {
             assertion =
               builtins.match "https://[A-Za-z0-9-]+[.]grafana[.]net/?" config.modules.monitoring.cloudUrl != null;
             message = "modules.monitoring.cloudUrl must be a Grafana Cloud HTTPS origin";
           }
-        ]
-        ++ lib.optional cloudMetricsEnabled {
-          assertion = lib.hasPrefix "https://" cfg.cloud.metrics.url;
-          message = "modules.monitoring.agent.cloud.metrics.url must use HTTPS";
-        }
-        ++ lib.optional cloudLogsEnabled {
-          assertion = lib.hasPrefix "https://" cfg.cloud.logs.url;
-          message = "modules.monitoring.agent.cloud.logs.url must use HTTPS";
+        ];
+
+        sops.secrets.grafana-cloud-write-token = {
+          sopsFile = ../../secrets + "/${config.networking.hostName}/grafana-cloud.sops.yaml";
+          key = "token";
+          restartUnits = [ "alloy.service" ];
         };
+
         services.alloy = {
           enable = true;
           extraFlags = [
@@ -112,52 +70,50 @@
             }
           }
 
-          ${lib.optionalString cloudMetricsEnabled ''
-            prometheus.scrape "node_cloud" {
-              targets         = prometheus.exporter.unix.node.targets
-              forward_to      = [prometheus.relabel.node_budget.receiver]
-              job_name        = "node"
-              scrape_interval = "60s"
-            }
+          prometheus.scrape "node_cloud" {
+            targets         = prometheus.exporter.unix.node.targets
+            forward_to      = [prometheus.relabel.node_budget.receiver]
+            job_name        = "node"
+            scrape_interval = "60s"
+          }
 
-            prometheus.relabel "node_budget" {
-              forward_to = [prometheus.remote_write.cloud.receiver]
-              rule {
-                source_labels = ["__name__", "state"]
-                regex = "node_systemd_unit_state;(inactive|activating|deactivating)"
-                action = "drop"
+          prometheus.relabel "node_budget" {
+            forward_to = [prometheus.remote_write.cloud.receiver]
+            rule {
+              source_labels = ["__name__", "state"]
+              regex = "node_systemd_unit_state;(inactive|activating|deactivating)"
+              action = "drop"
+            }
+          }
+
+          prometheus.scrape "alloy_cloud" {
+            targets         = [{ "__address__" = "127.0.0.1:12345", "host" = "${config.networking.hostName}" }]
+            honor_labels    = false
+            forward_to      = [prometheus.relabel.alloy.receiver]
+            job_name        = "alloy"
+            scrape_interval = "60s"
+          }
+
+          prometheus.relabel "alloy" {
+            forward_to = [prometheus.remote_write.cloud.receiver]
+            rule {
+              source_labels = ["__name__"]
+              regex = ".*_bucket"
+              action = "drop"
+            }
+          }
+
+          prometheus.remote_write "cloud" {
+            external_labels = { host = "${config.networking.hostName}" }
+
+            endpoint {
+              url = "https://prometheus-prod-40-prod-sa-east-1.grafana.net/api/prom/push"
+              basic_auth {
+                username = "3689389"
+                password_file = "/run/credentials/alloy.service/grafana-cloud-write-token"
               }
             }
-
-            prometheus.scrape "alloy_cloud" {
-              targets         = [{ "__address__" = "127.0.0.1:12345", "host" = "${config.networking.hostName}" }]
-              honor_labels    = false
-              forward_to      = [prometheus.relabel.alloy.receiver]
-              job_name        = "alloy"
-              scrape_interval = "60s"
-            }
-
-            prometheus.relabel "alloy" {
-              forward_to = [prometheus.remote_write.cloud.receiver]
-              rule {
-                source_labels = ["__name__"]
-                regex = ".*_bucket"
-                action = "drop"
-              }
-            }
-
-            prometheus.remote_write "cloud" {
-              external_labels = { host = "${config.networking.hostName}" }
-
-              endpoint {
-                url = ${builtins.toJSON cfg.cloud.metrics.url}
-                basic_auth {
-                  username = ${builtins.toJSON cfg.cloud.metrics.username}
-                  password_file = "/run/credentials/alloy.service/grafana-cloud-metrics-token"
-                }
-              }
-            }
-          ''}
+          }
 
           loki.relabel "journal" {
             forward_to = []
@@ -189,38 +145,36 @@
           }
 
           loki.secretfilter "journal" {
-            forward_to    = [${lib.optionalString cloudLogsEnabled "loki.write.cloud.receiver"}]
+            forward_to    = [loki.write.cloud.receiver]
             redact_percent = 100
           }
 
-          ${lib.optionalString cloudLogsEnabled ''
-            loki.write "cloud" {
-              wal {
-                enabled = true
-              }
-              endpoint {
-                // A bounded retry budget, not an open-ended loop. Zero means
-                // retry forever, which on 2026-11-10 to 2026-11-12 re-sent
-                // one stuck WAL batch to Grafana Cloud about 2,400 times:
-                // 67.6 GB and 913.7 M entries, more than the free tier's
-                // 50 GB allowance. Ten retries span roughly nine minutes of
-                // backoff; after that the batch is dropped and counted in
-                // loki_write_dropped_entries_total.
-                max_backoff_retries = 10
-                url = ${builtins.toJSON cfg.cloud.logs.url}
-                basic_auth {
-                  username = ${builtins.toJSON cfg.cloud.logs.username}
-                  password_file = "/run/credentials/alloy.service/grafana-cloud-logs-token"
-                }
+          loki.write "cloud" {
+            wal {
+              enabled = true
+            }
+            endpoint {
+              // A bounded retry budget, not an open-ended loop. Zero means
+              // retry forever, which on 2026-11-10 to 2026-11-12 re-sent
+              // one stuck WAL batch to Grafana Cloud about 2,400 times:
+              // 67.6 GB and 913.7 M entries, more than the free tier's
+              // 50 GB allowance. Ten retries span roughly nine minutes of
+              // backoff; after that the batch is dropped and counted in
+              // loki_write_dropped_entries_total.
+              max_backoff_retries = 10
+              url = "https://logs-prod-024.grafana.net/loki/api/v1/push"
+              basic_auth {
+                username = "1840359"
+                password_file = "/run/credentials/alloy.service/grafana-cloud-write-token"
               }
             }
-          ''}
+          }
 
         '';
 
-        systemd.services.alloy.serviceConfig.LoadCredential =
-          lib.optional cloudMetricsEnabled "grafana-cloud-metrics-token:${cfg.cloud.metrics.tokenFile}"
-          ++ lib.optional cloudLogsEnabled "grafana-cloud-logs-token:${cfg.cloud.logs.tokenFile}";
+        systemd.services.alloy.serviceConfig.LoadCredential = [
+          "grafana-cloud-write-token:${config.sops.secrets.grafana-cloud-write-token.path}"
+        ];
 
         systemd.tmpfiles.rules = [
           "d /var/lib/fleet-metrics/textfile 0755 root root - -"
@@ -236,26 +190,6 @@
             mode = "0755";
           }
         ];
-      };
-    };
-
-  den.aspects.monitoring.provides.cloud.nixos =
-    { config, lib, ... }:
-    {
-      sops.secrets.grafana-cloud-write-token = {
-        sopsFile = ../../secrets + "/${config.networking.hostName}/grafana-cloud.sops.yaml";
-        key = "token";
-        restartUnits = [ "alloy.service" ];
-      };
-      modules.monitoring.agent.cloud.metrics = lib.mkDefault {
-        url = "https://prometheus-prod-40-prod-sa-east-1.grafana.net/api/prom/push";
-        username = "3689389";
-        tokenFile = config.sops.secrets.grafana-cloud-write-token.path;
-      };
-      modules.monitoring.agent.cloud.logs = lib.mkDefault {
-        url = "https://logs-prod-024.grafana.net/loki/api/v1/push";
-        username = "1840359";
-        tokenFile = config.sops.secrets.grafana-cloud-write-token.path;
       };
     };
 
