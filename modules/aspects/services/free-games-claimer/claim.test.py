@@ -2,7 +2,6 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -18,7 +17,6 @@ class ClaimExitTest(unittest.TestCase):
             (state / "logs").mkdir(parents=True)
             mockbin = root / "bin"
             mockbin.mkdir()
-            marker = root / "xvfb.started"
             node = mockbin / "node"
             node.write_text(
                 f"#!{bash}\n"
@@ -28,24 +26,6 @@ class ClaimExitTest(unittest.TestCase):
                 "esac\n"
             )
             node.chmod(0o755)
-            xvfb = mockbin / "Xvfb"
-            xvfb.write_text(
-                f"#!{bash}\n"
-                f'touch "{marker}"\n'
-                f"exec {sys.executable} -c '\n"
-                "import os, socket, time\n"
-                'os.makedirs("/tmp/.X11-unix", exist_ok=True)\n'
-                "try:\n"
-                '    os.unlink("/tmp/.X11-unix/X99")\n'
-                "except FileNotFoundError:\n"
-                "    pass\n"
-                "s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
-                's.bind("/tmp/.X11-unix/X99")\n'
-                "s.listen(1)\n"
-                "time.sleep(300)\n"
-                "'\n"
-            )
-            xvfb.chmod(0o755)
             x11vnc = mockbin / "x11vnc"
             x11vnc.write_text(f"#!{bash}\nexit 0\n")
             x11vnc.chmod(0o755)
@@ -61,24 +41,24 @@ class ClaimExitTest(unittest.TestCase):
                 env=env,
                 text=True,
                 capture_output=True,
+                timeout=15,
             )
             self.assertEqual(
                 (state / "logs" / "gog.status").read_text().strip(), str(gog)
             )
             log = (state / "logs" / "gog.log").read_text().strip()
-            return run, marker.exists(), log
+            return run, log
 
     def test_success_is_headless_without_xvfb(self):
-        run, started_xvfb, log = self.run_claim(0, show="0")
+        run, log = self.run_claim(0, show="0")
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertFalse(started_xvfb)
         self.assertEqual(log, "show=0 display=")
 
     def test_headed_override_starts_xvfb(self):
-        run, started_xvfb, log = self.run_claim(0, show="1")
+        run, log = self.run_claim(0, show="1")
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertTrue(started_xvfb)
-        self.assertEqual(log, "show=1 display=:99")
+        self.assertRegex(log, r"^show=1 display=:\d+$")
+        self.assertEqual(self.run_claim(75, show="1")[0].returncode, 75)
 
     def test_exit_codes(self):
         self.assertEqual(self.run_claim(75)[0].returncode, 75)

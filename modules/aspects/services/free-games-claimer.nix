@@ -33,7 +33,7 @@
           runtimeInputs = with pkgs; [
             coreutils
             nodejs_24
-            xorg-server
+            xvfb-run
             x11vnc
           ];
           text = ''
@@ -146,6 +146,7 @@
               gnugrep
               jq
               python3
+              xvfb-run
             ];
           }
           ''
