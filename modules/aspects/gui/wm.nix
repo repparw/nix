@@ -91,7 +91,6 @@
                 ];
               };
               notifications = {
-                blocklist = [ "^niri$" ];
                 toast_timeout = 5000;
                 toast_position = "TopRight";
               };
