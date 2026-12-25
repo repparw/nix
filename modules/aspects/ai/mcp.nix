@@ -110,11 +110,18 @@
         browse-mcp =
           let
             browse = inputs.self.nixosConfigurations.alpha.pkgs.opencode-browse;
+            tests = lib.fileset.toSource {
+              root = ../../scripts;
+              fileset = lib.fileset.unions [
+                ../../scripts/browse-mcp-lazy.py
+                ../../scripts/test_browse_mcp_lazy.py
+              ];
+            };
           in
           pkgs.runCommandLocal "check-browse-mcp" { } ''
             BROWSE_BIN=${lib.getExe browse} \
             BROWSE_VERSION=${browse.version} \
-              ${lib.getExe pkgs.python3} -m unittest discover -s ${../../scripts} -p test_browse_mcp_lazy.py
+              ${lib.getExe pkgs.python3} -m unittest discover -s ${tests} -p test_browse_mcp_lazy.py
             touch "$out"
           '';
       };
