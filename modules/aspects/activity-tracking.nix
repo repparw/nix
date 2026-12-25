@@ -30,7 +30,6 @@
             pkgs.libnotify
             pkgs.pulseaudio
             pkgs.systemd
-            pkgs.niri
           ];
           text = ''
             export WORK_TIMER_BREAK_SECONDS="''${WORK_TIMER_BREAK_SECONDS:-${toString breakSeconds}}"

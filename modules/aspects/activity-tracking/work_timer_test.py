@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import json
 import sys
 import tempfile
@@ -149,6 +150,49 @@ class WorkTimerTests(unittest.TestCase):
             )
         )
         self.assertFalse(timer.all_outputs_off("{}"))
+
+    def test_niri_outputs_request_and_failures(self):
+        with (
+            patch.dict(timer.os.environ, NIRI_SOCKET="/test/niri.sock"),
+            patch.object(timer.socket, "socket") as connect,
+            patch.object(timer, "run") as run,
+        ):
+            client = connect.return_value.__enter__.return_value
+            client.makefile.return_value = io.BytesIO(
+                b'{"Ok":{"Outputs":{"DP-1":{"current_mode":null,"logical":null}}}}\n'
+            )
+            self.assertTrue(timer.all_outputs_off())
+            client.connect.assert_called_once_with("/test/niri.sock")
+            client.settimeout.assert_called_once_with(2)
+            client.sendall.assert_called_once_with(b'"Outputs"\n')
+            for reply in (b'{"Err":"unavailable"}\n', b'{"Ok":null}', b"{", b""):
+                client.makefile.return_value = io.BytesIO(reply)
+                self.assertFalse(timer.all_outputs_off())
+            client.connect.side_effect = TimeoutError
+            self.assertFalse(timer.all_outputs_off())
+            run.assert_not_called()
+
+    def test_only_resolve_sources_for_possible_capture_streams(self):
+        with patch.object(timer, "run") as run:
+            for streams in (
+                [],
+                [{"corked": True}],
+                [{"properties": {"media.name": "Peak detect"}}],
+            ):
+                run.return_value = json.dumps(streams)
+                self.assertFalse(timer.mic_active())
+                run.assert_called_once_with(
+                    ["pactl", "-f", "json", "list", "source-outputs"]
+                )
+                run.reset_mock()
+
+            run.side_effect = ['[{"source":1}]', '[{"index":1,"name":"mic"}]', "[]"]
+            self.assertTrue(timer.mic_active())
+            self.assertFalse(timer.mic_active())
+            self.assertEqual(
+                [call.args[0][-1] for call in run.call_args_list],
+                ["source-outputs", "sources", "source-outputs"],
+            )
 
 
 if __name__ == "__main__":
