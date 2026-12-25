@@ -31,9 +31,9 @@
     };
 
     homeManager =
-      { pkgs, ... }:
+      { config, pkgs, ... }:
       let
-        kdeconnect = pkgs.kdePackages.kdeconnect-kde;
+        kdeconnect = config.services.kdeconnect.package;
         sendClipboard = pkgs.writeShellApplication {
           name = "kdeconnect-send-clipboard";
           runtimeInputs = with pkgs; [
@@ -97,7 +97,6 @@
         home.backup.paths = [ ".config/kdeconnect" ];
 
         home.packages = [
-          kdeconnect
           sendClipboard
           scrcpyWithPlatformTools
           platformTools
@@ -114,18 +113,11 @@
           Install.WantedBy = [ "default.target" ];
         };
 
-        systemd.user.services.kdeconnect = {
-          Unit = {
-            Description = "KDE Connect daemon";
-            After = [ "graphical-session.target" ];
-            PartOf = [ "graphical-session.target" ];
-          };
-          Service = {
-            ExecStart = "${kdeconnect}/bin/kdeconnectd --replace";
-            Restart = "on-failure";
-            RestartSec = 3;
-          };
-          Install.WantedBy = [ "graphical-session.target" ];
+        services.kdeconnect.enable = true;
+        systemd.user.services.kdeconnect.Service = {
+          ExecStart = lib.mkForce "${kdeconnect}/bin/kdeconnectd --replace";
+          Restart = lib.mkForce "on-failure";
+          RestartSec = 3;
         };
       };
   };
