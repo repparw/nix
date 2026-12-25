@@ -96,14 +96,25 @@
                     pkgs.git
                   ];
                   text = ''
-                    nix --extra-experimental-features 'nix-command flakes' run .#write-flake
+                    # Check whole files on both sides for multiline inputs and removed declarations.
+                    mapfile -d "" -t paths < <(git diff --cached --no-renames --name-only -z -- '*.nix')
+                    (( ''${#paths[@]} )) || exit 0
+                    if git rev-parse --verify --quiet HEAD >/dev/null \
+                      && git diff --cached --quiet -- flake.nix \
+                      && ! git --literal-pathspecs grep -qF --cached flake-file -- "''${paths[@]}" \
+                      && ! git --literal-pathspecs grep -qF flake-file HEAD -- "''${paths[@]}"; then
+                      exit 0
+                    fi
+
+                    nix --extra-experimental-features 'nix-command flakes' run --no-update-lock-file .#write-flake
                     git add flake.nix
                   '';
                 }
               )}";
               language = "system";
               pass_filenames = false;
-              files = "\\.nix$";
+              # prek excludes deleted files from its filename filter.
+              always_run = true;
             };
           };
         };
@@ -111,18 +122,26 @@
 
       devShells.default = pkgs.mkShell {
         nativeBuildInputs = [
+          config.formatter
           config.pre-commit.settings.package
+          pkgs.nixfmt
           pkgs.opentofu
+          pkgs.shellcheck
+          pkgs.sqlite
         ];
         shellHook = ''
           ${config.pre-commit.installationScript}
           if repo_hooks_common_dir="$(${pkgs.lib.getExe pkgs.git} rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
-            ${pkgs.lib.getExe pkgs.git} config --local core.hooksPath "$repo_hooks_common_dir/hooks"
+            if [ "$(${pkgs.lib.getExe pkgs.git} config --local --get core.hooksPath)" != "$repo_hooks_common_dir/hooks" ]; then
+              ${pkgs.lib.getExe pkgs.git} config --local core.hooksPath "$repo_hooks_common_dir/hooks"
+            fi
             repo_post_checkout="$repo_hooks_common_dir/hooks/post-checkout"
-            if ${shouldInstallBootstrap}; then
-              ${pkgs.lib.getExe' pkgs.nix "nix-store"} --add-root "$repo_post_checkout" --indirect --realise ${worktreeBootstrap} >/dev/null
-            else
-              echo "Preserving existing post-checkout hook: $repo_post_checkout" >&2
+            if [ ! "$repo_post_checkout" -ef ${worktreeBootstrap} ]; then
+              if ${shouldInstallBootstrap}; then
+                ${pkgs.lib.getExe' pkgs.nix "nix-store"} --add-root "$repo_post_checkout" --indirect --realise ${worktreeBootstrap} >/dev/null
+              else
+                echo "Preserving existing post-checkout hook: $repo_post_checkout" >&2
+              fi
             fi
           fi
         '';

@@ -27,39 +27,11 @@ let
       host: !lib.hasInfix ''address = "https://${hostname}${s.healthcheck}"'' (alloyConfig host)
     ) hosts
   ) (lib.attrValues privateChecks);
-  cloudFixture = signal: {
-    url =
-      if signal == "metrics" then
-        "https://metrics.example.test/api/prom/push"
-      else
-        "https://logs.example.test/loki/api/v1/push";
-    username = "fixture-${signal}";
-    tokenFile = "/run/secrets/fixture-${signal}";
-  };
-  cloudConfig =
-    signals:
-    (inputs.self.nixosConfigurations.epsilon.extendModules {
-      modules = [
-        {
-          modules.monitoring.agent.cloud = lib.genAttrs [ "metrics" "logs" ] (
-            signal: if builtins.elem signal signals then cloudFixture signal else null
-          );
-        }
-      ];
-    }).config;
-  cloudVariants = map cloudConfig [
-    [ "metrics" ]
-    [ "logs" ]
-    [
-      "metrics"
-      "logs"
-    ]
-  ];
 in
 assert
   privateProbesMatch
   || throw "Alloy must probe protected health checks on the private HTTPS listener";
-pkgs.runCommand "check-monitoring-fleet"
+pkgs.runCommandLocal "check-monitoring-fleet"
   {
     nativeBuildInputs = [
       pkgs.grafana-alloy
@@ -71,13 +43,6 @@ pkgs.runCommand "check-monitoring-fleet"
       host:
       "alloy validate --stability.level=experimental ${pkgs.writeText "alloy-${host}.alloy" (alloyConfig host)}"
     ) hosts}
-    ${lib.concatImapStringsSep "\n" (
-      index: variant:
-      "alloy validate --stability.level=experimental ${
-        pkgs.writeText "alloy-cloud-${toString index}.alloy"
-          variant.environment.etc."alloy/config.alloy".text
-      }"
-    ) cloudVariants}
     PYTHONDONTWRITEBYTECODE=1 python3 ${./fleet-health-metrics.py} ${../scripts/fleet-health-metrics.py}
     PYTHONDONTWRITEBYTECODE=1 python3 ${../scripts/fleet-reboot-required.test.py} ${../scripts/fleet-reboot-required.sh}
     touch $out

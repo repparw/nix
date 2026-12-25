@@ -260,6 +260,14 @@
                 "@DEFAULT_SOURCE@"
                 "toggle"
               ];
+              "Ctrl+Alt+Shift+G" = noRepeat (spawn [
+                "work-timer"
+                "work-toggle"
+              ]);
+              "Ctrl+Alt+Shift+H" = noRepeat (spawn [
+                "work-timer"
+                "break-toggle"
+              ]);
 
               "Mod+H" = titledAction "Focus Left" "focus-column-or-monitor-left";
               "Mod+J" = titledAction "Focus Down" "focus-window-or-workspace-down";

@@ -203,7 +203,7 @@ let
   };
 in
 assert expected || throw matcherReport;
-pkgs.runCommand "check-service-definitions" { } ''
+pkgs.runCommandLocal "check-service-definitions" { } ''
   echo "service definitions: valid derivation and invalid combination verified" > $out
   echo "matchers: ${matcherReport}" >> $out
 ''

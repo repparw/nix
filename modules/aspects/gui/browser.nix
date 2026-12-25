@@ -65,7 +65,7 @@ in
         "extra"
         "helium-nixos"
       ];
-      pkgs.runCommand "check-chromium-policy-mode" { } "touch $out";
+      pkgs.runCommandLocal "check-chromium-policy-mode" { } "touch $out";
   };
 
   den.aspects.gui.provides.browser = {
