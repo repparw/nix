@@ -391,6 +391,7 @@
               pkgs.rclone
               pkgs.restic
               pkgs.jq
+              pkgs.gawk
             ];
             environment = {
               RCLONE_CONFIG = config.sops.templates."rclone.conf".path;
@@ -412,7 +413,9 @@
                 rclone_remote="gd-crypt:restic/$host"
 
                 size_json=$(rclone size "$rclone_remote" --json)
-                read -r gib objects <<<"$(jq -r '((.bytes / 1073741824 * 10) | round) as $t | "\($t / 10 | floor).\($t % 10) \(.count)"' <<<"$size_json")"
+                bytes=$(jq -r .bytes <<<"$size_json")
+                objects=$(jq -r .count <<<"$size_json")
+                gib=$(awk -v b="$bytes" 'BEGIN{printf "%.1f", b/1073741824}')
 
                 snaps=$(RESTIC_REPOSITORY="$repo" ${lib.getExe pkgs.restic} snapshots --json | jq length)
 
