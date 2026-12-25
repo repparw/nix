@@ -85,13 +85,12 @@
 
             min_unallocated_bytes=${toString (minUnallocatedGiB * 1024 * 1024 * 1024)}
             read_usage
-            if (( 10#$unallocated_bytes < min_unallocated_bytes )); then
+            if awk "BEGIN { exit !($unallocated_bytes < $min_unallocated_bytes) }"; then
               btrfs balance start -dusage=0 -musage=0 ${root}
               read_usage
-              if (( 10#$unallocated_bytes < min_unallocated_bytes &&
-                10#$estimated_free_bytes >= 2 * min_unallocated_bytes &&
-                10#''${metadata_pct%%.*} < ${toString metadataCriticalPercent} &&
-                10#$global_reserve_used == 0 )); then
+              if awk "BEGIN { exit !($unallocated_bytes < $min_unallocated_bytes &&
+                  $estimated_free_bytes >= 2 * $min_unallocated_bytes &&
+                  $metadata_pct < ${toString metadataCriticalPercent} && $global_reserve_used == 0) }"; then
                 btrfs balance start -dusage=25,limit=8 ${root}
                 read_usage
               fi
@@ -99,28 +98,28 @@
 
             failed=0
 
-            if (( 10#$unallocated_bytes < min_unallocated_bytes )); then
+            if awk "BEGIN { exit !($unallocated_bytes < ${
+              toString (minUnallocatedGiB * 1024 * 1024 * 1024)
+            }) }"; then
               echo "root btrfs unallocated space is low: ''${unallocated_bytes} bytes < ${toString minUnallocatedGiB} GiB"
               failed=1
             fi
 
-            if (( 10#''${metadata_pct%%.*} >= ${toString metadataCriticalPercent} )); then
+            if awk "BEGIN { exit !($metadata_pct >= ${toString metadataCriticalPercent}) }"; then
               echo "root btrfs metadata allocation is high: ''${metadata_pct}% >= ${toString metadataCriticalPercent}%"
               failed=1
             fi
 
             reserve_count_file="$STATE_DIRECTORY/global-reserve-count"
-            if (( 10#$global_reserve_used == 0 )); then
+            if awk "BEGIN { exit !($global_reserve_used == 0) }"; then
               printf '0\n' > "$reserve_count_file"
             else
               count=0
-              if [ -f "$reserve_count_file" ]; then
-                read -r count < "$reserve_count_file" || true
-              fi
-              count=$((10#''${count:-0} + 1))
+              [ -f "$reserve_count_file" ] && count="$(cat "$reserve_count_file")"
+              count="$((count + 1))"
               printf '%s\n' "$count" > "$reserve_count_file"
 
-              if (( count >= ${toString globalReserveMaxConsecutive} )); then
+              if [ "$count" -ge ${toString globalReserveMaxConsecutive} ]; then
                 echo "root btrfs global reserve has been in use for $count consecutive checks: $global_reserve_used"
                 failed=1
               else
