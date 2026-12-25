@@ -124,7 +124,6 @@
         };
 
         modules.backup.paths = [
-          "/var/lib/auto-update"
           "/var/lib/bluetooth"
           "/var/lib/systemd/rfkill"
         ];
@@ -132,10 +131,6 @@
         modules.persistence.directories = [
           "/home/containers/config"
           "/var/lib/systemd/rfkill"
-          {
-            directory = "/var/lib/auto-update";
-            mode = "0700";
-          }
           {
             directory = "/var/lib/bluetooth";
             mode = "0700";
