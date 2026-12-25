@@ -26,6 +26,7 @@ jobs:
           private-key: ${{ secrets.GH_AUTOMATION_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+          permission-workflows: write
       - name: Merge the validated Dependabot revision
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
