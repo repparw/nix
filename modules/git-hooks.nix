@@ -111,8 +111,12 @@
 
       devShells.default = pkgs.mkShell {
         nativeBuildInputs = [
+          config.formatter
           config.pre-commit.settings.package
+          pkgs.nixfmt
           pkgs.opentofu
+          pkgs.shellcheck
+          pkgs.sqlite
         ];
         shellHook = ''
           ${config.pre-commit.installationScript}
