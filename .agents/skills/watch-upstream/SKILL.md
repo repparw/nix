@@ -12,10 +12,11 @@ Register only fixes safe to remove automatically. Each [watcher](../../../module
 authorizes deletion of `modules/aspects/upstream/<watcher>.nix`. Keep the workaround
 and its rationale there. Keep permanent behavior in the owning aspect.
 
-Record `input`. For a PR against that input, add `repo` and `pr`. Use a
-[custom detector](../../../.github/scripts/upstream-readiness.py) only when
-PR ancestry cannot establish readiness. Leave cleanup pending until
-the pinned source contains the fix.
+Set `input` and `repo`. For a PR against the input, add `pr`. For a fix in a
+package shipped by nixpkgs, add `package` and the upstream `commit`. Add
+`build.runner` and `build.attr` when cleanup needs a native build. Extend the
+[detector](../../../.github/scripts/upstream-readiness.py) only for a new kind
+of evidence.
 
 [Verify](../verify-fleet-change/SKILL.md) the affected behavior with the workaround.
 In a disposable checkout remove only its module and repeat the probe. If the fixed
