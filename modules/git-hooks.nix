@@ -65,7 +65,6 @@
               enable = true;
               entry = "${pkgs.lib.getExe config.formatter} --tree-root . --walk filesystem --no-cache";
               require_serial = true;
-              before = [ "write-flake" ];
               raw.stage_fixed = true;
             };
             agent-docs = {
@@ -84,37 +83,6 @@
                 "shell"
                 "bash"
               ];
-            };
-            write-flake = {
-              enable = true;
-              name = "write-flake";
-              entry = "${pkgs.lib.getExe (
-                pkgs.writeShellApplication {
-                  name = "write-flake-hook";
-                  runtimeInputs = [
-                    pkgs.nix
-                    pkgs.git
-                  ];
-                  text = ''
-                    # Check whole files on both sides for multiline inputs and removed declarations.
-                    mapfile -d "" -t paths < <(git diff --cached --no-renames --name-only -z -- '*.nix')
-                    (( ''${#paths[@]} )) || exit 0
-                    if git rev-parse --verify --quiet HEAD >/dev/null \
-                      && git diff --cached --quiet -- flake.nix \
-                      && ! git --literal-pathspecs grep -qF --cached flake-file -- "''${paths[@]}" \
-                      && ! git --literal-pathspecs grep -qF flake-file HEAD -- "''${paths[@]}"; then
-                      exit 0
-                    fi
-
-                    nix --extra-experimental-features 'nix-command flakes' run --no-update-lock-file .#write-flake
-                    git add flake.nix
-                  '';
-                }
-              )}";
-              language = "system";
-              pass_filenames = false;
-              # prek excludes deleted files from its filename filter.
-              always_run = true;
             };
           };
         };

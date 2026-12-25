@@ -191,3 +191,35 @@ test('manual dispatch extra builds are validated JSON with a runner allowlist', 
     '[{"name":"dup","runner":"ubuntu-24.04","command":"true"},{"name":"dup","runner":"ubuntu-24.04-arm","command":"true"}]',
   ]) assert.throws(() => parseExtraBuilds(raw), Error, raw);
 });
+
+test('flake repair publishes only validated drift, including any required lock change', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'flake-repair-'));
+  try {
+    const output = join(cwd, 'output');
+    const script = join(root, '.github/scripts/regenerate-flake.sh');
+    const run = mode => {
+      writeFileSync(output, '');
+      const result = spawnSync('bash', [script], {
+        cwd, encoding: 'utf8',
+        env: { ...process.env, MODE: mode, GITHUB_OUTPUT: output, PATH: `${cwd}:${process.env.PATH}` },
+      });
+      assert.equal(result.status, mode === 'invalid' ? 1 : 0, result.stderr);
+      return readFileSync(output, 'utf8');
+    };
+    writeFileSync(join(cwd, 'git'), '#!/usr/bin/env bash\n[[ "$MODE" == clean ]]\n', { mode: 0o755 });
+    writeFileSync(join(cwd, 'nix'), `#!/usr/bin/env bash
+case "$1" in
+  run) echo generated > flake.nix ;;
+  flake) echo locked > flake.lock ;;
+  build) [[ "$MODE" != invalid ]] ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o755 });
+    assert.equal(run('clean'), '');
+    assert.equal(run('invalid'), '');
+    const encode = text => Buffer.from(text).toString('base64');
+    assert.equal(run('drift'), `flake=${encode('generated\n')}\nlock=${encode('locked\n')}\n`);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
