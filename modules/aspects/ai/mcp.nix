@@ -18,24 +18,16 @@
       { pkgs, ... }:
       {
         home.packages = [
-          pkgs.mcp-nixos
           pkgs.google-cloud-sdk
           pkgs.gws
         ];
 
         programs.mcp = {
           enable = true;
-          servers = {
-            nixos = {
-              command = lib.getExe pkgs.mcp-nixos;
-              args = [ ];
-            };
-
-            instabox = {
-              url = "https://api.instabox.sh/mcp";
-              headers = {
-                "X-API-Key" = "\${INSTABOX_API_KEY}";
-              };
+          servers.instabox = {
+            url = "https://api.instabox.sh/mcp";
+            headers = {
+              "X-API-Key" = "\${INSTABOX_API_KEY}";
             };
           };
         };
