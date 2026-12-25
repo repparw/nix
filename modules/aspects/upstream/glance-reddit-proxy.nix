@@ -1,21 +1,24 @@
 { lib, ... }:
 {
-  den.aspects.nixos-services.provides.edge.nixos.containers.glance.config.nixpkgs.overlays = [
-    (_final: prev: {
-      glance = prev.glance.overrideAttrs (old: {
-        patches =
-          (old.patches or [ ])
-          ++ lib.optional (old.version == "0.8.8") (
-            prev.fetchpatch {
-              url = "https://github.com/repparw/glance/commit/16e154dda7cd1067a37bf15ee5d988e265271256.patch";
-              includes = [
-                "internal/glance/config-fields.go"
-                "internal/glance/widget-reddit.go"
-              ];
-              hash = "sha256-H3HwV2jltR9W2HPEwkkiCZlIMVcZJQz6zuJbD6EzGmk=";
-            }
-          );
-      });
-    })
-  ];
+  den.aspects.nixos-services.provides.edge.nixos.containers.glance.config =
+    { pkgs, ... }:
+    {
+      services.glance.package = lib.mkIf (lib.versionOlder pkgs.glance.version "0.8.9") (
+        pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
+          pname = "glance";
+          version = "0.8.9";
+          src = pkgs.fetchurl {
+            url = "https://github.com/glanceapp/glance/releases/download/v${finalAttrs.version}/glance-linux-arm64.tar.gz";
+            hash = "sha256-U1lEu11BOOuzhBTkdwI6JIfolFDyHCPoPNoTx7WvjN8=";
+          };
+          sourceRoot = ".";
+          installPhase = "install -Dm755 glance $out/bin/glance";
+          nativeInstallCheckInputs = [ pkgs.versionCheckHook ];
+          doInstallCheck = true;
+          meta = pkgs.glance.meta // {
+            platforms = [ "aarch64-linux" ];
+          };
+        })
+      );
+    };
 }

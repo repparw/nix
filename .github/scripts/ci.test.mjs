@@ -114,30 +114,27 @@ test('a single failing check runs once and invalid selections never build', () =
   }
 });
 
-test('a nixpkgs update builds active replacements on their native runners', () => {
-  const event = {
-    eventName: 'pull_request', paths: ['flake.lock'], inputChanged: name => name === 'nixpkgs',
-    exists: path => !path.endsWith('/wpaperd-fix.nix'),
-  };
-  const [desktop, arm] = extraBuildsForEvent(event);
+test('nixpkgs updates and workaround deletions build the selected packages natively', () => {
+  const event = { eventName: 'pull_request' };
+  const builds = extraBuildsForEvent({ ...event, inputChanged: name => name === 'nixpkgs' });
+  const [desktop, arm] = builds;
   assert.equal(desktop.runner, 'ubuntu-24.04');
   assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
   assert.match(desktop.command, /alpha\.config\.modules\.vanta\.package/);
-  assert.doesNotMatch(desktop.command, /alpha\.pkgs\.wpaperd/);
+  assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
   assert.equal(arm.runner, 'ubuntu-24.04-arm');
   assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
   assert.match(arm.command, /checks\.aarch64-linux\.t3code-mcp/);
+  assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/removed.nix'] }), builds);
 });
 
-test('cleanup builds the replacement even after the fallback file is gone', () => {
-  const event = { eventName: 'pull_request', exists: () => false };
-  const [desktop] = extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/wpaperd-fix.nix'] });
-  assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
-  assert.doesNotMatch(desktop.command, /tasks-org/);
-  const hm = extraBuildsForEvent({ ...event, inputChanged: name => name === 'home-manager' });
-  assert.deepEqual(hm.map(b => b.runner), ['ubuntu-24.04-arm']);
-  assert.match(hm[0].command, /checks\.aarch64-linux\.t3code-mcp/);
-  assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/t3code-mcp-integration.nix'] }), hm);
+test('Home Manager and AI changes still check ARM MCP settings independently', () => {
+  const event = { eventName: 'pull_request' };
+  const builds = extraBuildsForEvent({ ...event, inputChanged: name => name === 'home-manager' });
+  assert.deepEqual(builds.map(b => b.runner), ['ubuntu-24.04-arm']);
+  assert.match(builds[0].command, /checks\.aarch64-linux\.t3code-mcp/);
+  assert.doesNotMatch(builds[0].command, /glance/);
+  assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/ai/mcp.nix'] }), builds);
 });
 
 test('Hermes input changes select native ARM and x86 builds on PRs', () => {

@@ -13,6 +13,31 @@
       agentDocsPython = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
       bootstrapMarker = "# Managed by modules/git-hooks.nix: worktree bootstrap";
       shouldInstallBootstrap = "[ ! -e \"$repo_post_checkout\" ] || ${pkgs.lib.getExe pkgs.gnugrep} -qFx ${pkgs.lib.escapeShellArg bootstrapMarker} \"$repo_post_checkout\"";
+      bootstrapInputs = [
+        "flake.nix"
+        "flake.lock"
+        ".envrc"
+        "modules/dendritic.nix"
+        "modules/flake-file.nix"
+        "modules/_no-comments.nix"
+        "modules/git-hooks.nix"
+        "modules/scripts/check-agent-docs.py"
+      ];
+      bootstrapFingerprint = ''
+        bootstrap_fingerprint() {
+          local dir="$1"
+          local f
+          for f in ${pkgs.lib.escapeShellArgs bootstrapInputs}; do
+            if [ ! -f "$dir/$f" ]; then
+              return 1
+            fi
+          done
+          (
+            cd "$dir"
+            ${pkgs.lib.getExe' pkgs.coreutils "sha256sum"} -- ${pkgs.lib.escapeShellArgs bootstrapInputs}
+          ) | ${pkgs.lib.getExe' pkgs.coreutils "sha256sum"} | ${pkgs.lib.getExe' pkgs.coreutils "cut"} -d ' ' -f 1
+        }
+      '';
       worktreeBootstrap = pkgs.writeShellScript "nix-worktree-bootstrap" ''
         ${bootstrapMarker}
         set -euo pipefail
@@ -23,6 +48,69 @@
         while IFS= read -r variable; do
           unset "$variable"
         done < <(${pkgs.lib.getExe pkgs.git} rev-parse --local-env-vars)
+
+        ${bootstrapFingerprint}
+
+        seed_direnv() {
+          local src_root="$1"
+          local expected_fp="$2"
+          local src_fp rc rc_name profile_src profile_name profile_target tmp_dir
+          [ ! -e "$PWD/.direnv" ] || return 0
+          [ -d "$src_root/.direnv" ] || return 0
+          src_fp="$(bootstrap_fingerprint "$src_root")" || return 0
+          [ "$src_fp" = "$expected_fp" ] || return 0
+
+          rc=""
+          for candidate in "$src_root"/.direnv/flake-profile-*.rc; do
+            if [ -f "$candidate" ]; then
+              rc="$candidate"
+              break
+            fi
+          done
+          [ -n "$rc" ] || return 0
+
+          profile_src="''${rc%.rc}"
+          [ -L "$profile_src" ] && [ -e "$profile_src" ] || return 0
+          profile_target="$(${pkgs.lib.getExe' pkgs.coreutils "readlink"} -f "$profile_src")" || return 0
+          [ -e "$profile_target" ] || return 0
+
+          rc_name="''${rc##*/}"
+          profile_name="''${profile_src##*/}"
+          tmp_dir="$PWD/.direnv.bootstrap.$$"
+          ${pkgs.lib.getExe' pkgs.coreutils "rm"} -rf "$tmp_dir"
+          if ${pkgs.lib.getExe' pkgs.coreutils "mkdir"} -p "$tmp_dir/bin" \
+            && ${pkgs.lib.getExe' pkgs.nix "nix-store"} --add-root "$tmp_dir/$profile_name" --indirect --realise "$profile_target" >/dev/null \
+            && ${pkgs.lib.getExe pkgs.python3} -c 'import pathlib, sys; pathlib.Path(sys.argv[2]).write_text(pathlib.Path(sys.argv[1]).read_text().replace(sys.argv[3], sys.argv[4]))' \
+              "$rc" "$tmp_dir/$rc_name" "$src_root/outputs/out" "$PWD/outputs/out" \
+            && ${pkgs.lib.getExe' pkgs.coreutils "touch"} "$tmp_dir/$rc_name" \
+            && ${pkgs.lib.getExe' pkgs.coreutils "mv"} "$tmp_dir" "$PWD/.direnv"; then
+            return 0
+          fi
+          ${pkgs.lib.getExe' pkgs.coreutils "rm"} -rf "$tmp_dir"
+          return 0
+        }
+
+        if repo_hooks_common_dir="$(${pkgs.lib.getExe pkgs.git} rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
+          cache_file="$repo_hooks_common_dir/hooks/.worktree-bootstrap-cache"
+          if [ -f "$cache_file" ] \
+            && [ -x "$repo_hooks_common_dir/hooks/pre-commit" ] \
+            && [ -x "$repo_hooks_common_dir/hooks/commit-msg" ] \
+            && current_fp="$(bootstrap_fingerprint "$PWD")"; then
+            IFS=$'\t' read -r cached_fp cached_cfg cached_root < "$cache_file" || true
+            if [ -n "''${cached_fp:-}" ] \
+              && [ "$current_fp" = "$cached_fp" ] \
+              && [ -n "''${cached_cfg:-}" ] \
+              && [ -e "$cached_cfg" ]; then
+              if ${pkgs.lib.getExe' pkgs.nix "nix-store"} --add-root "$PWD/.pre-commit-config.yaml" --indirect --realise "$cached_cfg" >/dev/null; then
+                if [ -n "''${cached_root:-}" ] && [ "$cached_root" != "$PWD" ]; then
+                  seed_direnv "$cached_root" "$current_fp" || true
+                fi
+                test -f .pre-commit-config.yaml
+                exit 0
+              fi
+            fi
+          fi
+        fi
 
         echo "Initializing Nix worktree Git hooks in $PWD" >&2
         if ! ${pkgs.lib.getExe pkgs.nix} develop --no-update-lock-file --command true; then
@@ -136,6 +224,17 @@
                 ${pkgs.lib.getExe' pkgs.nix "nix-store"} --add-root "$repo_post_checkout" --indirect --realise ${worktreeBootstrap} >/dev/null
               else
                 echo "Preserving existing post-checkout hook: $repo_post_checkout" >&2
+              fi
+            fi
+            ${bootstrapFingerprint}
+            if repo_top="$(${pkgs.lib.getExe pkgs.git} rev-parse --show-toplevel 2>/dev/null)" \
+              && [ -L "$repo_top/.pre-commit-config.yaml" ] \
+              && fp="$(bootstrap_fingerprint "$repo_top")"; then
+              cfg_target="$(${pkgs.lib.getExe' pkgs.coreutils "readlink"} -f "$repo_top/.pre-commit-config.yaml" || true)"
+              if [ -n "$cfg_target" ] && [ -e "$cfg_target" ]; then
+                cache_tmp="$(${pkgs.lib.getExe' pkgs.coreutils "mktemp"} "$repo_hooks_common_dir/hooks/.worktree-bootstrap-cache.XXXXXX")"
+                printf '%s\t%s\t%s\n' "$fp" "$cfg_target" "$repo_top" > "$cache_tmp"
+                ${pkgs.lib.getExe' pkgs.coreutils "mv"} -f "$cache_tmp" "$repo_hooks_common_dir/hooks/.worktree-bootstrap-cache"
               fi
             fi
           fi
