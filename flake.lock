@@ -10,15 +10,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1797643918,
-        "narHash": "sha256-/ft91arVLUUlNCcN6pXO+CSjQE9Va6NkVre3MqVfjww=",
-        "owner": "anomalyco",
+        "lastModified": 1798046608,
+        "narHash": "sha256-FSR1cEL3VpAs5UlA+57teQEWRccvtKu8tHnxJuPLy5s=",
+        "owner": "repparw",
         "repo": "hex",
-        "rev": "26e54a836bad1398b825bccd436b67eb573004b5",
+        "rev": "d0d35a78af02c11b6c918764b7e6c5bc4cb5594d",
         "type": "github"
       },
       "original": {
-        "owner": "anomalyco",
+        "owner": "repparw",
+        "ref": "feat/annotate-local-destination",
         "repo": "hex",
         "type": "github"
       }

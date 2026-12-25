@@ -5,7 +5,7 @@
 
   inputs = {
     anomaly-hex = {
-      url = "github:anomalyco/hex";
+      url = "github:repparw/hex/feat/annotate-local-destination";
       inputs = {
         home-manager.follows = "home-manager";
         nixpkgs.follows = "nixpkgs";

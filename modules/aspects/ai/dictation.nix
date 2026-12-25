@@ -9,7 +9,7 @@ let
 in
 {
   flake-file.inputs.anomaly-hex = {
-    url = "github:anomalyco/hex";
+    url = "github:repparw/hex/feat/annotate-local-destination";
     inputs.nixpkgs.follows = "nixpkgs";
     inputs.home-manager.follows = "home-manager";
   };
@@ -17,16 +17,7 @@ in
   den.aspects.ai.provides.dictation = {
     nixos.nixpkgs.overlays = [
       (final: _: {
-        # anomalyco/hex#1401 needs a native picker hook. Keep the release and its Cargo pins.
-        anomaly-hex =
-          inputs.anomaly-hex.packages.${final.stdenv.hostPlatform.system}.hex.overrideAttrs
-            (old: {
-              patches = (old.patches or [ ]) ++ [
-                ./hex-annotate/destination.patch
-                # Linux search focus and scrolling (anomalyco/hex#4339 and #4340).
-                ./hex-annotate/picker.patch
-              ];
-            });
+        anomaly-hex = inputs.anomaly-hex.packages.${final.stdenv.hostPlatform.system}.hex;
       })
     ];
 
