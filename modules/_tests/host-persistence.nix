@@ -81,4 +81,4 @@ assert require "epsilon" (rejects "/var/lib/./systemd/random-seed") "file paths 
 assert require "epsilon" (rejects "/var//lib/test") "directory paths must be canonical";
 assert require "epsilon" (rejects "/var/lib/systemd/random-seed")
   "a disabled seed cannot be added explicitly";
-pkgs.runCommand "check-host-persistence" { } "touch $out"
+pkgs.runCommandLocal "check-host-persistence" { } "touch $out"

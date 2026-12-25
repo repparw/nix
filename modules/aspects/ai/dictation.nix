@@ -106,7 +106,7 @@ in
   };
 
   perSystem = { pkgs, ... }: {
-    checks.hex-annotate-t3 = pkgs.runCommand "hex-annotate-t3-tests" { } ''
+    checks.hex-annotate-t3 = pkgs.runCommandLocal "hex-annotate-t3-tests" { } ''
       cd ${./hex-annotate}
       ${pythonFor pkgs}/bin/python -B -m unittest discover -v
       touch "$out"

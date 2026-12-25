@@ -87,4 +87,4 @@ assert
 assert
   lib.sort builtins.lessThan (paths "aarch64-linux")
   == lib.sort builtins.lessThan (expected ++ expected ++ [ pkgs.hello.drvPath ]);
-pkgs.runCommand "check-ci-package-targets" { } "touch $out"
+pkgs.runCommandLocal "check-ci-package-targets" { } "touch $out"
