@@ -27,6 +27,13 @@ After a failed switch, check `journalctl -u nixos-upgrade -b` and the active
 revision. [Rollback](../../modules/aspects/auto-upgrade.nix) protects remote
 access. Verify application health separately, even if activation succeeded.
 
+## Pi loses network access
+
+Pi's Ethernet controller can stop transmitting while the link still reports
+up. Check gateway reachability before ruling out a stall. Keep scatter-gather
+disabled in [Pi's network configuration](../../modules/hosts/pi.nix) since
+stalls have occurred with TSO alone disabled. Cycling the link can clear a stall.
+
 ## Storage and firmware safeguards
 
 Preserve known bootable generations before cleanup. An interrupted Btrfs

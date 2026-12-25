@@ -4,16 +4,17 @@
   ...
 }:
 let
-  chromiumExtensionIds = [
-    "nngceckbapebfimnlniiiahkandclblb"
-    "hfjbmagddngcpeloejdejnfgbamkjaeg"
-  ];
+  chromiumExtensionIds = lib.attrValues {
+    bitwarden = "nngceckbapebfimnlniiiahkandclblb";
+    vimiumC = "hfjbmagddngcpeloejdejnfgbamkjaeg";
+  };
+  retiredVimiumId = "dbepggeogbaibhgnhhndojpepiihcmeb";
 
-  youTubeExtensionIds = [
-    "mnjggcdmjocbbbhaepdhchncahnbgone"
-    "enamippconapkdmgfgjchkhakpfinmaj"
-    "bnomihfieiccainjcjblhegjgglakjdd"
-  ];
+  youTubeExtensionIds = lib.attrValues {
+    sponsorBlock = "mnjggcdmjocbbbhaepdhchncahnbgone";
+    deArrow = "enamippconapkdmgfgjchkhakpfinmaj";
+    improvedTube = "bnomihfieiccainjcjblhegjgglakjdd";
+  };
 
   youTubeHosts = [
     "youtube.com"
@@ -36,7 +37,7 @@ let
     }
   '';
 
-  heliumUpdateUrl = "https://update-url-to-be-replaced.qjz9zk";
+  heliumProxyPlaceholderUrl = "https://update-url-to-be-replaced.qjz9zk";
 in
 {
   flake-file.inputs.firefox-addons = {
@@ -91,10 +92,10 @@ in
         ExtensionSettings =
           lib.genAttrs chromiumExtensionIds (_: {
             installation_mode = "normal_installed";
-            update_url = heliumUpdateUrl;
+            update_url = heliumProxyPlaceholderUrl;
           })
           // {
-            "dbepggeogbaibhgnhhndojpepiihcmeb".installation_mode = "removed";
+            ${retiredVimiumId}.installation_mode = "removed";
           };
       };
     };
@@ -288,7 +289,7 @@ in
           lib.genAttrs (map (id: "helium-youtube/External Extensions/${id}.json") youTubeExtensionIds)
             (_: {
               text = builtins.toJSON {
-                external_update_url = heliumUpdateUrl;
+                external_update_url = heliumProxyPlaceholderUrl;
               };
             });
 

@@ -26,5 +26,13 @@ Preserve numeric ownership, permissions and symlinks.
   those files.
 - For a database dump, import it with the database’s restore tool.
   Never copy it over the live data directory.
+- Restore [Home Assistant](../../modules/aspects/services/homeassistant.nix)
+  Marketplace components as writable directories under `custom_components`.
+  Marketplace updates replace Nix symlinks with directories, so the next
+  startup fails when Nix tries to recreate the links. Keep Python dependencies
+  in `extraPackages` because Home Assistant runs with `--skip-pip`.
+- When reusing [Miniflux’s existing PostgreSQL cluster](../../modules/aspects/services/miniflux.nix),
+  keep `en_IE.UTF-8` available in the container. The cluster was initialized
+  with that locale and rejects connections without it.
 
 Restart the service and verify that it can read the restored data.
