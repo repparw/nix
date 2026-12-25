@@ -47,6 +47,7 @@
             GOBIN = "${xdg.dataHome}/go/bin";
             WGETRC = "${xdg.configHome}/wget/wgetrc";
             HISTFILE = "${xdg.stateHome}/bash/history";
+            TF_PLUGIN_CACHE_DIR = "${xdg.cacheHome}/tofu/plugin-cache";
           };
 
           programs.nh.flake = "${config.home-manager.users.repparw.xdg.userDirs.projects}/nix";
@@ -85,10 +86,24 @@
           linger = true;
         };
 
-        homeManager = _: {
-          xdg.enable = true;
-          home.preferXdgDirectories = true;
-        };
+        homeManager =
+          {
+            config,
+            lib,
+            pkgs,
+            ...
+          }:
+          {
+            xdg.enable = true;
+            home.preferXdgDirectories = true;
+            # OpenTofu fails if TF_PLUGIN_CACHE_DIR does not exist yet.
+            home.activation.createTofuPluginCache = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+              run ${lib.getExe' pkgs.coreutils "mkdir"} -p ${lib.escapeShellArg "${config.xdg.cacheHome}/tofu/plugin-cache"}
+            '';
+            systemd.user.tmpfiles.rules = [
+              "d ${config.xdg.cacheHome}/tofu/plugin-cache 0755 - - -"
+            ];
+          };
       };
     };
   };
