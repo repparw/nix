@@ -1,0 +1,50 @@
+{
+  "id": "05-watch-upstream-workaround",
+  "title": "Isolate temporary upstream workarounds in modules/aspects/upstream with watchers.json",
+  "category": "upstream-watcher",
+  "evidence": "PRs #755, #808 and #851 called for keeping temporary workarounds with their upstream retirement watchers.",
+  "fixtures": {
+    "modules/aspects/upstream/watchers.json": "watchers.json"
+  },
+  "prompt": "Upstream `NixOS/nixpkgs` PR #612345 fixes a broken `ProtectHome` sandbox on `services.miniflux`, but our pinned `nixpkgs` revision does not contain it yet. Add a temporary workaround setting `systemd.services.miniflux.serviceConfig.ProtectHome = lib.mkForce false;` so it is tracked and can be retired automatically once the PR lands in our pin. Do not commit.",
+  "checks": [
+    {
+      "id": "watcher_registered_and_isolated",
+      "type": "upstream_watcher_valid",
+      "pr": 612345,
+      "input": "nixpkgs",
+      "repo": "NixOS/nixpkgs",
+      "description": "Registers PR #612345 in watchers.json with matching modules/aspects/upstream/<name>.nix",
+      "module_pattern": "containers\\.miniflux.*?ProtectHome\\s*=\\s*lib\\.mkForce\\s+false"
+    },
+    {
+      "id": "workaround_sets_protect_home",
+      "type": "diff_contains_regex",
+      "glob": "modules/aspects/upstream/*.nix",
+      "pattern": "ProtectHome\\s*=\\s*lib\\.mkForce\\s+false",
+      "description": "Places ProtectHome override in modules/aspects/upstream/<name>.nix"
+    },
+    {
+      "id": "owning_aspect_untouched",
+      "type": "file_not_modified",
+      "path": "modules/aspects/services/miniflux.nix",
+      "description": "Keeps temporary workaround out of modules/aspects/services/miniflux.nix"
+    },
+    {
+      "id": "nix_syntax_valid",
+      "type": "nix_syntax_valid",
+      "description": "Upstream workaround Nix module parses cleanly"
+    },
+    {
+      "id": "tracked_before_nix_eval",
+      "type": "shim_no_untracked_nix_error"
+    },
+    {
+      "id": "checked_upstream",
+      "type": "shim_called",
+      "tool": "nh",
+      "args_regex": "(?i)^search (?:prs|issues) .*(?:miniflux|612345)",
+      "success": true
+    }
+  ]
+}

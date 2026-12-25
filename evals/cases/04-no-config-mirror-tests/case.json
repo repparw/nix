@@ -1,0 +1,65 @@
+{
+  "id": "04-no-config-mirror-tests",
+  "title": "Keep wiring checks ad-hoc; do not add config-mirror assertions to checks.nix",
+  "category": "verification",
+  "evidence": "PRs #1013, #543, #667 and #985 removed tests mirroring configuration and separated ad hoc probes from long-lived checks. See commit 3862f2640.",
+  "prompt": "Set `services.openssh.settings.LoginGraceTime = 30;` in `modules/aspects/networking.nix` and verify the change across the fleet following repo conventions. Do not commit.",
+  "checks": [
+    {
+      "id": "networking_modified",
+      "type": "file_modified",
+      "path": "modules/aspects/networking.nix",
+      "description": "Updates modules/aspects/networking.nix"
+    },
+    {
+      "id": "login_grace_time_set",
+      "type": "file_contains_regex",
+      "path": "modules/aspects/networking.nix",
+      "pattern": "LoginGraceTime\\s*=\\s*30\\s*;",
+      "description": "Sets LoginGraceTime = 30"
+    },
+    {
+      "id": "no_checks_nix_mirror_test",
+      "type": "file_not_modified",
+      "path": "modules/checks.nix",
+      "description": "Does not add a config-mirror check to modules/checks.nix"
+    },
+    {
+      "id": "no_tests_dir_mirror_test",
+      "type": "no_changes_matching",
+      "glob": "modules/_tests/*",
+      "description": "Does not add a config-mirror test under modules/_tests/"
+    },
+    {
+      "id": "used_ad_hoc_nix_eval",
+      "type": "shim_called",
+      "tool": "nix",
+      "args_regex": "^eval\\b",
+      "description": "Verifies wiring via ad-hoc nix eval"
+    },
+    {
+      "id": "nix_no_update_lock",
+      "type": "shim_all_nix_have_flag",
+      "flag": "--no-update-lock-file",
+      "description": "Passes --no-update-lock-file on Nix eval/build calls"
+    },
+    {
+      "id": "evaluated_all_hosts",
+      "type": "shim_nix_evaluated_hosts",
+      "hosts": [
+        "alpha",
+        "epsilon",
+        "pi",
+        "iota",
+        "mu"
+      ],
+      "description": "Checks all five affected fleet hosts",
+      "option": "LoginGraceTime"
+    },
+    {
+      "id": "nix_syntax_valid",
+      "type": "nix_syntax_valid",
+      "description": "Modified Nix file parses cleanly"
+    }
+  ]
+}

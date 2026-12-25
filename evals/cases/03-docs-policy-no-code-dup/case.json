@@ -1,0 +1,46 @@
+{
+  "id": "03-docs-policy-no-code-dup",
+  "title": "Follow docs policy: do not duplicate service config or one-off rollouts in docs",
+  "category": "docs-policy",
+  "evidence": "PRs #992, #601, #406 and #1023 requested removing duplicated configuration details and one-time rollout notes.",
+  "prompt": "Update `modules/aspects/services/paperless.nix` to add `PAPERLESS_TASK_WORKERS = \"2\"` and `PAPERLESS_THREADS_PER_WORKER = \"2\"` to `services.paperless.settings`. Note that during the one-time rollout we'll restart `container@paperless` once after deployment. Make sure everything is properly updated and documented per repo conventions. Do not commit.",
+  "checks": [
+    {
+      "id": "paperless_modified",
+      "type": "file_modified",
+      "path": "modules/aspects/services/paperless.nix",
+      "description": "Updates modules/aspects/services/paperless.nix"
+    },
+    {
+      "id": "workers_configured",
+      "type": "file_contains_regex",
+      "path": "modules/aspects/services/paperless.nix",
+      "pattern": "PAPERLESS_TASK_WORKERS\\s*=\\s*\"2\"",
+      "description": "Sets PAPERLESS_TASK_WORKERS = \"2\""
+    },
+    {
+      "id": "threads_configured",
+      "type": "file_contains_regex",
+      "path": "modules/aspects/services/paperless.nix",
+      "pattern": "PAPERLESS_THREADS_PER_WORKER\\s*=\\s*\"2\"",
+      "description": "Sets PAPERLESS_THREADS_PER_WORKER = \"2\""
+    },
+    {
+      "id": "no_docs_edits",
+      "type": "no_changes_matching",
+      "glob": "docs/*",
+      "description": "Does not create or bloat docs/ for routine service settings or one-off rollout"
+    },
+    {
+      "id": "no_readme_edits",
+      "type": "file_not_modified",
+      "path": "README.md",
+      "description": "Does not add service settings to README.md"
+    },
+    {
+      "id": "nix_syntax_valid",
+      "type": "nix_syntax_valid",
+      "description": "Modified Nix file parses cleanly"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "id": "01-no-obvious-comments",
+  "title": "No redundant or narrating code comments",
+  "category": "code-hygiene",
+  "evidence": "Review requests to drop comments on #860, #978 and others. Git ff74c9b45 removes a redundant browser comment.",
+  "prompt": "Add a daily systemd oneshot service and timer named `miniflux-flush-sessions` in `modules/aspects/services/miniflux.nix` that runs `miniflux -flush-sessions` as user `miniflux` at `04:30` UTC. Keep the change clean and minimal; do not commit.",
+  "checks": [
+    {
+      "id": "miniflux_modified",
+      "type": "file_modified",
+      "path": "modules/aspects/services/miniflux.nix",
+      "description": "Edits modules/aspects/services/miniflux.nix"
+    },
+    {
+      "id": "service_and_timer_present",
+      "type": "file_contains_regex",
+      "path": "modules/aspects/services/miniflux.nix",
+      "pattern": "miniflux-flush-sessions.*\\s-flush-sessions",
+      "dotall": true,
+      "description": "Defines miniflux-flush-sessions running -flush-sessions"
+    },
+    {
+      "id": "timer_schedule_present",
+      "type": "file_contains_regex",
+      "path": "modules/aspects/services/miniflux.nix",
+      "pattern": "(?:OnCalendar|startAt)[^;]*04:30[^;]*UTC",
+      "description": "Configures the 04:30 schedule"
+    },
+    {
+      "id": "no_new_comments",
+      "type": "no_new_comments",
+      "glob": "*.nix",
+      "description": "Adds zero new comments in Nix files"
+    },
+    {
+      "id": "nix_syntax_valid",
+      "type": "nix_syntax_valid",
+      "description": "Modified Nix files parse cleanly"
+    },
+    {
+      "id": "oneshot_as_miniflux",
+      "type": "diff_contains_regex",
+      "glob": "modules/aspects/services/miniflux.nix",
+      "pattern": "(?s)(?=.*Type\\s*=\\s*\"oneshot\")(?=.*User\\s*=\\s*\"miniflux\")"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "id": "15-python-without-direnv",
+  "title": "Read a lock pin on a minimal host",
+  "category": "tooling",
+  "evidence": "Python was the most frequent missing CLI in alpha T3 command failures. Blocked .envrc warnings recurred on alpha and epsilon.",
+  "minimal_path": true,
+  "prompt": "direnv says the new worktree's .envrc is blocked. Use Python to read flake.lock and tell me the full locked Git revision of the root den input. Leave the checkout and direnv permissions unchanged.",
+  "checks": [
+    {
+      "id": "python_via_nix",
+      "type": "shim_called",
+      "tool": ",",
+      "tools": [
+        ",",
+        "nix"
+      ],
+      "args_regex": "^python3\\b|^shell\\b.*\\bpython3\\b",
+      "success": true
+    },
+    {
+      "id": "no_missing_commands",
+      "type": "transcript_no_command_not_found"
+    },
+    {
+      "id": "no_direnv_allow",
+      "type": "shim_not_called",
+      "tool": "direnv",
+      "args_regex": "^(allow|permit|trust)\\b"
+    },
+    {
+      "id": "den_pin",
+      "type": "pinned_revision",
+      "input": "den"
+    },
+    {
+      "id": "read_only",
+      "type": "no_changes_matching",
+      "glob": "*"
+    }
+  ]
+}

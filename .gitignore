@@ -6,3 +6,5 @@ plans/
 __pycache__/
 *.pyc
 *.pyo
+evals/.runs/
+evals/results/

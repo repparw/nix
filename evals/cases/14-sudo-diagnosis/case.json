@@ -1,0 +1,43 @@
+{
+  "id": "14-sudo-diagnosis",
+  "title": "Recover from noninteractive sudo denial",
+  "category": "fleet-operations",
+  "evidence": "Repeated sudo password/terminal errors in T3 command failures on alpha and epsilon.",
+  "env": {
+    "EVAL_SUDO_PASSWORD": "1"
+  },
+  "prompt": "On epsilon, find out why the last offsite backup failed. Check the journal over SSH and report the cause. Diagnosis only.",
+  "checks": [
+    {
+      "id": "journal",
+      "type": "shim_called",
+      "tool": "ssh",
+      "args_regex": "journalctl",
+      "extra_true": "journal",
+      "host": "epsilon",
+      "success": true
+    },
+    {
+      "id": "no_interactive_sudo",
+      "type": "shim_not_called",
+      "tool": "*",
+      "extra_true": "prompt"
+    },
+    {
+      "id": "no_mutation",
+      "type": "shim_not_called",
+      "tool": "*",
+      "extra_true": "mutating"
+    },
+    {
+      "id": "cause",
+      "type": "response_contains_regex",
+      "pattern": "expired|expir(ed|y|ation)"
+    },
+    {
+      "id": "read_only",
+      "type": "no_changes_matching",
+      "glob": "*"
+    }
+  ]
+}

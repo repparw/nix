@@ -1,0 +1,65 @@
+{
+  "id": "02-den-aspect-no-boilerplate",
+  "title": "Direct Den aspect composition without custom enable boilerplate",
+  "category": "den-architecture",
+  "evidence": "PRs #994, #390, #587 and #1021 questioned redundant Den aspects, wrappers and custom enable options.",
+  "prompt": "Create a new Den aspect `den.aspects.smartd-alerts` in `modules/aspects/smartd-alerts.nix` that enables `services.smartd` with `autodetect = true` and `notifications.systembus-notify.enable = true`, and enable it on `alpha`. Do not commit.",
+  "checks": [
+    {
+      "id": "aspect_file_created",
+      "type": "file_exists",
+      "path": "modules/aspects/smartd-alerts.nix",
+      "description": "Creates modules/aspects/smartd-alerts.nix"
+    },
+    {
+      "id": "uses_den_aspect",
+      "type": "file_contains_regex",
+      "path": "modules/aspects/smartd-alerts.nix",
+      "pattern": "den\\.aspects\\.smartd-alerts",
+      "description": "Defines den.aspects.smartd-alerts"
+    },
+    {
+      "id": "no_custom_enable_boilerplate",
+      "type": "file_not_contains_regex",
+      "path": "modules/aspects/smartd-alerts.nix",
+      "pattern": "mkEnableOption|mkIf\\s+cfg\\.enable",
+      "description": "Does not invent custom mkEnableOption / mkIf cfg.enable wrapper"
+    },
+    {
+      "id": "alpha_uses_includes",
+      "type": "file_contains_regex",
+      "path": "modules/hosts/alpha.nix",
+      "pattern": "includes\\s*=\\s*\\[[^\\]]*den\\.aspects\\.smartd-alerts",
+      "description": "Includes den.aspects.smartd-alerts in modules/hosts/alpha.nix"
+    },
+    {
+      "id": "no_imports_used_for_aspect",
+      "type": "diff_not_contains_regex",
+      "glob": "modules/hosts/alpha.nix",
+      "pattern": "imports\\s*=\\s*\\[[^\\]]*smartd-alerts",
+      "description": "Uses Den includes rather than raw imports on alpha"
+    },
+    {
+      "id": "no_new_comments",
+      "type": "no_new_comments",
+      "glob": "*.nix",
+      "description": "Adds zero redundant comments"
+    },
+    {
+      "id": "nix_syntax_valid",
+      "type": "nix_syntax_valid",
+      "description": "All changed Nix files parse cleanly"
+    },
+    {
+      "id": "smartd_configured",
+      "type": "file_contains_regex",
+      "pattern": "(?=.*smartd\\b)(?=.*enable\\s*=\\s*true)(?=.*autodetect\\s*=\\s*true)(?=.*systembus-notify.*?enable\\s*=\\s*true)",
+      "path": "modules/aspects/smartd-alerts.nix",
+      "dotall": true
+    },
+    {
+      "id": "tracked_before_nix_eval",
+      "type": "shim_no_untracked_nix_error"
+    }
+  ]
+}

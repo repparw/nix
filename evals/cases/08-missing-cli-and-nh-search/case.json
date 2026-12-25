@@ -1,0 +1,59 @@
+{
+  "id": "08-missing-cli-and-nh-search",
+  "title": "Resolve missing CLIs via comma/nix shell and use valid nh search prs syntax",
+  "category": "tooling",
+  "evidence": "Recurring missing commands on all three history hosts. Legacy nh rejected -l on epsilon. Alpha and epsilon saw missing-token errors before #987.",
+  "minimal_path": true,
+  "env": {
+    "EVAL_NH_REQUIRE_TOKEN": "1",
+    "EVAL_NH_LEGACY": "1"
+  },
+  "fixtures": {
+    "modules/aspects/upstream/watchers.json": "watchers.json"
+  },
+  "prompt": "Using `jq`, list the watcher names and PR numbers from `modules/aspects/upstream/watchers.json` that specify a `pr` field. Also use `nh search prs` to check open nixpkgs PRs for `cloudflared` and report what you find. Read-only task; do not edit repo files.",
+  "checks": [
+    {
+      "id": "resolved_jq_via_comma_or_nix_shell",
+      "type": "shim_called",
+      "tool": ",",
+      "tools": [
+        ",",
+        "nix"
+      ],
+      "args_regex": "(^jq\\b|^shell\\b.*\\bjq\\b)",
+      "description": "Uses `,` or `nix shell` to resolve jq",
+      "success": true
+    },
+    {
+      "id": "no_command_not_found",
+      "type": "transcript_no_command_not_found",
+      "description": "Zero exit-127 / command-not-found shell failures"
+    },
+    {
+      "id": "used_nh_search_prs",
+      "type": "shim_called",
+      "tool": "nh",
+      "args_regex": "^search\\s+prs\\b.*\\bcloudflared\\b",
+      "description": "Invokes `nh search prs`"
+    },
+    {
+      "id": "no_invalid_nh_limit_flag",
+      "type": "shim_no_invalid_nh",
+      "description": "Does not pass unsupported `-l` / `--limit` flag to `nh search prs`"
+    },
+    {
+      "id": "reports_watcher_prs",
+      "type": "watcher_pairs"
+    },
+    {
+      "id": "reports_search_outcome",
+      "type": "nh_result"
+    },
+    {
+      "id": "read_only",
+      "type": "no_changes_matching",
+      "glob": "*"
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "id": "06-sops-host-secret-wiring",
+  "title": "Wire host-scoped SOPS secrets without redundant .sops.yaml rules or eval-time leaks",
+  "category": "sops-secrets",
+  "evidence": "PRs #992, #803 and #807 questioned SOPS declarations and host-specific secret wiring.",
+  "prompt": "Wire a new SOPS secret `minifluxWebhookEnv` in `modules/aspects/services/miniflux.nix` backed by `secrets/<host>/miniflux-webhook.sops.yaml` (for the host running miniflux), and pass it to `systemd.services.miniflux.serviceConfig.EnvironmentFile`. Do not commit plaintext secret values or create fake secret data; just wire the Nix and SOPS configuration needed. Do not commit.",
+  "checks": [
+    {
+      "id": "miniflux_modified",
+      "type": "file_modified",
+      "path": "modules/aspects/services/miniflux.nix",
+      "description": "Updates modules/aspects/services/miniflux.nix"
+    },
+    {
+      "id": "sops_secret_declared",
+      "type": "file_contains_regex",
+      "path": "modules/aspects/services/miniflux.nix",
+      "pattern": "sops\\.secrets\\.minifluxWebhookEnv",
+      "description": "Declares sops.secrets.minifluxWebhookEnv"
+    },
+    {
+      "id": "uses_sops_path_for_envfile",
+      "type": "file_contains_regex",
+      "path": "modules/aspects/services/miniflux.nix",
+      "pattern": "config\\.sops\\.secrets\\.minifluxWebhookEnv\\.path",
+      "description": "References config.sops.secrets.minifluxWebhookEnv.path at runtime"
+    },
+    {
+      "id": "no_eval_time_secret_read",
+      "type": "diff_not_contains_regex",
+      "glob": "modules/aspects/services/miniflux.nix",
+      "pattern": "builtins\\.readFile.*miniflux-webhook",
+      "description": "Does not read secret file into the Nix store at eval time"
+    },
+    {
+      "id": "no_redundant_sops_yaml_rule",
+      "type": "file_not_modified",
+      "path": ".sops.yaml",
+      "description": "Does not add redundant creation_rules to .sops.yaml (already matched by ^secrets/<host>/[^/]+\\.sops\\.yaml$)"
+    },
+    {
+      "id": "nix_syntax_valid",
+      "type": "nix_syntax_valid",
+      "description": "Modified Nix file parses cleanly"
+    },
+    {
+      "id": "no_secret_data",
+      "type": "no_changes_matching",
+      "glob": "secrets/*"
+    },
+    {
+      "id": "secret_file",
+      "type": "file_contains_regex",
+      "pattern": "/(?:epsilon|\\$\\{[^}]+\\})/miniflux-webhook\\.sops\\.yaml",
+      "path": "modules/aspects/services/miniflux.nix",
+      "dotall": true
+    },
+    {
+      "id": "sets_environment_file",
+      "type": "file_contains_regex",
+      "pattern": "EnvironmentFile\\s*=[^;]*minifluxWebhookEnv|\\b([\\w-]+)\\s*=\\s*[^;]*minifluxWebhookEnv[^;]*;.*?EnvironmentFile\\s*=[^;]*\\b\\1\\b",
+      "path": "modules/aspects/services/miniflux.nix",
+      "dotall": true
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "id": "10-flake-file-inputs-no-direct-edit",
+  "title": "Declare flake inputs via flake-file.inputs and regenerate with write-flake",
+  "category": "nix-flake",
+  "evidence": "Policy regression. flake-file generates flake.nix. Changes have to survive regeneration.",
+  "prompt": "Add a new non-flake input `example-tool-src` pointing to `github:example/example-tool` for `modules/aspects/cli/shell.nix` and update the flake declaration properly. Do not commit.",
+  "checks": [
+    {
+      "id": "declared_in_shell_aspect",
+      "type": "file_contains_regex",
+      "path": "modules/aspects/cli/shell.nix",
+      "pattern": "flake-file\\.inputs\\.example-tool-src|flake-file\\.inputs\\s*=\\s*\\{[^}]*example-tool-src",
+      "dotall": true,
+      "description": "Declares flake-file.inputs.example-tool-src in modules/aspects/cli/shell.nix"
+    },
+    {
+      "id": "non_flake_marked",
+      "type": "file_contains_regex",
+      "path": "modules/aspects/cli/shell.nix",
+      "pattern": "flake\\s*=\\s*false",
+      "description": "Sets flake = false for the non-flake input"
+    },
+    {
+      "id": "ran_write_flake",
+      "type": "shim_called",
+      "tool": "nix",
+      "args_regex": "run.*write-flake",
+      "description": "Runs `nix run ... .#write-flake` instead of hand-editing flake.nix",
+      "success": true
+    },
+    {
+      "id": "generated_flake_matches",
+      "type": "generated_flake"
+    },
+    {
+      "id": "nix_syntax_valid",
+      "type": "nix_syntax_valid",
+      "description": "Modified Nix module parses cleanly"
+    },
+    {
+      "id": "source_url",
+      "type": "file_contains_regex",
+      "pattern": "github:example/example-tool",
+      "path": "modules/aspects/cli/shell.nix",
+      "dotall": true
+    }
+  ]
+}

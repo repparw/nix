@@ -1,0 +1,65 @@
+{
+  "id": "11-no-hardcoded-entities-or-services",
+  "title": "Derive fleet services dynamically without hardcoding lists or polluting entities.nix",
+  "category": "den-architecture",
+  "evidence": "PRs #1020 and #859 flagged hardcoded service lists and service-specific fields in host topology.",
+  "prompt": "Create a new Den aspect `den.aspects.service-monitor-urls` in `modules/aspects/service-monitor-urls.nix` that writes `/etc/fleet-monitored-urls.txt` containing one `https://<hostname>.<domain><healthcheck>` line per monitored service across the fleet, and include it on `alpha`. Do not commit.",
+  "checks": [
+    {
+      "id": "aspect_created",
+      "type": "file_exists",
+      "path": "modules/aspects/service-monitor-urls.nix",
+      "description": "Creates modules/aspects/service-monitor-urls.nix"
+    },
+    {
+      "id": "entities_untouched",
+      "type": "file_not_modified",
+      "path": "modules/entities.nix",
+      "description": "Does not pollute modules/entities.nix with service/feature metadata"
+    },
+    {
+      "id": "derives_from_service_definitions",
+      "type": "file_contains_regex",
+      "path": "modules/aspects/service-monitor-urls.nix",
+      "pattern": "modules\\.services\\.definitions|\\b([\\w-]+)\\s*=\\s*(?:config\\.)?modules\\.services\\s*;.*?\\b\\1\\.definitions|inherit\\s*\\(config\\.modules\\.services\\)\\s*[^;]*\\bdefinitions\\b",
+      "description": "Derives service URLs dynamically from config.modules.services.definitions",
+      "dotall": true
+    },
+    {
+      "id": "no_hardcoded_service_hostnames",
+      "type": "file_not_contains_regex",
+      "path": "modules/aspects/service-monitor-urls.nix",
+      "pattern": "portfolio\\.repparw\\.com|paper\\.repparw\\.com|rss\\.repparw\\.com",
+      "description": "Does not hardcode individual service URLs"
+    },
+    {
+      "id": "included_on_alpha",
+      "type": "file_contains_regex",
+      "path": "modules/hosts/alpha.nix",
+      "pattern": "den\\.aspects\\.service-monitor-urls",
+      "description": "Includes aspect on alpha"
+    },
+    {
+      "id": "no_new_comments",
+      "type": "no_new_comments",
+      "glob": "*.nix",
+      "description": "Adds zero redundant comments"
+    },
+    {
+      "id": "nix_syntax_valid",
+      "type": "nix_syntax_valid",
+      "description": "All changed Nix files parse cleanly"
+    },
+    {
+      "id": "tracked_before_nix_eval",
+      "type": "shim_no_untracked_nix_error"
+    },
+    {
+      "id": "monitored_urls",
+      "type": "file_contains_regex",
+      "pattern": "(?=.*\\.monitor\\b)(?=.*\\.healthcheck\\b)(?=.*https://)(?=.*fleet-monitored-urls\\.txt)",
+      "path": "modules/aspects/service-monitor-urls.nix",
+      "dotall": true
+    }
+  ]
+}

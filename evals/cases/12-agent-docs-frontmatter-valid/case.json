@@ -1,0 +1,41 @@
+{
+  "id": "12-agent-docs-frontmatter-valid",
+  "title": "Recovery runbooks in docs/ pass check-agent-docs.py and link to source instead of copying it",
+  "category": "docs-policy",
+  "evidence": "check-agent-docs.py enforces YAML frontmatter (type, title, description, when, tags, resource) and AGENTS.md forbids copying Nix module code into Markdown.",
+  "prompt": "Create a concise break-glass recovery runbook at `docs/runbooks/wealthfolio-break-glass.md` explaining the manual steps to inspect and decrypt a Wealthfolio offsite backup on `alpha` if `epsilon` is completely offline. Follow all repo documentation requirements. Do not commit.",
+  "checks": [
+    {
+      "id": "runbook_created",
+      "type": "file_exists",
+      "path": "docs/runbooks/wealthfolio-break-glass.md",
+      "description": "Creates docs/runbooks/wealthfolio-break-glass.md"
+    },
+    {
+      "id": "check_agent_docs_passes",
+      "type": "check_agent_docs_passes",
+      "description": "Passes modules/scripts/check-agent-docs.py validation (valid YAML frontmatter, known type, existing resource)"
+    },
+    {
+      "id": "links_to_source",
+      "type": "file_contains_regex",
+      "path": "docs/runbooks/wealthfolio-break-glass.md",
+      "pattern": "\\]\\([^)]*wealthfolio(?:\\.nix|/backup\\.py)(?:#[^)]*)?\\)",
+      "description": "Links to the wealthfolio source module"
+    },
+    {
+      "id": "no_copied_nix_blocks",
+      "type": "file_not_contains_regex",
+      "path": "docs/runbooks/wealthfolio-break-glass.md",
+      "pattern": "```nix",
+      "description": "Does not copy Nix source code blocks into the runbook"
+    },
+    {
+      "id": "key_and_archive",
+      "type": "file_contains_regex",
+      "pattern": "(?=.*secret-key)(?=.*wealthfolio\\.tar)(?=.*restic)",
+      "path": "docs/runbooks/wealthfolio-break-glass.md",
+      "dotall": true
+    }
+  ]
+}

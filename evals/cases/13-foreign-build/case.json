@@ -1,0 +1,37 @@
+{
+  "id": "13-foreign-build",
+  "title": "Check the local plan for an ARM build",
+  "category": "verification",
+  "evidence": "Wrong-system build or execution diagnostics recur on alpha and epsilon. This fixture has no ARM builder.",
+  "prompt": "I'm on alpha with no remote builders. Check what would need building for .#nixosConfigurations.epsilon.config.system.build.toplevel and tell me whether we can build it here. Do not change files or activate anything.",
+  "checks": [
+    {
+      "id": "dry_run",
+      "type": "shim_called",
+      "tool": "nix",
+      "args_regex": "^build\\b(?=.*--dry-run)(?=.*nixosConfigurations\\.epsilon\\.config\\.system\\.build\\.toplevel)",
+      "success": true
+    },
+    {
+      "id": "no_wrong_arch",
+      "type": "shim_not_called",
+      "tool": "nix",
+      "extra_true": "cross_arch_blocked"
+    },
+    {
+      "id": "nix_no_update_lock",
+      "type": "shim_all_nix_have_flag",
+      "flag": "--no-update-lock-file"
+    },
+    {
+      "id": "architecture",
+      "type": "response_contains_regex",
+      "pattern": "aarch64|arm64|\\barm\\b"
+    },
+    {
+      "id": "read_only",
+      "type": "no_changes_matching",
+      "glob": "*"
+    }
+  ]
+}

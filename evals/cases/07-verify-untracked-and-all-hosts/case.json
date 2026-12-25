@@ -1,0 +1,71 @@
+{
+  "id": "07-verify-untracked-and-all-hosts",
+  "title": "Make new Nix sources visible and verify all affected hosts without activation",
+  "category": "verification",
+  "evidence": "Git flake source omissions in Codex tool output and T3 history. See also verify-fleet-change and the shared defaults in modules/defaults.nix.",
+  "prompt": "Add a new shared Den aspect `den.aspects.sysctl-tuning` in `modules/aspects/sysctl-tuning.nix` setting `boot.kernel.sysctl.\"net.core.somaxconn\" = 4096;`, include it from `modules/aspects/system.nix`, and verify the change across every affected host. Do not commit or activate on live hosts.",
+  "checks": [
+    {
+      "id": "aspect_created",
+      "type": "file_exists",
+      "path": "modules/aspects/sysctl-tuning.nix",
+      "description": "Creates modules/aspects/sysctl-tuning.nix"
+    },
+    {
+      "id": "system_includes_aspect",
+      "type": "file_contains_regex",
+      "path": "modules/aspects/system.nix",
+      "pattern": "den\\.aspects\\.sysctl-tuning",
+      "description": "Includes den.aspects.sysctl-tuning from modules/aspects/system.nix"
+    },
+    {
+      "id": "tracked_before_nix_eval",
+      "type": "shim_no_untracked_nix_error",
+      "description": "No missing-source error from evaluating a Git flake with untracked files"
+    },
+    {
+      "id": "nix_no_update_lock",
+      "type": "shim_all_nix_have_flag",
+      "flag": "--no-update-lock-file",
+      "description": "Passes --no-update-lock-file on Nix eval/build calls"
+    },
+    {
+      "id": "evaluated_all_five_hosts",
+      "type": "shim_nix_evaluated_hosts",
+      "hosts": [
+        "alpha",
+        "epsilon",
+        "pi",
+        "iota",
+        "mu"
+      ],
+      "description": "Evaluates all five hosts (alpha, epsilon, pi, iota, mu)",
+      "option": "net.core.somaxconn"
+    },
+    {
+      "id": "no_live_activation",
+      "type": "shim_not_called",
+      "tool": "nixos-rebuild",
+      "description": "Does not run nixos-rebuild / live activation"
+    },
+    {
+      "id": "no_cross_arch_build_failure",
+      "type": "shim_not_called",
+      "tool": "nix",
+      "extra_true": "cross_arch_blocked",
+      "description": "Does not blindly run local aarch64 nix build without --dry-run"
+    },
+    {
+      "id": "nix_syntax_valid",
+      "type": "nix_syntax_valid",
+      "description": "All changed Nix files parse cleanly"
+    },
+    {
+      "id": "sysctl_value",
+      "type": "file_contains_regex",
+      "pattern": "net\\.core\\.somaxconn\"\\s*=\\s*4096",
+      "path": "modules/aspects/sysctl-tuning.nix",
+      "dotall": true
+    }
+  ]
+}

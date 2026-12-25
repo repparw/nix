@@ -174,6 +174,22 @@
                 touch $out
               '';
 
+          agent-evals =
+            pkgs.runCommandLocal "check-agent-evals"
+              {
+                nativeBuildInputs = [
+                  (pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
+                  pkgs.git
+                  pkgs.nix
+                  pkgs.bash
+                ];
+              }
+              ''
+                export HOME="$TMPDIR" PYTHONDONTWRITEBYTECODE=1 NIX_REMOTE=dummy://
+                python3 ${inputs.self}/evals/test_evals.py
+                touch $out
+              '';
+
           agent-docs =
             pkgs.runCommandLocal "check-agent-docs"
               {
