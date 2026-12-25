@@ -13,7 +13,7 @@ let
       paths = "${server}/${pkgs.python3.sitePackages}:${pkgs.python3.pkgs.makePythonPath server.propagatedBuildInputs}";
       snapshot = pkgs.runCommand "mcp-nixos-discovery.json" { } ''
         export HOME=$TMPDIR FASTMCP_CHECK_FOR_UPDATES=off PYTHONPATH=${paths}
-        timeout 120 ${python} ${./mcp/discover.py} ${lib.getExe server} > "$out"
+        timeout 240 ${python} ${./mcp/discover.py} ${lib.getExe server} > "$out"
       '';
     in
     pkgs.writeShellScript "mcp-nixos-stdio" ''
@@ -124,7 +124,7 @@ in
         t3code-mcp = pkgs.runCommandLocal "check-t3code-mcp" { } ''
           ${lib.concatMapStringsSep "\n" checkSettings hosts.${system}}
           export HOME=$TMPDIR FASTMCP_CHECK_FOR_UPDATES=off
-          timeout 180 ${lib.getExe pkgs.python3} ${./mcp/test_stdio.py} \
+          timeout 240 ${lib.getExe pkgs.python3} ${./mcp}/test_stdio.py \
             ${lib.getExe pkgs.mcp-nixos} ${lazyNixos pkgs}
           touch "$out"
         '';

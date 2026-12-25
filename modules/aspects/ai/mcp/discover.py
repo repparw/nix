@@ -7,7 +7,7 @@ import sys
 from mcp.shared.version import SUPPORTED_PROTOCOL_VERSIONS
 
 
-def capture(command, version):
+def capture(command, init, probe):
     with subprocess.Popen(
         [command], stdin=subprocess.PIPE, stdout=subprocess.PIPE
     ) as p:
@@ -24,21 +24,15 @@ def capture(command, version):
             assert reply.pop("id") == number and reply["jsonrpc"] == "2.0"
             return reply
 
-        # Codex and Antigravity try the newer protocol before initialize.
-        probe = request("server/discover", {}, 0)
-        assert "error" in probe, (
-            "revisit discovery when the server supports server/discover"
-        )
-        init = request(
-            "initialize",
-            {
-                "protocolVersion": version,
-                "capabilities": {},
-                "clientInfo": {"name": "probe", "version": "1"},
-            },
-            1,
-        )
-        assert init["result"]["protocolVersion"] == version
+        if probe:
+            reply = request("server/discover", probe, 0)
+            assert "error" in reply, (
+                "revisit discovery when server/discover is supported"
+            )
+            snapshot["server/discover"][json.dumps(probe, sort_keys=True)] = reply
+        reply = request("initialize", init, 1)
+        assert reply["result"]["protocolVersion"] == init["protocolVersion"]
+        snapshot["initialize"][json.dumps(init, sort_keys=True)] = reply
         request("notifications/initialized", {}, None)
         replies = {}
         for i, method in enumerate(
@@ -49,13 +43,48 @@ def capture(command, version):
             replies[method] = reply
         p.stdin.close()
         assert not p.stdout.read() and p.wait() == 0
-        return probe, init, replies
+        assert snapshot.setdefault("discovery", replies) == replies
 
 
-snapshot = {"initialize": {}}
+snapshot = {"initialize": {}, "server/discover": {}}
 for version in SUPPORTED_PROTOCOL_VERSIONS:
-    probe, init, replies = capture(sys.argv[1], version)
-    assert snapshot.setdefault("discovery", replies) == replies
-    assert snapshot.setdefault("probe", probe) == probe
-    snapshot["initialize"][version] = init
+    capture(
+        sys.argv[1],
+        {
+            "protocolVersion": version,
+            "capabilities": {},
+            "clientInfo": {"name": "client", "version": "1"},
+        },
+        None,
+    )
+
+# Exercise the observed Codex status, Codex thread and Antigravity handshakes.
+codex = {"name": "codex-mcp-client", "title": "Codex", "version": "1"}
+agy = {"name": "antigravity-client", "version": "1"}
+caps = {"elicitation": {"form": {}, "url": {}}}
+thread = {
+    **caps,
+    "experimental": {"codex/auth-change": {}},
+    "extensions": {"codex/connection-lease": {}},
+}
+for client, version, capabilities in [
+    (codex, "2025-06-18", caps),
+    (codex, "2025-06-18", thread),
+    (agy, "2025-11-25", {**caps, "roots": {"listChanged": True}}),
+]:
+    capture(
+        sys.argv[1],
+        {
+            "protocolVersion": version,
+            "capabilities": capabilities,
+            "clientInfo": client,
+        },
+        {
+            "_meta": {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientCapabilities": capabilities,
+                "io.modelcontextprotocol/clientInfo": client,
+            }
+        },
+    )
 json.dump(snapshot, sys.stdout, sort_keys=True)
