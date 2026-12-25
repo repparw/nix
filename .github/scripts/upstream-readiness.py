@@ -69,15 +69,6 @@ def package_contains(package, repository, merge, revision):
 
 
 def detect(name, lock):
-    if name == "glance-reddit-proxy":
-        pr = api("repos/glanceapp/glance/pulls/1142")
-        if not pr.get("merged"):
-            return "waiting-upstream"
-        revision = pin(lock, "nixpkgs")
-        fixed = package_contains(
-            "glance", "glanceapp/glance", pr["merge_commit_sha"], revision
-        )
-        return "PINNED-READY" if fixed else "merged-not-pinned"
     spec = load_registry().get(name, {})
     if "pr" in spec:
         repo = spec["repo"]
@@ -92,7 +83,14 @@ def detect(name, lock):
             else "merged-not-pinned"
         )
     revision = pin(lock, "nixpkgs")
-    if name == "wpaperd-fix":
+    if name == "glance-reddit-proxy":
+        fixed = package_contains(
+            "glance",
+            "glanceapp/glance",
+            "1cfc5e0e5d355ecf281eacc6bbdf556077383575",
+            revision,
+        )
+    elif name == "wpaperd-fix":
         fixed = package_contains(
             "wpaperd",
             "danyspin97/wpaperd",
