@@ -7,11 +7,12 @@
 let
   catalogWatcher =
     pkgs: ids:
-    lib.concatStringsSep " " [
-      "${lib.getExe pkgs.watchexec} --quiet --shell=none --ignore-nothing"
-      "--watch-non-recursive %h/.t3/caches --debounce=250ms --on-busy-update=queue"
-      (lib.concatMapStringsSep " " (id: "--filter ${id}.json") ids)
-    ];
+    let
+      python = pkgs.python3.withPackages (ps: [ ps.inotify-simple ]);
+    in
+    "${lib.getExe python} ${./t3code-model-watch.py} ${
+      lib.concatMapStringsSep " " (id: "${id}.json") ids
+    }";
 in
 {
   perSystem = { pkgs, ... }: {
@@ -174,7 +175,6 @@ in
           Unit.Description = "Reconcile T3 model visibility";
           Install.WantedBy = [ "default.target" ];
           Service = {
-            ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p %h/.t3/caches";
             ExecStart = "${catalogWatcher pkgs (builtins.attrNames providerInstances)} -- ${modelCommand} --watch";
             Restart = "on-failure";
             RestartSec = 5;
