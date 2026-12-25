@@ -47,22 +47,6 @@ test('the VM runs for persistence, dependencies and the jobs that run it', () =>
   }
 });
 
-test('watcher tests run only for relevant changes', () => {
-  for (const path of [
-    'flake.lock', 'modules/aspects/upstream/watchers.json',
-    '.github/scripts/upstream-publish.py', '.github/scripts/upstream-readiness.test.py', '.github/scripts/upstream_cleanup.py',
-    'modules/aspects/upstream/tasks-org.nix', '.github/workflows/lock-update.yml',
-    '.github/workflows/revision-validation.yml', '.github/scripts/ci-impact.mjs',
-    '.github/scripts/extra-builds.mjs',
-  ]) assert.equal(classifyChanges([path]).runUpstreamTests, true, path);
-  for (const path of [
-    'modules/aspects/gui/niri.nix', 'modules/aspects/services/hermes.nix',
-    '.agents/skills/watch-upstream/SKILL.md', 'docs/runbooks/host-persistence.md',
-  ]) assert.equal(classifyChanges([path]).runUpstreamTests, false, path);
-  assert.equal(classifyChanges(null).runUpstreamTests, true);
-  assert.equal(classifyChanges(['README.md'], 'push').runUpstreamTests, true);
-});
-
 test('OpenTofu validation runs only for relevant changes', () => {
   for (const path of [
     'infra/providers.tf', 'infra/cloudflare/versions.tf', 'infra/router/.terraform.lock.hcl',

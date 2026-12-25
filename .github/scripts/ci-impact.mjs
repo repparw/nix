@@ -8,7 +8,6 @@ const isolated = 'host-persistence-vm';
 
 const full = reason => ({
   runPersistenceVm: true,
-  runUpstreamTests: true,
   runTofu: true,
   checkMatrix: { include: [
     { group: 'lightweight', checks: lightweight },
@@ -31,14 +30,6 @@ const persistenceInputs = new Set([
   '.github/scripts/ci-impact.mjs',
 ]);
 
-// Watcher fixtures are relevant when their own code or the pinned inputs move.
-const affectsUpstream = path =>
-  ['flake.lock', 'flake.nix', 'modules/checks.nix', '.github/scripts/extra-builds.mjs'].includes(path) ||
-  path.startsWith('.github/workflows/') ||
-  path.startsWith('.github/scripts/ci-impact') ||
-  path.startsWith('.github/scripts/upstream') ||
-  path.startsWith('modules/aspects/upstream/');
-
 // OpenTofu validation is relevant when infra modules or CI gating/workflows change.
 const affectsTofu = path =>
   path.startsWith('infra/') ||
@@ -60,7 +51,6 @@ export function classifyChanges(paths, eventName = 'pull_request') {
   if (paths.every(documentationOnly)) {
     return {
       runPersistenceVm: false,
-      runUpstreamTests: false,
       runTofu: false,
       checkMatrix: { include: [{ group: 'documentation', checks: documentation }] },
       reason: 'documentation-only change',
@@ -68,7 +58,6 @@ export function classifyChanges(paths, eventName = 'pull_request') {
   }
   return {
     runPersistenceVm: paths.some(path => persistenceInputs.has(path)),
-    runUpstreamTests: paths.some(affectsUpstream),
     runTofu: paths.some(affectsTofu),
     checkMatrix: full().checkMatrix,
     reason: 'selected by changed paths',
@@ -112,7 +101,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const impact = detect();
   const outputs = [
     `run_persistence_vm=${impact.runPersistenceVm}`,
-    `run_upstream_tests=${impact.runUpstreamTests}`,
     `run_tofu=${impact.runTofu}`,
     `check_matrix=${JSON.stringify(impact.checkMatrix)}`,
   ].join('\n') + '\n';
