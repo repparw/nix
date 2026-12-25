@@ -28,46 +28,6 @@ let
           };
         }
       );
-      fileType = lib.types.coercedTo lib.types.str (file: { inherit file; }) (
-        lib.types.submodule {
-          options = {
-            file = lib.mkOption {
-              type = lib.types.str;
-              description = "Absolute path of the file to persist.";
-            };
-            method = lib.mkOption {
-              type = lib.types.enum [
-                "auto"
-                "symlink"
-              ];
-              default = "auto";
-              description = "Linking method passed to impermanence.";
-            };
-            parentDirectory = lib.mkOption {
-              type = lib.types.nullOr (
-                lib.types.submodule {
-                  options = {
-                    user = lib.mkOption {
-                      type = lib.types.str;
-                      default = "root";
-                    };
-                    group = lib.mkOption {
-                      type = lib.types.nullOr lib.types.str;
-                      default = "root";
-                    };
-                    mode = lib.mkOption {
-                      type = lib.types.str;
-                      default = "0755";
-                    };
-                  };
-                }
-              );
-              default = null;
-              description = "Optional permissions for the parent directory of the persisted file.";
-            };
-          };
-        }
-      );
     in
     {
       key = "modules/aspects/persistence.nix#schema";
@@ -79,7 +39,7 @@ let
           description = "Directories declared by aspects or hosts to persist when host persistence is enabled.";
         };
         files = lib.mkOption {
-          type = lib.types.listOf fileType;
+          type = lib.types.listOf lib.types.str;
           default = [ ];
           description = "Files declared by aspects or hosts to persist when host persistence is enabled.";
         };
@@ -109,14 +69,6 @@ in
           cfg.enable
           && cfg.persistRandomSeed
           && config.fileSystems."/".device != config.fileSystems."/persist".device;
-        toImpermanenceFile =
-          entry:
-          {
-            inherit (entry) file method;
-          }
-          // lib.optionalAttrs (entry.parentDirectory != null) {
-            inherit (entry) parentDirectory;
-          };
         persistence = config.environment.persistence."/persist";
         directories = map (entry: entry.directory) persistence.directories;
         files = map (entry: entry.file) persistence.files;
@@ -232,7 +184,7 @@ in
                 file = randomSeed;
                 method = "symlink";
               }
-              ++ map toImpermanenceFile cfg.files;
+              ++ cfg.files;
           };
 
           sops.age.keyFile = lib.mkIf cfg.enable "/persist/etc/sops/age/keys.txt";

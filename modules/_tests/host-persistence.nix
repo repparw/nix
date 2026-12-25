@@ -16,10 +16,7 @@ let
       ];
     }).config;
   extraDir = "/var/lib/persistence-schema-dir";
-  extraFile = {
-    file = "/var/lib/persistence-schema-test";
-    method = "symlink";
-  };
+  extraFile = "/var/lib/persistence-schema-test";
   withExtra =
     (hosts.pi.extendModules {
       modules = [
@@ -64,8 +61,7 @@ assert require "pi with root and persistence on the same filesystem" (
   sameFs.environment.persistence."/persist".files == [ ]
 ) "persistence must declare no file entries";
 assert require "pi without random seed" (
-  map (entry: { inherit (entry) file method; }) withExtra.environment.persistence."/persist".files
-  == [ extraFile ]
+  map (entry: entry.file) withExtra.environment.persistence."/persist".files == [ extraFile ]
   && lib.any (
     mount: mount.where == extraDir && mount.what == "/persist${extraDir}"
   ) withExtra.systemd.mounts
