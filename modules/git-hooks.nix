@@ -10,7 +10,6 @@
   perSystem =
     { config, pkgs, ... }:
     let
-      commentPython = pkgs.python3.withPackages (ps: [ ps.ast-grep-py ]);
       agentDocsPython = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
       bootstrapMarker = "# Managed by modules/git-hooks.nix: worktree bootstrap";
       shouldInstallBootstrap = "[ ! -e \"$repo_post_checkout\" ] || ${pkgs.lib.getExe pkgs.gnugrep} -qFx ${pkgs.lib.escapeShellArg bootstrapMarker} \"$repo_post_checkout\"";
@@ -66,14 +65,6 @@
               require_serial = true;
               before = [ "write-flake" ];
               raw.stage_fixed = true;
-            };
-            no-new-comments = {
-              enable = true;
-              name = "no-new-comments";
-              entry = "${pkgs.lib.getExe commentPython} ${./scripts/check-staged-comments.py}";
-              language = "system";
-              pass_filenames = false;
-              after = [ "format" ];
             };
             agent-docs = {
               enable = true;

@@ -41,7 +41,7 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           EXTRA_BUILDS_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.extra_builds || '' }}
         run: node .github/scripts/extra-builds.mjs
-      - name: Annotate new comments and summarize test changes
+      - name: Summarize test changes
         if: github.event_name == 'pull_request'
         continue-on-error: true
         timeout-minutes: 1
