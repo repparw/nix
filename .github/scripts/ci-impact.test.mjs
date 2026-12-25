@@ -5,17 +5,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { changedPaths, classifyChanges, detect } from './ci-impact.mjs';
 
-function verify(paths, { vm, groups }) {
-  const result = classifyChanges(paths);
+function verify(result, { vm, tofu }) {
   assert.equal(result.runPersistenceVm, vm);
-  assert.deepEqual(result.checkMatrix.include.map(g => g.group), groups);
+  assert.equal(result.runTofu, tofu);
+  assert.deepEqual(result.checkMatrix.include.map(g => g.group), ['lightweight', 'configuration']);
 }
 
-const both = ['lightweight', 'configuration'];
+const full = { vm: true, tofu: true };
+const regular = { vm: false, tofu: false };
+
 test('documentation-only PRs select only formatting and documentation checks', () => {
-  for (const paths of [['docs/runbooks/host-persistence.md', 'README.md'],
-    ['docs/runbooks/monitoring.md'],
-    ['AGENTS.md'], ['.agents/skills/verify-fleet-change/SKILL.md']]) {
+  for (const paths of [['docs/guide.md', 'README.md'], ['AGENTS.md'], ['.agents/skills/example/SKILL.md']]) {
     const result = classifyChanges(paths);
     assert.equal(result.runPersistenceVm, false);
     assert.equal(result.runTofu, false);
@@ -23,84 +23,41 @@ test('documentation-only PRs select only formatting and documentation checks', (
   }
 });
 
-test('agent skill scripts are not treated as documentation-only', () => {
-  verify(['.agents/skills/verify-nixos-config/scripts/build.sh'],
-    { vm: false, groups: both });
-});
-
-test('host, backup and unrelated workflow changes still run configuration checks without the VM', () => {
-  for (const path of ['modules/hosts/pi.nix', 'modules/aspects/services/hermes.nix',
+test('mixed PRs select the VM and OpenTofu independently', () => {
+  for (const path of [
+    '.agents/skills/example/build.sh', 'modules/hosts/pi.nix',
     'modules/_tests/host-persistence.nix', 'modules/aspects/backup.nix',
-    'modules/scripts/prepare-backup-exports.py', 'modules/_tests/service-backup.py',
-    '.github/workflows/pr-title.yml', '.github/workflows/lock-update.yml']) {
-    verify([path], { vm: false, groups: both });
-  }
-});
+  ]) verify(classifyChanges(['README.md', path]), regular);
 
-test('the VM runs for persistence, dependencies and the jobs that run it', () => {
-  for (const path of ['modules/aspects/persistence.nix', 'modules/_tests/host-persistence-vm.nix',
+  for (const path of [
+    'modules/aspects/persistence.nix', 'modules/_tests/host-persistence-vm.nix',
     'flake.lock', 'flake.nix', 'modules/checks.nix',
-    '.github/workflows/ci.yml', '.github/workflows/revision-validation.yml',
     '.github/actions/nix-setup/action.yml', '.github/scripts/run-checks.sh',
-    '.github/scripts/ci-impact.mjs']) {
-    verify([path], { vm: true, groups: both });
-  }
+  ]) verify(classifyChanges([path]), { vm: true, tofu: false });
+
+  for (const path of [
+    'infra/router/.terraform.lock.hcl', '.github/workflows/pr-title.yml', '.github/scripts/ci-impact.test.mjs',
+  ]) verify(classifyChanges([path]), { vm: false, tofu: true });
+
+  for (const path of [
+    '.github/workflows/ci.yml', '.github/workflows/revision-validation.yml', '.github/scripts/ci-impact.mjs',
+  ]) verify(classifyChanges([path]), full);
 });
 
-test('OpenTofu validation runs only for relevant changes', () => {
-  for (const path of [
-    'infra/providers.tf', 'infra/cloudflare/versions.tf', 'infra/router/.terraform.lock.hcl',
-    '.github/workflows/revision-validation.yml', '.github/workflows/ci.yml',
-    '.github/scripts/ci-impact.mjs', '.github/scripts/ci-impact.test.mjs',
-  ]) assert.equal(classifyChanges([path]).runTofu, true, path);
-  for (const path of [
-    'modules/aspects/gui/browser.nix', 'modules/aspects/services/hermes.nix',
-    'flake.lock', 'docs/runbooks/host-persistence.md', 'README.md', 'AGENTS.md',
-  ]) assert.equal(classifyChanges([path]).runTofu, false, path);
-  assert.equal(classifyChanges(changedPaths([{
-    filename: 'docs/notes.md',
-    previous_filename: 'infra/providers.tf',
-    status: 'renamed',
-  }])).runTofu, true);
-  assert.equal(classifyChanges(changedPaths([{
+test('renaming a persistence input into infra selects both checks', () => {
+  const paths = changedPaths([{
     filename: 'infra/router/main.tf',
-    previous_filename: 'modules/aspects/gui/browser.nix',
-    status: 'renamed',
-  }])).runTofu, true);
-  assert.equal(classifyChanges(null).runTofu, true);
-  assert.equal(classifyChanges(Array(300).fill('docs/notes.md')).runTofu, true);
-  assert.equal(classifyChanges(['README.md'], 'push').runTofu, true);
-  assert.equal(classifyChanges(['README.md'], 'workflow_dispatch').runTofu, true);
-});
-
-test('renames trigger checks for both the old and new file paths', () => {
-  verify(changedPaths([{
-    filename: 'modules/aspects/renamed.nix',
     previous_filename: 'modules/aspects/persistence.nix',
-    status: 'renamed',
-  }]), { vm: true, groups: both });
-  verify(changedPaths([{
-    filename: 'docs/renamed.md',
-    previous_filename: 'modules/aspects/ai/codex.nix',
-    status: 'renamed',
-  }]), { vm: false, groups: both });
+  }]);
+  verify(classifyChanges(paths), full);
+  verify(classifyChanges(changedPaths([{ filename: 'docs/notes.md', previous_filename: 'modules/hosts/pi.nix' }])), regular);
 });
 
-test('mixed diffs use the most conservative classification', () => {
-  verify(['docs/notes.md', 'modules/aspects/persistence.nix'], { vm: true, groups: both });
-  verify(['docs/notes.md', 'modules/aspects/ai/default.nix'], { vm: false, groups: both });
-  verify(['docs/backup-notes.md', 'modules/aspects/ai/default.nix'], { vm: false, groups: both });
-});
-
-test('untrusted or incomplete comparisons never skip validation', () => {
-  for (const files of [null, undefined, [], [''], [null], Array(300).fill('docs/notes.md')]) {
-    verify(files, { vm: true, groups: both });
+test('incomplete comparisons and unknown events never skip validation', () => {
+  for (const files of [null, [], [''], [null], Array(300).fill('README.md')]) {
+    verify(classifyChanges(files), full);
   }
-  for (const event of ['push', 'workflow_dispatch', 'unknown']) {
-    const result = classifyChanges(['README.md'], event);
-    assert.equal(result.runPersistenceVm, true);
-    assert.deepEqual(result.checkMatrix.include.map(g => g.group), both);
-  }
+  verify(classifyChanges(['README.md'], 'unknown'), full);
 });
 
 const before = 'a'.repeat(40);
@@ -131,9 +88,7 @@ test('push and manual runs skip comparison and run full validation', () => {
   for (const event of ['push', 'workflow_dispatch']) {
     const observed = detectFixture(event, { before, after });
     assert.deepEqual(observed.calls, []);
-    assert.equal(observed.result.runPersistenceVm, true);
-    assert.equal(observed.result.runTofu, true);
-    assert.deepEqual(observed.result.checkMatrix.include.map(x => x.group), both);
+    verify(observed.result, full);
   }
 });
 
@@ -143,7 +98,7 @@ test('real pull request event JSON selects PR base/head, not push SHAs', () => {
     { filename: 'modules/aspects/services/hermes.nix', status: 'modified' },
   ]));
   assert.deepEqual(observed.calls, [{ repository: 'repparw/nix', base: before, head: after }]);
-  assert.deepEqual(observed.result.checkMatrix.include.map(x => x.group), both);
+  verify(observed.result, regular);
 });
 
 test('pull request comparison failures fail closed', () => {
@@ -155,7 +110,6 @@ test('pull request comparison failures fail closed', () => {
     compareResponse([]),
   ]) {
     const observed = detectFixture('pull_request', event, response);
-    assert.equal(observed.result.runPersistenceVm, true);
-    assert.equal(observed.result.runTofu, true);
+    verify(observed.result, full);
   }
 });

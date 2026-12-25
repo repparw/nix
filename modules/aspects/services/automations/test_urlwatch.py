@@ -60,7 +60,8 @@ class ServiceTest(unittest.TestCase):
             json.dumps([self.firmware, self.release, *extra])
         )
         # urlwatch orders cached versions by whole seconds.
-        time.sleep(1.01)
+        if (self.state / "cache.db").exists():
+            time.sleep(1 - time.time() % 1)
         result = subprocess.run(
             ["urlwatch-automations", self.state, self.discord],
             cwd=self.state,
