@@ -4,7 +4,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
+from urllib.error import HTTPError
 
 source = (
     Path(sys.argv.pop(1))
@@ -103,6 +104,21 @@ class WorkTimerTests(unittest.TestCase):
         s = timer.transition(s, "work-toggle", t0 + timer.SHIFT_SECONDS + 20)
         self.assertTrue(s["midday_cued"])
         self.assertFalse(s["midday_visible"])
+
+    def test_missing_presence_bucket_keeps_first_heartbeat(self):
+        bucket = f"/api/0/buckets/aw-watcher-presence_{timer.socket.gethostname()}"
+        pulse = f"{bucket}/heartbeat?pulsetime=25"
+        missing = HTTPError(pulse, 404, "Not Found", {}, None)
+        with patch(
+            "urllib.request.urlopen", side_effect=[missing, DEFAULT, DEFAULT]
+        ) as send:
+            self.assertTrue(timer.heartbeat({"status": "present"}))
+        requests = [call.args[0] for call in send.call_args_list]
+        self.assertEqual(
+            [(r.get_method(), r.selector) for r in requests],
+            [("POST", pulse), ("POST", bucket), ("POST", pulse)],
+        )
+        self.assertEqual(requests[0].data, requests[2].data)
 
     def test_presence_signals_and_precedence(self):
         for sig, expected in [
