@@ -151,12 +151,17 @@
           run ${modelCommand}
         '';
 
-        # T3 refreshes provider catalogs. Reapply the cached scores when the available models change.
-        systemd.user.paths.t3code-model-visibility = {
-          Unit.Description = "Watch T3 model catalogs";
-          Path.PathChanged = map (id: "%h/.t3/caches/${id}.json") (builtins.attrNames providerInstances);
-          Install.WantedBy = [ "default.target" ];
+        # Health probes rewrite the same files as model changes. A burst of
+        # path activations can hit systemd's start limit and stop updates.
+        systemd.user.timers.t3code-model-visibility = {
+          Unit.Description = "Periodically reconcile T3 model visibility";
+          Timer = {
+            OnActiveSec = "1min";
+            OnCalendar = "*:0/15";
+          };
+          Install.WantedBy = [ "timers.target" ];
         };
+
         systemd.user.services.t3code-model-visibility = {
           Unit = {
             Description = "Reconcile T3 model visibility";
