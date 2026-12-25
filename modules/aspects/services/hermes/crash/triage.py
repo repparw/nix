@@ -1,13 +1,8 @@
 """Validated host-side crash ingress for Hermes research."""
 
-import argparse
-import json
-import os
-from pathlib import Path
 import re
-import sys
 
-from event_ingest import decode_event, ingest_event
+from event_ingest import decode_event, ingest_event, run_cli, validate_envelope
 
 MAX_BYTES = 32768
 REQUIRED = {
@@ -26,26 +21,13 @@ OPTIONAL = {"unit", "frame_signature"}
 
 
 def validate(event):
-    if not isinstance(event, dict) or not REQUIRED <= event.keys():
-        raise ValueError("missing event fields")
-    if event.keys() - REQUIRED - OPTIONAL:
-        raise ValueError("unknown event fields")
-    if type(event["schema_version"]) is not int or event["schema_version"] != 1:
-        raise ValueError("unsupported event schema")
-    if not isinstance(event["host"], str) or event["host"] not in {
-        "alpha",
-        "pi",
-        "epsilon",
-    }:
-        raise ValueError("unknown host")
-    for field, pattern in [
-        ("event_id", r"[0-9a-f]{64}"),
-        ("boot_id", r"(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"),
-    ]:
-        if not isinstance(event[field], str) or not re.fullmatch(pattern, event[field]):
-            raise ValueError("invalid event identity")
+    validate_envelope(event, REQUIRED, OPTIONAL)
+    if not isinstance(event["boot_id"], str) or not re.fullmatch(
+        r"(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})",
+        event["boot_id"],
+    ):
+        raise ValueError("invalid event identity")
     for field, low, high in [
-        ("timestamp_us", 1, 2**63 - 1),
         ("pid", 1, 2**31 - 1),
         ("uid", 0, 2**32 - 1),
         ("signal", 1, 64),
@@ -87,24 +69,5 @@ def ingest(home, raw):
     return ingest_event(home, raw, "crash", decode)
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["ingest"])
-    parser.add_argument("--home", type=Path)
-    args = parser.parse_args()
-    home = args.home or Path(
-        os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))
-    )
-    os.umask(0o077)
-    result = ingest(home, sys.stdin.buffer.read(MAX_BYTES + 1))
-    print(json.dumps(result, sort_keys=True))
-
-
 if __name__ == "__main__":
-    try:
-        main()
-    except (ValueError, OSError, UnicodeError) as error:
-        # Metadata can be attacker-controlled; do not include raw values,
-        # tracebacks or arbitrary local filesystem contents in logs.
-        print(json.dumps({"error": type(error).__name__}), file=sys.stderr)
-        raise SystemExit(1)
+    run_cli(ingest, MAX_BYTES)

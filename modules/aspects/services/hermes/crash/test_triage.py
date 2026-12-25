@@ -54,10 +54,10 @@ class CrashIngestTests(unittest.TestCase):
 
         try:
             with (
-                patch.object(triage.os, "geteuid", return_value=0),
-                patch.object(triage.os, "setgroups"),
-                patch.object(triage.os, "setgid"),
-                patch.object(triage.os, "setuid", side_effect=lose_access),
+                patch.object(os, "geteuid", return_value=0),
+                patch.object(os, "setgroups"),
+                patch.object(os, "setgid"),
+                patch.object(os, "setuid", side_effect=lose_access),
             ):
                 result = triage.ingest(home, json.dumps(event()).encode())
             self.assertEqual(result, {"event_id": "a" * 64})

@@ -1,13 +1,20 @@
 """Shared durable intake for validated Hermes fleet events.
 
-The source-specific ingest modules own validation and namespace selection.
-This module owns the byte limit, unprivileged receipt storage, and exact-ID ACK.
+The source-specific ingest modules own payload validation and namespace selection.
+This module owns the fleet host set, envelope validation, byte limit, CLI entrypoint,
+atomic writes, unprivileged receipt storage, and exact-ID ACK.
 """
 
+import argparse
 import json
 import os
 from pathlib import Path
+import re
 import secrets
+import sys
+import tempfile
+
+HOSTS = frozenset({"alpha", "pi", "epsilon"})
 
 
 def _fsync_dir(path):
@@ -16,6 +23,29 @@ def _fsync_dir(path):
         os.fsync(directory)
     finally:
         os.close(directory)
+
+
+def validate_envelope(event, required, optional=()):
+    required_keys = set(required)
+    optional_keys = set(optional)
+    if not isinstance(event, dict) or not required_keys <= event.keys():
+        raise ValueError("missing event fields")
+    if event.keys() - required_keys - optional_keys:
+        raise ValueError("unknown event fields")
+    if type(event["schema_version"]) is not int or event["schema_version"] != 1:
+        raise ValueError("unsupported event schema")
+    if not isinstance(event["host"], str) or event["host"] not in HOSTS:
+        raise ValueError("unknown host")
+    if not isinstance(event["event_id"], str) or not re.fullmatch(
+        r"[0-9a-f]{64}", event["event_id"]
+    ):
+        raise ValueError("invalid event identity")
+    if (
+        type(event["timestamp_us"]) is not int
+        or not 1 <= event["timestamp_us"] <= 2**63 - 1
+    ):
+        raise ValueError("invalid timestamp")
+    return event
 
 
 def decode_event(raw, max_bytes, validate):
@@ -33,12 +63,45 @@ def decode_event(raw, max_bytes, validate):
     return validate(json.loads(raw, object_pairs_hook=pairs))
 
 
-def private_dir(path):
-    path.mkdir(mode=0o700, exist_ok=True)
+def private_dir(path, parents=False):
+    path.mkdir(mode=0o700, parents=parents, exist_ok=True)
     if path.is_symlink() or not path.is_dir():
         raise ValueError("invalid private directory")
     os.chmod(path, 0o700)
     _fsync_dir(path.parent)
+
+
+def atomic_write(path, payload):
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".staged-")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(json.dumps(payload, sort_keys=True).encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+        _fsync_dir(path.parent)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def run_cli(ingest_fn, max_bytes):
+    try:
+        parser = argparse.ArgumentParser()
+        parser.add_argument("mode", choices=["ingest"])
+        parser.add_argument("--home", type=Path)
+        args = parser.parse_args()
+        home = args.home or Path(
+            os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))
+        )
+        os.umask(0o077)
+        result = ingest_fn(home, sys.stdin.buffer.read(max_bytes + 1))
+        print(json.dumps(result, sort_keys=True))
+    except (ValueError, OSError, UnicodeError) as error:
+        # Metadata can be attacker-controlled; do not include raw values,
+        # tracebacks or arbitrary local filesystem contents in logs.
+        print(json.dumps({"error": type(error).__name__}), file=sys.stderr)
+        raise SystemExit(1)
 
 
 def ingest_event(home, raw, namespace, decode):
