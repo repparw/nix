@@ -12,7 +12,6 @@
 
         hardware.bluetooth.enable = true;
 
-        # Required by home-manager's dconf module for the blueman settings below.
         programs.dconf.enable = true;
 
         services = {

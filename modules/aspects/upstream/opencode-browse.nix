@@ -1,6 +1,5 @@
 { ... }:
 {
-  # Track the source build from NixOS/nixpkgs#585097 until it reaches the fleet pin.
   den.aspects.ai.provides.browse-desktop.nixos.nixpkgs.overlays = [
     (
       final: prev:
@@ -30,15 +29,12 @@
             sourceRoot = "${finalAttrs.src.name}/rust";
             cargoHash = "sha256-YNt+tMgSGua4dGsxd6gpw/jK5HfEtQdLgS/rhBx/wQA=";
 
-            # The integration suites launch real browsers and exercise self-updates.
             checkType = "debug";
             cargoTestFlags = [
               "--lib"
               "--bins"
             ];
             preCheck = ''
-              # The Linux relay test distinguishes true from false by inode. Both link
-              # to the same multicall executable in nixpkgs.
               mkdir -p "$TMPDIR/test-bin"
               cp "$(type -P true)" "$TMPDIR/test-bin/true"
               export PATH="$TMPDIR/test-bin:$PATH"
@@ -50,7 +46,6 @@
               jq
             ];
 
-            # Nix owns updates; do not let the upstream updater replace this binary.
             postFixup = ''
               wrapProgram "$out/bin/browse" --set OPENCODE_BROWSER_AUTO_UPDATE off
             '';

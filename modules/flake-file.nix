@@ -15,6 +15,7 @@ _: {
         ];
         settings = {
           on-unmatched = "info";
+          formatter.no-comments = import ./_no-comments.nix { inherit pkgs; };
           formatter.nixfmt = {
             command = "nixfmt";
             includes = [ "*.nix" ];

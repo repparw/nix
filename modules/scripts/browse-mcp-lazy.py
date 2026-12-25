@@ -77,8 +77,6 @@ def launch_helium(helium, systemd_run):
         )
         return
 
-    # Some MCP clients strip the display and session bus variables. The user
-    # manager already has the active desktop's environment.
     subprocess.run(
         [systemd_run, "--user", "--quiet", "--collect", "--service-type=exec", helium],
         env={**os.environ, "XDG_RUNTIME_DIR": runtime_dir()},
@@ -98,8 +96,6 @@ def ensure_browser(browse, helium, profile_dir, systemd_run):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if connected(browse):
             return
-        # Start the relay before checking Helium so an already-running
-        # browser can reconnect and a newly launched one finds it listening.
         try:
             subprocess.run(
                 [browse, "tabs"],

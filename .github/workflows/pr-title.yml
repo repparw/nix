@@ -15,25 +15,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      # The standalone title check must not evaluate the entire fleet flake.
-      # No repo-level convco config exists, so it needs no checkout.
-      # Keep this at the same Convco version as pkgs.convco in the local hook.
       - name: Validate the squash commit title
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
-          # The lock updater's subject is also exempt in the local commit hook.
           if test "$PR_TITLE" = 'flake.lock: Update'; then
             exit 0
           fi
           set -euo pipefail
-          # Convco requires a Git repository at '.' even when no config file exists.
           git init -q .
           archive="$RUNNER_TEMP/convco.tar.gz"
           curl --fail --silent --show-error --location --retry 3 \
             'https://github.com/convco/convco/releases/download/v0.7.2/convco-x86_64-unknown-linux-musl.tar.gz' \
             --output "$archive"
-          # Digest from the GitHub v0.7.2 release asset, not the PR.
           printf '%s  %s\n' 'f9cfad24af372018f4b8d430cf86d1b7b9b36fcb7e1db5dd30c54b2eed7dde75' "$archive" \
             | sha256sum --check --status
           mkdir -p "$RUNNER_TEMP/convco"

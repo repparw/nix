@@ -52,7 +52,6 @@
           ];
         };
 
-        # Keep window titles and idle events on the local loopback server.
         systemd.user.services.activitywatch-wayland = {
           Unit = {
             Description = "ActivityWatch Wayland window and idle watcher";

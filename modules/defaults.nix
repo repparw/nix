@@ -3,8 +3,6 @@
   den = {
     schema.user.classes = lib.mkDefault [ "homeManager" ];
 
-    # Opt in to Den v0.20's scoped user content semantics. Explicit
-    # cross-scope providers below preserve intended host settings.
     migrations.user-host-content.acknowledged = true;
 
     schema.host.includes = [
@@ -13,7 +11,6 @@
       den.aspects.networking
       den.aspects.secrets
       den.aspects.persistence._.schema
-      # Every host participates in auto-upgrade, unit state, and service discovery.
       den.aspects.fleet-unit-state
       den.aspects.auto-upgrade
       den.aspects.service-host
@@ -28,9 +25,6 @@
       ];
 
       nixos.system.stateVersion = "26.05";
-      # Upstream moved nspawn container autoStart to machines.target; a
-      # plain host never activates it, so containers silently die on the
-      # first switch after the bump. Pull it into the boot chain.
       nixos.systemd.targets.machines.wantedBy = [ "multi-user.target" ];
       homeManager.home.stateVersion = "26.05";
 

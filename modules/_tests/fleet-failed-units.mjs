@@ -29,7 +29,6 @@ test('snapshot reads live failed units only and record persists only backup succ
     let r = f.run(join(source, 'record.sh'), ['backup.service'], { SERVICE_RESULT: 'exit-code' });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(existsSync(join(f.evidence, 'backup.service')), false);
-    // Stale failure marker files on disk are ignored by snapshot.sh.
     writeFileSync(join(f.evidence, 'retired.service'), '2026-01-01T00:00:00Z exit-code\n');
     r = f.run(join(source, 'snapshot.sh')); assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, '');
     f.set('live', 'z.service loaded failed failed description\na.service loaded failed failed description\n');

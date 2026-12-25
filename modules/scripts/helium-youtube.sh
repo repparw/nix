@@ -1,8 +1,4 @@
 # shellcheck shell=bash
-# Owns the dedicated YouTube Helium --app window. Always launches with
-# --app=https://www.youtube.com so its Wayland app-id stays
-# chrome-www.youtube.com__-Default (niri rule + ndrop matching), and
-# navigates later watch URLs in place over CDP (--remote-debugging-port=0).
 set -euo pipefail
 
 profile_dir="${XDG_CONFIG_HOME:-$HOME/.config}/helium-youtube"

@@ -3,14 +3,8 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-// Caller-side policy for generic extra builds. revision-validation only
-// executes the JSON this planner emits; automation branch names and the
-// native package attributes are translated here, not in the reusable workflow.
 const runners = new Set(['ubuntu-24.04', 'ubuntu-24.04-arm']);
 
-// Build the fleet's selected, patched Hermes derivations natively on each
-// target architecture (Epsilon's server package on aarch64-linux and
-// Alpha's desktop package on x86_64-linux), not stubbed NixOS toplevels.
 const hermesBuilds = [
   {
     name: 'hermes-epsilon-server',
@@ -78,8 +72,6 @@ export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged 
       });
     }
   }
-  // Host evaluation uses stubs. Build the real packages when a pin can
-  // replace a fallback or a PR changes or deletes a workaround.
   const packagesChanged = inputChanged('nixpkgs') || paths.some(path => path.startsWith('modules/aspects/upstream/'));
   const arm = [];
   if (packagesChanged) {

@@ -23,6 +23,13 @@ Review the full plan even with `prevent_destroy`. Removing the declaration
 also removes the guard. Apply only the approved plan and verify a clean
 follow-up plan.
 
+## Mu exit node
+
+Keep [Mu’s forwarding filter](../modules/hosts/mu.nix) when changing Tailscale
+routing. Tailscale accepts forwarded traffic from the tailnet. The separate
+filter prevents exit clients from reaching private networks and OCI instance
+metadata through Mu.
+
 ## Recovering state
 
 If `~/Projects/nix/infra/terraform.tfstate` is missing or suspect, stop.

@@ -1,6 +1,3 @@
--- Minimal Neovim for reading diffs and editing Markdown.
--- Plugins are installed by neovim.nix; this file only configures them.
-
 vim.g.mapleader = " "
 vim.g.maplocalleader = " "
 vim.g.have_nerd_font = true
@@ -29,7 +26,6 @@ o.undofile = true
 o.conceallevel = 1
 o.swapfile = false
 
--- Treesitter highlighting for every filetype that has a parser.
 vim.api.nvim_create_autocmd("FileType", {
   callback = function(args)
     pcall(vim.treesitter.start, args.buf)
@@ -76,7 +72,6 @@ end
 
 local map = vim.keymap.set
 
--- nixd only, for jumping around Nix code. Config comes from nvim-lspconfig.
 vim.lsp.enable("nixd")
 vim.api.nvim_create_autocmd("LspAttach", {
   callback = function(args)
@@ -87,7 +82,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
 })
 vim.diagnostic.config({ virtual_lines = { current_line = true } })
 
--- <C-p>: files and live grep in one picker.
 map("n", "<C-p>", function()
   local file_source = "files"
   if vim.fn.system("git rev-parse --is-inside-work-tree"):find("true") then
@@ -150,29 +144,24 @@ map("n", "<leader><space>", function() Snacks.picker.resume() end, { desc = "Res
 map("n", "<C-q>", "<cmd>cw<CR>", { desc = "Toggle quickfix window" })
 map("n", "<C-l>", "<cmd>lw<CR>", { desc = "Toggle location window" })
 
--- Centre the cursor after scrolling.
 map("n", "<C-d>", "<C-d>zz")
 map("n", "<C-u>", "<C-u>zz")
 map("n", "<C-f>", "<C-f>zz")
 map("n", "<C-b>", "<C-b>zz")
 
--- Deleting or changing text doesn't overwrite the unnamed register.
 map("n", "x", '"_x')
 map("n", "X", '"_X')
 map("n", "s", '"_s')
 map("n", "c", '"_c')
 
--- System clipboard.
 map("n", "<leader>p", '"+p', { desc = "Paste from clipboard" })
 map({ "n", "v" }, "<leader>y", '"+y', { desc = "Yank to clipboard" })
 map("n", "<leader>Y", '"+Y', { desc = "Yank lines to clipboard" })
 map("n", "Y", "y$", { desc = "[Y]ank to end of line", silent = true })
 
--- Move by display line unless a count is given.
 map("n", "j", "v:count == 0 ? 'gj' : 'j'", { expr = true })
 map("n", "k", "v:count == 0 ? 'gk' : 'k'", { expr = true })
 
--- Move the selection up or down.
 map("v", "J", ":m '>+1<CR>gv=gv", { silent = true })
 map("v", "K", ":m '<-2<CR>gv=gv", { silent = true })
 

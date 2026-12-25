@@ -104,6 +104,11 @@ Look under `persist/.restic-home-snapshots/<job>/repparw/` and the sibling
 Older archives pair `home/repparw/` with standalone SQLite exports under
 `run/home-state-backup/offsite/`. Never mix journals with those exports.
 
+For [T3 Code](../../modules/aspects/ai/t3code.nix), recover the thread database
+and attachments from the same snapshot. Start a fresh provider session and
+sign in again as needed. Recovering thread history does not require restoring
+provider sessions or login files.
+
 ## Restore the OpenTofu state
 
 Under [Alpha's archived home](#recover-alpha-home-files), check the affected

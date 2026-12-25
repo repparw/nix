@@ -63,11 +63,6 @@ in
           fi
         '';
       };
-      # Moonshine runs this as ExecStopPost on the session's transient unit,
-      # whose environment is built by Moonshine itself and does not promise
-      # DBUS_SESSION_BUS_ADDRESS. So pin it before starting the user unit:
-      # without it systemctl --user silently talks to no bus and the restore
-      # never happens.
       steam-restore-trigger = pkgs.writeShellApplication {
         name = "steam-restore-trigger";
         runtimeInputs = [ pkgs.systemd ];

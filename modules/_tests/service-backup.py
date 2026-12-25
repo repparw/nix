@@ -224,7 +224,6 @@ else:
         self.database.execute("INSERT INTO messages VALUES ('new record')")
         self.database.commit()
 
-        # Sorted after hass, so the new Home Assistant snapshot is already staged.
         broken = self.source / "jobs.db"
         broken.write_bytes(export.SQLITE_HEADER + b"invalid database" * 20)
         with self.assertRaises(subprocess.CalledProcessError):

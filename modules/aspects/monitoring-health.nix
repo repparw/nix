@@ -28,7 +28,6 @@
               if private then "https://${services.bridgePrefix}.1${service.healthcheck}" else site.check-url;
           }
           // lib.optionalAttrs private {
-            # Blackbox uses hostname for both TLS SNI and the HTTP Host header.
             __param_hostname = "${service.hostname}.${services.domain}";
             instance = site.check-url;
           }

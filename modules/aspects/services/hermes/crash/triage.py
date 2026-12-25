@@ -104,7 +104,5 @@ if __name__ == "__main__":
     try:
         main()
     except (ValueError, OSError, UnicodeError) as error:
-        # Metadata can be attacker-controlled; do not include raw values,
-        # tracebacks or arbitrary local filesystem contents in logs.
         print(json.dumps({"error": type(error).__name__}), file=sys.stderr)
         raise SystemExit(1)

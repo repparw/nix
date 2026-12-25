@@ -1,17 +1,7 @@
 { ... }:
 let
-  # Stylix has no Miniflux target and Miniflux's built-in themes are embedded
-  # in the binary, so the Stylix palette is applied through the per-user
-  # Custom CSS (users.stylesheet) instead of a package patch: no Miniflux
-  # rebuild and no API credential to provision. Epsilon runs Miniflux
-  # without the style aspect, so the scheme and font name come from the
-  # shared helper that modules/aspects/style.nix feeds to Stylix rather than
-  # through config.lib.stylix.colors.
   style = import ../_style.nix;
 
-  # Generated from the base16 scheme; also usable verbatim as a paste into
-  # Miniflux Settings > Custom CSS. Only variables are overridden, so the
-  # stock Dark - Sans Serif layout stays underneath.
   mkStylixCss =
     pkgs:
     pkgs.runCommand "miniflux-stylix.css"
@@ -38,8 +28,6 @@ let
           < ${./miniflux/stylix.css} > "$out"
       '';
 
-  # Writes the generated stylesheet into users.stylesheet. Peer auth as the
-  # miniflux OS/db user is the same path the backup job uses for pg_dump.
   mkApplyStylixTheme =
     pkgs:
     pkgs.writeShellApplication {
@@ -170,9 +158,6 @@ in
           };
           extraConfig = lib.mkMerge [
             {
-              # The cluster was initdb'd on the host with en_IE.UTF-8; without that
-              # locale inside the container every connection fails with "database
-              # locale is incompatible" and postgresql-setup grinds until timeout.
               i18n.defaultLocale = "en_IE.UTF-8";
               i18n.extraLocaleSettings.LC_MONETARY = "es_AR.UTF-8";
               i18n.supportedLocales = [
@@ -226,9 +211,6 @@ in
             css=${mkStylixCss pkgs}
             test -s "$css"
 
-            # Every variable upstream defines for the dark theme must be
-            # overridden, so a Miniflux CSS update cannot silently leave a
-            # stock color behind.
             dark=${pkgs.miniflux.src}/internal/ui/static/css/dark.css
             for var in $(grep -o -- '--[a-z0-9-]*' "$dark" | sort -u); do
               if ! grep -Eq -- "(^|[[:space:]])$var:" "$css"; then

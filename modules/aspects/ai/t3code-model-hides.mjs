@@ -8,8 +8,6 @@ const base = join(homedir(), ".t3");
 const byQuality = (a, b) => b.quality - a.quality || a.cost - b.cost ||
   b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
 
-// For a flat rate keep the two best scores. Otherwise maximize the area
-// covered by two points on the quality vs log token-price frontier.
 function selectPicks(eligible, minQ, maxCost) {
   if (eligible.length < 2) return eligible;
   const sorted = eligible.sort((a, b) => a.cost - b.cost || byQuality(a, b));
@@ -61,7 +59,6 @@ async function metadata() {
     get("https://openrouter.ai/api/v1/models"),
     get("https://models.dev/api.json"),
   ]);
-  // Never mix indexes or assign a bare name shared by different publishers.
   const scores = Object.create(null);
   for (const { id, canonical_slug: slug, benchmarks } of data) {
     const quality = benchmarks?.artificial_analysis?.intelligence_index;
@@ -75,7 +72,6 @@ async function metadata() {
       else if (!prior || prior.date < date) scores[key] = { name, quality, date };
     }
   }
-  // Use the listed route's own USD per million tokens, including free tiers.
   const costs = {};
   for (const [provider, catalog] of Object.entries(providers)) {
     for (const [id, { cost }] of Object.entries(catalog.models ?? {})) {
@@ -127,7 +123,6 @@ function plan(policy, catalogs, { scores, costs }) {
   selected.sort(byQuality);
   const best = selected.find(m => m.kind === "subscription");
   if (best) roles.frontier = { instanceId: best.instance, model: best.id };
-  // Preferences only. The v1 workflow independently verifies current zero pricing.
   const free = selected.filter(m => m.kind === "free").map(m => m.id);
   if (free.length) roles["free-preference"] = free;
   return { picks, decisions, roles };
@@ -151,7 +146,6 @@ async function main(args) {
       console.warn("Skipping T3 cache:", error.message);
     }
   }
-  // Health and usage probes also rewrite provider caches. Only react to model changes.
   const changed = Object.keys(catalogs).filter(id =>
     !watch || !isDeepStrictEqual(last.catalogs?.[id], catalogs[id]));
   if (watch && !changed.length) return;

@@ -38,8 +38,6 @@
         cores = lib.mkDefault 1;
       };
 
-      # The removable GRUB entry needs no NVRAM writes, which OCI VMs
-      # do not persist across stop/start.
       boot.loader = {
         efi.efiSysMountPoint = lib.mkDefault "/boot/efi";
         grub = {

@@ -1,11 +1,4 @@
 # shellcheck shell=bash
-# Exit 0 when a staged kernel, kernel modules or initrd differs from the
-# running boot (reboot pending), 1 when both sides match (converged), and 2
-# when either side cannot be determined. The same predicate as
-# system.autoUpgrade.allowReboot: switch-to-configuration already activated
-# userspace, so only the boot chain decides whether a reboot is owed.
-#
-# The health collector and headless reboot sequence share this predicate.
 usage="usage: fleet-reboot-required [--booted DIR] [--staged DIR]"
 
 booted=/run/booted-system

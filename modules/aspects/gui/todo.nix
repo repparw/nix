@@ -12,7 +12,6 @@
       }:
       let
         caldavList = "https://leo.it.tab.digital/remote.php/dav/calendars/ubritos%40gmail.com/personal";
-        # Reuse the Nextcloud app password provisioned by ../cli/rclone.nix.
         passwordFile = osConfig.sops.secrets.rcloneNextcloud.path;
 
         todoExtension = pkgs.runCommandLocal "todo" { } ''
@@ -28,7 +27,6 @@
                 categories = [ "Productivity" ];
                 license = "MIT";
                 author = "repparw";
-                # Vicinae supplies this API at runtime.
                 dependencies."@vicinae/api" = "0.16.8";
                 commands = [
                   {
@@ -145,7 +143,6 @@
             due_line=""
             timed_due=false
             if [[ -n "$datetime" ]]; then
-                # GNU date accepts relative offsets without the leading "in".
                 date_input="''${datetime,,}"
                 if [[ "$date_input" =~ ^in[[:space:]]+ ]]; then
                     date_input="''${date_input#"''${BASH_REMATCH[0]}"}"
@@ -175,7 +172,6 @@
                 echo "Error: Nextcloud secret file is unreadable at ${passwordFile}" >&2
                 exit 1
             fi
-            # Accept a secret with or without a final newline.
             IFS= read -r nc_app_pass < "${passwordFile}" || true
             nc_app_pass="''${nc_app_pass%$'\r'}"
             if [[ -z "$nc_app_pass" ]]; then
@@ -201,7 +197,6 @@
                 printf '%s' "$value"
             }
 
-            # RFC 5545 lines have a 75-octet folding limit, including UTF-8.
             fold_ical_line() {
                 local LC_ALL=C.UTF-8
                 local line="$1" width=0 ch size i

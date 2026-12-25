@@ -43,10 +43,6 @@
         containers.paperless = servicesLib.mkContainer {
           inherit cfg;
           privateUsers = 393216;
-          # First boot on slow storage can spend minutes in the scheduler
-          # preStart (Django migrate + Tantivy reindex) before nspawn sees
-          # READY. The default 60s start timeout kills the container mid-boot
-          # and restart-loops forever without ever converging.
           extraOptions.timeoutStartSec = "10min";
           bindMounts = {
             "/var/lib/paperless" = {
@@ -56,8 +52,6 @@
           };
           extraConfig = {
             networking.firewall.allowedTCPPorts = [ service.port ];
-            # The host copies resolv.conf as host root before nspawn starts.
-            # A fixed user namespace cannot update that unmapped file.
             services.resolved.enable = true;
 
             services.paperless = {

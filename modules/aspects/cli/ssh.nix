@@ -29,7 +29,6 @@ let
 in
 {
   den.aspects.ssh = {
-    # Crash delivery authenticates as root.
     provides.to-hosts.nixos = {
       users.users.root.openssh.authorizedKeys.keys = authorizedKeys;
       programs.ssh.knownHosts = fleet;

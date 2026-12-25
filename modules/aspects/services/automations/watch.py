@@ -93,7 +93,6 @@ def check_pages(state, defaults, config):
             text=True,
             check=True,
         )
-        # urlwatch commits changes before reporting. Queue the report before advancing our cache.
         report = result.stdout.strip()
         if report:
             pending = work / "report"

@@ -30,9 +30,15 @@ tags: [impermanence, persistence, pi, epsilon, recovery, backups]
 - Check the actual mounts before rolling back Alpha's root. An existing
   `@home` subvolume alone does not prove that `/home` is mounted there.
   Check `/nix` and live container data as well.
+- Keep Alpha's active swapfile on a separate subvolume so root snapshots
+  still work. Set NOCOW on the swap directory and file only. The Btrfs
+  `nodatacow` mount option would affect the entire filesystem.
 - Preserve all of `/boot`. Epsilon's GRUB needs the backing boot path and
-  copied kernels. On Pi, missing home NVMe storage must stop boot before
-  services can write to empty directories.
+  copied kernels.
+- Keep `pcie_brcmstb` alongside `nvme` in [Pi's initrd](../../modules/hosts/pi.nix).
+  The PCIe controller must enumerate the drive before `/nix` can mount.
+  Link training can exceed 90 seconds. Allow for that delay, but stop boot
+  if the home volume stays missing so services cannot write to an empty mount point.
 - On a [temporary root](../../modules/aspects/persistence.nix), make `/persist`
   available in the initrd and `/var/lib/nixos` available before allocating users.
   Preserve `/etc` as a unit. Individual file binds break

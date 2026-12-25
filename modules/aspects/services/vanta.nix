@@ -55,7 +55,6 @@
           };
         };
 
-        # Vanta downloads updated osqueryd binaries into /var/vanta at runtime.
         programs.nix-ld.enable = true;
 
         systemd.tmpfiles.rules = [ "d ${state} 0700 root root -" ];
@@ -80,7 +79,6 @@
             NIX_LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.glibc ];
             SSL_CERT_FILE = "/etc/ssl/certs/ca-certificates.crt";
           };
-          # Preserve self-updates until the pinned package changes.
           preStart = ''
             umask 077
             chown root:root ${conf}

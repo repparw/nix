@@ -23,7 +23,6 @@
 
     nixos.zramSwap.enable = true;
 
-    # Always select the CLI on headless hosts.
     provides.to-users.homeManager =
       { pkgs, ... }:
       {

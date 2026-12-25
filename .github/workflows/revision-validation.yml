@@ -1,4 +1,3 @@
-# Host checks evaluate configurations with package stubs, not native closures.
 name: revision-validation
 on:
   workflow_call:

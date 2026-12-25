@@ -44,7 +44,6 @@ def normalize(payload, now=None):
             or labels.get("hermes_triage") == "actionable-v1"
         )
         explicit_service = compact(labels.get("service"), 80)
-        # The staged fleet_failed_unit alert uses "name" for systemd units.
         service = explicit_service or (
             compact(labels.get("name"), 80) if opted_in else ""
         )

@@ -1,10 +1,3 @@
-/*
- * Miniflux Stylix theme, generated from the tokyodark-terminal
- * base16 scheme in modules/aspects/style.nix. Applied to every
- * Miniflux user by the miniflux-stylix-theme unit; the same text
- * works as a paste into Settings > Custom CSS. Select the
- * Dark - Sans Serif theme for the stock layout underneath.
- */
 :root {
     --font-family: "$fontFamily", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
     --entry-content-font-family: var(--font-family);

@@ -42,7 +42,6 @@
         };
         homeBackup = config.home-manager.users.repparw.home.backup;
         projectState = [
-          # Cloudflare encrypts its state, so the plaintext OpenTofu checks do not apply.
           "Projects/nix/infra/cloudflare/terraform.tfstate"
           "Projects/nix/infra/router/inventory.auto.tfvars"
           "Projects/work/ecoportal"
@@ -77,7 +76,6 @@
             ${pkgs.coreutils}/bin/install -d -m 0700 ${lib.escapeShellArg snapshotRoot}
             ${btrfs} subvolume snapshot -r /home "$target"
 
-            # Reuse the seen markers so loss of previously selected state still fails the job.
             markers=/var/lib/home-state-backup/.critical-seen
             for relative in ${lib.escapeShellArgs criticalHomeState}; do
               marker="$markers/''${relative//\//__}"
@@ -244,11 +242,6 @@
             neededForBoot = true;
           };
 
-          # Separate subvolume so an active swapfile never blocks snapshots of `@`.
-          # Do not pass `nodatacow` as a Btrfs mount option here: Btrfs mount options
-          # are filesystem-wide, whereas `chattr +C /.swap` and `btrfs filesystem mkswapfile`
-          # (invoked automatically by NixOS `swapDevices`) apply NOCOW + no-compression
-          # strictly to `@swap` and its swapfile.
           "/.swap" = {
             device = btrfsRootDevice;
             fsType = "btrfs";
@@ -316,7 +309,6 @@
           displayManager.autoLogin.user = "repparw";
           moonshine.user = "repparw";
           udev.extraRules = ''
-            # Disable USB autosuspend for Intel AX210 Bluetooth to fix sleep/wake
             ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="8087", ATTR{idProduct}=="0032", ATTR{power/control}="on"
           '';
 
@@ -332,11 +324,6 @@
           "/persist"
         ];
 
-        # The WD80EAZZ ignores the ATA standby timer (hdparm -S and smartctl
-        # --set standby are clamped by a vendor minimum that never engages);
-        # STANDBY IMMEDIATE (hdparm -y) is the only lever. Guard with findmnt
-        # on the LABEL; findmnt reads mountinfo and must NOT touch the
-        # automount (statvfs via mountpoint would reset the idle timer).
         systemd.services.hdd-spindown = {
           description = "Spin down media HDD when automounts are idle";
           serviceConfig.Type = "oneshot";

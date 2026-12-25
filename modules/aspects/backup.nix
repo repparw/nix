@@ -99,7 +99,6 @@
           retentionArgs = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [
-              # Path lists vary with optional files. Keep named recovery checkpoints separate.
               "--group-by host,tags"
               "--keep-daily 7"
               "--keep-weekly 4"
@@ -341,10 +340,6 @@
             sopsFile = ../../secrets/rclone.sops.yaml;
           });
 
-          # System-level rclone config, rendered by sops at activation with
-          # secret values substituted: rclone has no path indirection in
-          # config values, so a static /etc conf referencing /run/secrets
-          # paths is read literally and fails.
           sops.templates."rclone.conf" = {
             mode = "0400";
             content = ''

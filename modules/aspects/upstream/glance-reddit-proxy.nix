@@ -1,7 +1,5 @@
 { lib, ... }:
 {
-  # The pinned Go toolchain is too old to build the Reddit HTML scraper
-  # from glanceapp/glance@1cfc5e0, shipped in 0.8.9.
   den.aspects.nixos-services.provides.edge.nixos.containers.glance.config =
     { pkgs, ... }:
     {

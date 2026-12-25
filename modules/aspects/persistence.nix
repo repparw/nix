@@ -134,8 +134,6 @@ in
         duplicateFiles = duplicatePaths files;
       in
       {
-        # `key` in schemaModule deduplicates against the fleet-wide
-        # den.aspects.persistence._.schema include in defaults.
         imports = [
           schemaModule
           (inputs.impermanence + "/nixos.nix")
@@ -186,9 +184,6 @@ in
             enable = cfg.enable;
             hideMounts = true;
             directories = [
-              # passwd/PAM and NixOS atomically replace account files. Individual
-              # shadow binds/symlinks do not survive those updates (upstream #120).
-              # Keep the directory for the first migration, before user activation.
               (if cfg.mutableAccounts then "/etc" else "/etc/ssh")
               "/var/lib/nixos"
               "/var/lib/nixos-containers"

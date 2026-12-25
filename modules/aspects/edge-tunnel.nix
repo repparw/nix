@@ -9,7 +9,6 @@
       protected = lib.filterAttrs (
         _: service: service.hostname != null && service.auth != "bypass"
       ) cfg.definitions;
-      # Until Wealthfolio moves into its container, MCP shares the native listener.
       direct = lib.optional config.services.wealthfolio.enable "wealthfolio";
       protectedBackends = lib.mapAttrsToList (
         name: service: "${servicesLib.serviceAddress cfg config name} . ${toString service.port}"
@@ -21,7 +20,6 @@
         restartUnits = [ "cloudflared-tunnel-epsilon-edge-remote.service" ];
       };
 
-      # nftables must resolve the connector's UID before the service starts.
       users.users.cloudflared = {
         isSystemUser = true;
         group = "cloudflared";
@@ -46,7 +44,6 @@
         };
       };
 
-      # Only the connector validates Access tokens before forwarding to Traefik.
       networking.nftables.tables.edge-tunnel = {
         family = "inet";
         content = ''
@@ -60,7 +57,6 @@
           }
         '';
       };
-      # nft resolves UIDs even during --check, before host users exist.
       networking.nftables.preCheckRuleset = ''
         sed -i 's/skuid "cloudflared"/skuid 0/g; s/skuid != "traefik"/skuid != 1/g' ruleset.conf
       '';

@@ -47,8 +47,6 @@
         services.udev.extraRules = ''
           SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Churrosoft Deck-8 System Control", ENV{ID_INPUT_JOYSTICK}=""
 
-          # Remove the kernel deadzone and fuzz from 8BitDo Hall effect sticks.
-          # https://web.archive.org/web/20260508175350/https://old.reddit.com/r/linux_gaming/comments/1t75mmu/why_your_tmrhall_effect_sticks_might_feel_off_on/okmje9v/
           ATTRS{idVendor}=="2dc8", ATTRS{idProduct}=="310a", RUN+="${pkgs.linuxConsoleTools}/bin/evdev-joystick --evdev /dev/input/%k --deadzone 0 --fuzz 0"
         '';
       };
@@ -56,8 +54,6 @@
       { pkgs, ... }:
       {
         home.backup.paths = [
-          # Put new manual exports here. Keep existing saves until they have
-          # another verified copy; automatic discovery misses several of them.
           "Games/savegames"
           ".config/unity3d"
           ".config/Wasteland3"

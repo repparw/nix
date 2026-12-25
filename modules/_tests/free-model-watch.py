@@ -11,9 +11,6 @@ import unittest
 
 SCRIPT = Path(sys.argv.pop(1)).read_text()
 
-# writeShellApplication prepends a shebang, `set -o` lines, and a PATH export
-# that would shadow the stubs. Drop everything up to and including that
-# export line; the harness supplies its own PATH.
 LINES = SCRIPT.splitlines()
 CUT = next(i for i, line in enumerate(LINES) if line.startswith("export PATH=")) + 1
 BODY = "set -euo pipefail\n" + "\n".join(LINES[CUT:])

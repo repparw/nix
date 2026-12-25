@@ -152,7 +152,6 @@ pkgs.testers.runNixOSTest {
         machine.succeed("grep -qx state /home/repparw/state")
 
     with subtest("Recover identity and home data after losing the temporary root"):
-        # The home bind shares a device with /persist. Nested tmpfs data needs an explicit path.
         machine.succeed("mkdir /home/repparw/bind /home/repparw/volatile /home/repparw/explicit")
         machine.succeed("mount --bind /persist/var/lib/auto-update /home/repparw/bind")
         machine.succeed("mount -t tmpfs tmpfs /home/repparw/volatile")

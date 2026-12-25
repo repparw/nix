@@ -29,7 +29,6 @@ def build_fixture(root, *, include_secrets=True, populate=True):
     key = root / "key"
     key.write_bytes(b"fixture-only key")
     profiles = [{"id": str(UUID(int=i)), "legacyDatabase": None} for i in range(1, 4)]
-    # Exercise an adopted default alongside separately stored profiles.
     legacy = src / "wealthfolio.db"
     profiles[0]["legacyDatabase"] = str(legacy)
     registry = {
@@ -90,7 +89,6 @@ with tempfile.TemporaryDirectory() as tmp:
     first.close()
 
 
-# Verify optional secrets.json absence, regular extra files, and skipped scratch/backups dirs.
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     src, key, registry, _ = build_fixture(root, include_secrets=False)
@@ -151,13 +149,11 @@ def replace_with_fifo(target):
     os.mkfifo(target)
 
 
-# profiles.json symlink and FIFO
 assert_rejected(
     lambda src, canary, _d, _dbs: replace_with_symlink(src / "profiles.json", canary)
 )
 assert_rejected(lambda src, _c, _d, _dbs: replace_with_fifo(src / "profiles.json"))
 
-# secrets.json symlink (valid and dangling) and FIFO
 assert_rejected(
     lambda src, canary, _d, _dbs: replace_with_symlink(src / "secrets.json", canary)
 )
@@ -168,16 +164,13 @@ assert_rejected(
 )
 assert_rejected(lambda src, _c, _d, _dbs: replace_with_fifo(src / "secrets.json"))
 
-# Non-database file symlink and FIFO
 assert_rejected(
     lambda src, canary, _d, _dbs: replace_with_symlink(src / "extra.txt", canary)
 )
 assert_rejected(lambda src, _c, _d, _dbs: replace_with_fifo(src / "extra.fifo"))
 
-# Symlinked directory inside WF_SRC
 assert_rejected(lambda src, _c, ext_dir, _dbs: os.symlink(ext_dir, src / "linked-dir"))
 
-# Symlinked and FIFO .db files
 assert_rejected(
     lambda src, canary, _d, _dbs: replace_with_symlink(src / "extra.db", canary)
 )
@@ -197,8 +190,6 @@ def redirect_profile(src, canary, external, databases):
 assert_rejected(redirect_profile)
 
 
-# Simulated TOCTOU swap: even if a .db file is replaced with a symlink to a valid
-# external SQLite database right after the header check, sqlite3 -nofollow rejects it.
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     src, key, _, _ = build_fixture(root)

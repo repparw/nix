@@ -96,23 +96,11 @@ _: {
             (servicesLib.mkDiscordNotify config.modules.services.discordChannelId)
           ];
           text = ''
-            # The catalogues are plain text names that get sorted, diffed and
-            # re-read, so the collation must be pinned here instead of being
-            # inherited from the unit. systemd hands services the host locale
-            # (alpha: LANG=en_IE.UTF-8, LC_MONETARY=es_AR.UTF-8, no LC_ALL), and
-            # comm validates its inputs against LC_COLLATE: a snapshot recorded
-            # in C order then reads as "not in sorted order" (en_IE orders
-            # nemotron-3.5-... before nemotron-3-...), comm exits 1 and, with
-            # pipefail + errexit, so does the whole service -- every run, with
-            # the snapshot never moving. LC_ALL is not part of the locale
-            # environment, so this has to be set by the script itself.
             export LC_ALL=C
 
             state_dir="''${STATE_DIRECTORY:-/var/lib/free-model-watch}"
             mkdir -p "$state_dir"
 
-            # T3 refreshes the catalog independently of the provider health timestamp.
-            # Read the user-owned cache with the user's permissions.
             cache="''${T3_OPENCODE_CACHE:-/home/repparw/.t3/caches/opencode.json}"
             opencode_gid=$(id -g repparw)
             if ! current=$(timeout 20 setpriv --reuid=repparw --regid="$opencode_gid" --init-groups -- \
@@ -233,7 +221,6 @@ _: {
             };
             serviceConfig = {
               Type = "oneshot";
-              # Keep Discord notification privileged for /run/secrets/hermes-env.
               NoNewPrivileges = true;
               ExecStart = lib.getExe freeModelWatch;
               StateDirectory = "free-model-watch";

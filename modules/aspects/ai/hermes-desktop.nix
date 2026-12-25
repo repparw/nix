@@ -8,9 +8,6 @@
     }:
     let
       agent = pkgs.callPackage ../../_packages/hermes-agent.nix {
-        # Thin client: HERMES_DESKTOP_HERMES is cleared below, so `.minimal`
-        # exposes the same `hermesDesktop` derivation without building the
-        # unused `full` Python venv.
         upstream = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.minimal;
       };
       package = agent.hermesDesktop.override {

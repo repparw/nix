@@ -4,16 +4,17 @@
   ...
 }:
 let
-  chromiumExtensionIds = [
-    "nngceckbapebfimnlniiiahkandclblb" # Bitwarden
-    "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
-  ];
+  chromiumExtensionIds = lib.attrValues {
+    bitwarden = "nngceckbapebfimnlniiiahkandclblb";
+    vimiumC = "hfjbmagddngcpeloejdejnfgbamkjaeg";
+  };
+  retiredVimiumId = "dbepggeogbaibhgnhhndojpepiihcmeb";
 
-  youTubeExtensionIds = [
-    "mnjggcdmjocbbbhaepdhchncahnbgone" # SponsorBlock
-    "enamippconapkdmgfgjchkhakpfinmaj" # DeArrow
-    "bnomihfieiccainjcjblhegjgglakjdd" # ImprovedTube
-  ];
+  youTubeExtensionIds = lib.attrValues {
+    sponsorBlock = "mnjggcdmjocbbbhaepdhchncahnbgone";
+    deArrow = "enamippconapkdmgfgjchkhakpfinmaj";
+    improvedTube = "bnomihfieiccainjcjblhegjgglakjdd";
+  };
 
   youTubeHosts = [
     "youtube.com"
@@ -36,7 +37,7 @@ let
     }
   '';
 
-  heliumUpdateUrl = "https://update-url-to-be-replaced.qjz9zk";
+  heliumProxyPlaceholderUrl = "https://update-url-to-be-replaced.qjz9zk";
 in
 {
   flake-file.inputs.firefox-addons = {
@@ -84,8 +85,6 @@ in
         })
       ];
 
-      # We generate this file ourselves. Chromium needs a fresh mtime to
-      # settle policy reloads, so copy it even after NixOS fixes its files.
       environment.etc."chromium/policies/managed/helium-nixos.json".mode = "0644";
       environment.etc."chromium/policies/managed/helium-nixos.json".text = builtins.toJSON {
         BrowserSignin = 0;
@@ -93,13 +92,10 @@ in
         ExtensionSettings =
           lib.genAttrs chromiumExtensionIds (_: {
             installation_mode = "normal_installed";
-            # Helium rewrites this Web Store URL to its extension proxy. The
-            # Google URL bypasses that rewrite and stalls policy installs.
-            update_url = heliumUpdateUrl;
+            update_url = heliumProxyPlaceholderUrl;
           })
           // {
-            # Retire Vimium in existing profiles so both extensions cannot handle the same keys.
-            "dbepggeogbaibhgnhhndojpepiihcmeb".installation_mode = "removed";
+            ${retiredVimiumId}.installation_mode = "removed";
           };
       };
     };
@@ -137,11 +133,6 @@ in
           text = mkIsYouTubeUrl "^https?://" + builtins.readFile ../../scripts/helium-youtube.sh;
         };
 
-        # Default handler for http/https links opened by other apps
-        # (for example ZapFast via xdg-open). YouTube links open as a
-        # frameless --app window in the isolated helium-youtube
-        # profile; music.youtube.com is excluded and falls through to
-        # Firefox with every other host.
         urlRouter = pkgs.writeShellScriptBin "url-router" ''
           ${mkIsYouTubeUrl "^https?://"}
 
@@ -167,11 +158,6 @@ in
         hasStylix = config.lib ? stylix;
         readerColors = if hasStylix then config.lib.stylix.colors.withHashtag else null;
 
-        # Simple.css / reader variables mapped onto the base16 palette, per the
-        # Stylix style guide: base00 background, base01 alternate background,
-        # base02 selection/border, base05 text. The secondary and faint text
-        # roles are mixed with base05 below to keep them readable even when
-        # base03/base04 are close to the background.
         readerPalette = {
           "--bg" = "base00";
           "--accent-bg" = "base01";
@@ -187,23 +173,11 @@ in
           "--disabled" = "base01";
         };
 
-        # Tridactyl reader theme derived from the Stylix base16 palette. Keeps
-        # the Obsidian reader typography (system-ui, 16px, 1.6 line height,
-        # 38em measure, heading scale) but takes every color from the scheme
-        # configured in modules/aspects/style.nix.
         tridactylReaderCss =
           if readerColors == null then
             null
           else
             ''
-              /*
-               * Tridactyl reader theme derived from the Stylix palette.
-               *
-               * Tridactyl injects this file as a <style> element inside the
-               * #reader-content iframe, after reader.css and content.css, so
-               * these rules override Simple.css.
-               */
-
               :root {
                   color-scheme: dark;
 
@@ -216,7 +190,6 @@ in
                 lib.mapAttrsToList (name: base: "    ${name}: ${readerColors.${base}};") readerPalette
               )}
 
-                  /* Keep reader metadata, captions, and list markers readable. */
                   --text-light: color-mix(in srgb, var(--text) 70%, ${readerColors.base04} 30%);
                   --text-muted: var(--text-light);
                   --text-faint: color-mix(in srgb, var(--text) 70%, ${readerColors.base03} 30%);
@@ -235,7 +208,6 @@ in
       {
         imports = [ inputs.helium-nix.homeModules.default ];
 
-        # Keep bookmarks, preferences and sessions without cookies or tracking databases.
         home.backup.paths = [
           ".config/net.imput.helium/Default/Bookmarks"
           ".config/net.imput.helium/Default/Preferences"
@@ -284,8 +256,6 @@ in
           name = "Helium (YouTube)";
           comment = "Isolated Helium profile for YouTube";
           exec = "helium-youtube %U";
-          # The launcher always creates the window with --app=https://www.youtube.com,
-          # so Chromium derives this app-id for it.
           settings = {
             StartupWMClass = "chrome-www.youtube.com__-Default";
             NoDisplay = "true";
@@ -315,21 +285,15 @@ in
           };
         };
 
-        # Chromium reads <user-data-dir>/External Extensions/<id>.json
-        # for per-profile installs. The helium-youtube wrapper points
-        # --user-data-dir at this directory, so these three extensions
-        # install only there. The placeholder update URL mirrors the
-        # global policy above.
         xdg.configFile =
           lib.genAttrs (map (id: "helium-youtube/External Extensions/${id}.json") youTubeExtensionIds)
             (_: {
               text = builtins.toJSON {
-                external_update_url = heliumUpdateUrl;
+                external_update_url = heliumProxyPlaceholderUrl;
               };
             });
 
         home.file = {
-          # Import manually in personal Helium. Extension policy applies to every profile.
           ".config/vimium-c/settings.json".source = ./vimium-c.json;
           ".config/tridactyl/themes/stylix.css" = lib.mkIf hasStylix {
             text = tridactylReaderCss;
@@ -496,12 +460,6 @@ in
                     bitwarden-password-manager
                     refined-github-
                     raindropio
-                    # ActivityWatch web extension: enrolled only in this
-                    # personal Firefox profile, never by global policy
-                    # (Helium gets no enrollment). Its bucket id is the
-                    # same for every Firefox profile on this host, so
-                    # never enable it in a work profile: bucket filtering
-                    # cannot separate mixed profiles after the fact.
                     aw-watcher-web
                   ];
                 };

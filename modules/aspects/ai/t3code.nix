@@ -18,7 +18,6 @@
   };
 
   den.aspects.ai.provides.t3code = {
-    # The Stylix theme is a style concern, but it follows this application.
     includes = [
       (den.lib.policy.when (
         { user, ... }: user.hasAspect den.aspects.style
@@ -40,7 +39,6 @@
             ;
         })
       ];
-      # The server downloads chrome-headless-shell at runtime.
       programs.nix-ld.enable = true;
       programs.nix-ld.libraries = with pkgs; [
         alsa-lib
@@ -74,12 +72,9 @@
       }:
       let
         bashEnv = pkgs.writeText "t3code-bash-env" ''
-          # Pass through launcher scripts and activate once in the command shell.
           [[ -n ''${BASH_EXECUTION_STRING-} ]] || return 0
           unset BASH_ENV
-          # direnv sets DIRENV_WATCHES before it starts Bash to evaluate an .envrc.
           [[ -v DIRENV_WATCHES && ! -v DIRENV_DIR ]] && return 0
-          # Even a blocked .envrc can emit the commands to unload the previous directory.
           eval "$(${lib.getExe config.programs.direnv.package} export bash)"
         '';
 
@@ -92,8 +87,6 @@
           };
         };
 
-        # Both Codex instances share one CODEX_HOME for settings and
-        # models; the second account keeps its auth in the shadow home.
         codex = {
           driver = "codex";
           enabled = true;
@@ -138,7 +131,6 @@
               subscription = builtins.hasAttr id subscriptions;
             }) providerInstances;
             minQualityRatio = 0.55;
-            # USD per million tokens for a 3:1 mix of input and output.
             maxCost = 2;
           }
         );
@@ -151,7 +143,6 @@
           run ${modelCommand}
         '';
 
-        # T3 refreshes provider catalogs. Reapply the cached scores when the available models change.
         systemd.user.paths.t3code-model-visibility = {
           Unit.Description = "Watch T3 model catalogs";
           Path.PathChanged = map (id: "%h/.t3/caches/${id}.json") (builtins.attrNames providerInstances);
@@ -168,8 +159,6 @@
           };
         };
 
-        # Recover T3 threads and their attachments. A new provider session can
-        # consume that history without restoring native session stores or login files.
         home.backup.paths = [
           ".t3/workflows"
           ".t3/userdata/statev2.sqlite"
@@ -239,9 +228,6 @@
       };
   };
 
-  # Desktop-session half of Connect: the launcher and the t3code:// handler
-  # only matter where a graphical browser runs. Hosts pick this up through
-  # aspect composition (den.aspects.desktop) instead of a capability flag.
   den.aspects.ai.provides.t3code-connect-desktop.homeManager =
     {
       config,
@@ -264,8 +250,6 @@
         Install.WantedBy = lib.mkForce [ "graphical-session.target" ];
       };
 
-      # Browsers resolve URL schemes through GIO, which only consults
-      # `mimeinfo.cache` associations when `mimeapps.list` names a default.
       xdg.mimeApps = {
         enable = true;
         defaultApplications."x-scheme-handler/t3code" = "t3code.desktop";

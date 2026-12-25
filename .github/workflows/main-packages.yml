@@ -19,7 +19,6 @@ on:
 permissions:
   contents: read
 
-# Serialize each architecture so later revisions can reuse earlier uploads.
 concurrency:
   group: main-packages-${{ github.ref }}
   cancel-in-progress: false

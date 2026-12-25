@@ -25,10 +25,6 @@
         programs.niri.enable = lib.mkDefault true;
         programs.wshowkeys.enable = true;
 
-        # KDE Connect's remote-input (mouse/keyboard from a phone) needs a
-        # portal backend that implements RemoteDesktop on wlroots compositors.
-        # The GNOME portal backend does not implement RemoteDesktop on Niri,
-        # so use Luminous for that interface only.
         xdg.portal.extraPortals = [ pkgs.xdg-desktop-portal-luminous ];
         xdg.portal.config.niri."org.freedesktop.impl.portal.RemoteDesktop" = "luminous";
 
@@ -401,12 +397,6 @@
               }
               {
                 window-rule = {
-                  # Must match the app-id Chromium derives from the --app
-                  # launch URL (native Wayland ignores --class). The
-                  # helium-youtube launcher in browser.nix always creates the
-                  # window with --app=https://www.youtube.com and navigates
-                  # later watch URLs in place over CDP (--remote-debugging-port=0),
-                  # so the id stays chrome-www.youtube.com__-Default.
                   match._props.app-id = "chrome-www.youtube.com__-Default";
                   open-on-output = "HDMI-A-1";
                   open-maximized-to-edges = true;

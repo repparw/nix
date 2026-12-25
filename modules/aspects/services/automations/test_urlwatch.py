@@ -59,7 +59,6 @@ class ServiceTest(unittest.TestCase):
         (self.state / "change-watchers.json").write_text(
             json.dumps([self.firmware, self.release, *extra])
         )
-        # urlwatch orders cached versions by whole seconds.
         time.sleep(1.01)
         result = subprocess.run(
             ["urlwatch-automations", self.state, self.discord],

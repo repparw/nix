@@ -2,7 +2,6 @@
 set -euo pipefail
 
 : "${CACHIX_AUTH_TOKEN:?Publishing requires a cache-scoped write token}"
-# Fail rather than silently skipping publication without a results manifest.
 test -s ci-logs/packages.json
 jq -r '.results[] |
   select(.success and (.type == "BUILD" or (.type == "EVAL" and .cacheStatus == "local"))) |

@@ -71,7 +71,6 @@
   perSystem =
     { pkgs, system, ... }:
     let
-      # Inspect the JSON Home Manager actually merges, without building a whole home.
       checkSettings =
         host:
         let

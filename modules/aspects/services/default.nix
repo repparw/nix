@@ -37,7 +37,6 @@
           builtins.listToAttrs entries;
       definitions = lib.mapAttrs (_: lib.mkDefault) generatedDefinitions;
 
-      # Include hosts without service registrations in the fleet inventory.
       hostMeta = lib.concatMapAttrs (_system: hosts: hosts) den.hosts;
       hostAddresses = lib.mapAttrs (
         name: host:

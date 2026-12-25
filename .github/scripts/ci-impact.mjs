@@ -21,7 +21,6 @@ const documentationOnly = path =>
   (path.startsWith('.agents/') && path.endsWith('.md')) ||
   ['AGENTS.md', 'README.md', 'CONTRIBUTING.md'].includes(path);
 
-// The VM boots a fixture. Host declarations and backup hooks have separate checks.
 const persistenceInputs = new Set([
   'flake.nix', 'flake.lock', 'modules/checks.nix',
   'modules/aspects/persistence.nix', 'modules/_tests/host-persistence-vm.nix',
@@ -30,19 +29,15 @@ const persistenceInputs = new Set([
   '.github/scripts/ci-impact.mjs',
 ]);
 
-// OpenTofu validation is relevant when infra modules or CI gating/workflows change.
 const affectsTofu = path =>
   path.startsWith('infra/') ||
   path.startsWith('.github/workflows/') ||
   path.startsWith('.github/scripts/ci-impact');
 
-// A rename can remove a persistence input even when the new name is unrelated.
 export const changedPaths = files =>
   files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean));
 
 export function classifyChanges(paths, eventName = 'pull_request') {
-  // GitHub's compare API exposes at most 300 changed files. Unknown or
-  // truncated comparisons must still prebuild rather than risk cache misses.
   const knownPaths = Array.isArray(paths) && paths.length > 0 && paths.length < 300 &&
     paths.every(p => typeof p === 'string' && p);
   if (eventName === 'push') return full('full validation for push');
@@ -64,8 +59,6 @@ export function classifyChanges(paths, eventName = 'pull_request') {
   };
 }
 
-// Dependency injection lets tests exercise real event JSON and comparison
-// handling without requiring authenticated GitHub access.
 export function detect({
   eventName = process.env.GITHUB_EVENT_NAME,
   eventPath = process.env.GITHUB_EVENT_PATH,
@@ -74,7 +67,6 @@ export function detect({
     'api', '--method', 'GET', `repos/${repository}/compare/${base}...${head}`,
   ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }),
 } = {}) {
-  // Pushes always need full validation; do not fetch a comparison we will ignore.
   if (eventName !== 'pull_request') return classifyChanges(null, eventName);
   try {
     const event = JSON.parse(readFileSync(eventPath, 'utf8'));

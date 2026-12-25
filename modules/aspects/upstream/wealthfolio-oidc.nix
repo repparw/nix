@@ -1,6 +1,5 @@
 { inputs, lib, ... }:
 let
-  # Backport NixOS/nixpkgs#606571 only until our pin provides the OIDC options.
   path = "services/web-apps/wealthfolio.nix";
   pinned = import "${inputs.nixpkgs}/nixos/modules/${path}" {
     inherit lib;

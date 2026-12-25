@@ -11,8 +11,6 @@
       cfg = config.modules.grafana-alert-triage;
       alertTriage = (import ./hermes/_packages.nix { inherit pkgs; }).alert;
       directory = "/var/lib/grafana-alert-triage";
-      # systemd-nspawn's private-users shift: Hermes uid/gid 345 on the
-      # container maps to 327680 + 345 on the Epsilon host.
       hermesHostUid = "328025";
     in
     {
@@ -67,8 +65,6 @@
           };
         };
 
-        # Reuse the existing Cloudflare Tunnel's apex hostname: no new public
-        # DNS record or port. Traefik routes this exact path to loopback only.
         services.traefik.dynamicConfigOptions.http.routers.grafana-alert-triage = {
           rule = "Host(`${config.modules.services.domain}`) && Path(`/hooks/grafana`)";
           priority = 1000;
