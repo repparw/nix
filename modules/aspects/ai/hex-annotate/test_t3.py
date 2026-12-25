@@ -15,12 +15,15 @@ class Handoff(unittest.IsolatedAsyncioTestCase):
             "title": "Same name",
             "updatedAt": "2026-12-01T00:00:00Z",
         }
+        self.project = {"id": "project", "title": "Example"}
+        self.thread_cursors = []
         self.sent = []
 
         async def call(tool, args):
             if tool == "t3_project_list":
-                return {"projects": [{"id": "project", "title": "Example"}]}
+                return {"projects": [self.project]}
             if tool == "t3_thread_list":
+                self.thread_cursors.append(args["cursor"])
                 if args["cursor"]:
                     return {"threads": [dict(self.thread, threadId="two")]}
                 return {
@@ -79,6 +82,25 @@ class Handoff(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(args["attachments"][0]["id"], "image-id")
         self.assertEqual(args["threadId"], "two")
         self.assertEqual(args["message"], "synthetic")
+
+    async def test_capture_stops_at_selected_page(self):
+        await self.client.get("/targets", headers=self.headers)
+        self.assertEqual(self.thread_cursors, [0, 1])
+        self.thread_cursors.clear()
+        self.body["target"] = "one"
+        self.assertEqual((await self.post()).status, 200)
+        self.assertEqual(self.thread_cursors, [0])
+        self.assertEqual(self.sent[0][1]["threadId"], "one")
+
+    async def test_capture_rechecks_project_and_missing_thread(self):
+        await self.client.get("/targets", headers=self.headers)
+        self.body["target"] = "one"
+        self.project["archivedAt"] = "today"
+        self.assertEqual((await self.post()).status, 409)
+        del self.project["archivedAt"]
+        self.thread["threadId"] = "replacement"
+        self.assertEqual((await self.post()).status, 409)
+        self.assertFalse(self.sent)
 
     async def test_recheck_and_text_only(self):
         await self.client.get("/targets", headers=self.headers)
