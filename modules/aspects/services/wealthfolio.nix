@@ -7,6 +7,7 @@
         hostname = "portfolio";
         port = 18089;
         auth = "two_factor";
+        container = true;
         monitor = true;
         healthcheck = "/api/v1/auth/status";
       };
@@ -23,40 +24,99 @@
       let
         cfg = config.modules.services;
         service = cfg.definitions.wealthfolio;
+        servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
+        clientId = "38d9d3931bea6c279a30fbafd7cb7daa3e7e13f77757372bd06e0303d3fcbea4";
+        userBase = 458752;
+        appUid = 1000;
+        owner = toString (userBase + appUid);
+        state = "/var/lib/private/wealthfolio";
         keyFile = config.sops.secrets.wealthfolioKey.path;
         backupDir = "/var/lib/wealthfolio-backup/current";
       in
       {
-        sops.secrets.wealthfolioKey = {
+        sops.secrets = lib.genAttrs [ "wealthfolioKey" "wealthfolioOidcClientSecret" ] (_: {
           sopsFile = ../../../secrets + "/${config.networking.hostName}/wealthfolio.sops.yaml";
-          owner = "root";
+          uid = userBase;
           mode = "0400";
-          restartUnits = [ "wealthfolio.service" ];
+          restartUnits = [ "container@wealthfolio.service" ];
+        });
+
+        systemd.tmpfiles.rules = [ "d ${state} 0700 ${owner} ${owner} -" ];
+
+        containers.wealthfolio = servicesLib.mkContainer {
+          inherit cfg;
+          privateUsers = userBase;
+          bindMounts = {
+            "/var/lib/wealthfolio" = {
+              hostPath = state;
+              isReadOnly = false;
+            };
+            "/run/wealthfolio-key" = {
+              hostPath = keyFile;
+              isReadOnly = true;
+            };
+            "/run/wealthfolio-oidc-secret" = {
+              hostPath = config.sops.secrets.wealthfolioOidcClientSecret.path;
+              isReadOnly = true;
+            };
+          };
+          serviceConfig.wealthfolio = {
+            enable = true;
+            address = "0.0.0.0";
+            port = service.port;
+            openFirewall = true;
+            secretKeyFile = "/run/wealthfolio-key";
+            oidc = {
+              enable = true;
+              issuerUrl = "https://repparw.cloudflareaccess.com/cdn-cgi/access/sso/oidc/${clientId}";
+              inherit clientId;
+              clientSecretFile = "/run/wealthfolio-oidc-secret";
+              redirectUrl = "https://${service.hostname}.${cfg.domain}/api/v1/auth/oidc/callback";
+              allowedEmails = [ "ubritos@gmail.com" ];
+            };
+            authTokenTtlMinutes = 1440;
+            corsAllowOrigins = "https://${service.hostname}.${cfg.domain}";
+            cookieSecure = "true";
+          };
+          extraConfig = {
+            services.resolved.enable = true;
+            users.groups.wealthfolio.gid = appUid;
+            users.users.wealthfolio = {
+              isSystemUser = true;
+              uid = appUid;
+              group = "wealthfolio";
+            };
+            systemd.services.wealthfolio = {
+              environment = {
+                TZ = "UTC";
+                WF_MCP_ENABLED = "true";
+              };
+              serviceConfig = {
+                DynamicUser = lib.mkForce false;
+                User = "wealthfolio";
+                Group = "wealthfolio";
+                StateDirectoryMode = "0700";
+              };
+            };
+          };
         };
 
-        services.wealthfolio = {
-          enable = true;
-          address = "127.0.0.1";
-          port = service.port;
-          openFirewall = false;
-          secretKeyFile = keyFile;
-          authRequired = false;
-          corsAllowOrigins = "https://${service.hostname}.${cfg.domain}";
-          cookieSecure = "true";
+        services.traefik = {
+          staticConfigOptions.entryPoints.wealthfolio-mcp.address = "127.0.0.1:${toString service.port}";
+          dynamicConfigOptions.http.routers.wealthfolio-mcp = {
+            entryPoints = [ "wealthfolio-mcp" ];
+            rule = "Path(`/mcp`)";
+            service = "wealthfolio";
+          };
         };
 
-        systemd.services.wealthfolio.unitConfig.RequiresMountsFor = "/var/lib/private/wealthfolio";
-        systemd.services.wealthfolio.environment = {
-          TZ = "UTC";
-          WF_MCP_ENABLED = "true";
-        };
         # Snapshot every profile SQLite database online (VACUUM INTO + quick_check)
         # alongside the profile registry, secrets vault, and encryption key.
         # Publish the complete archive atomically.
         modules = {
           persistence.directories = [
             {
-              directory = "/var/lib/private/wealthfolio";
+              directory = state;
               mode = "0700";
             }
           ];
@@ -87,14 +147,14 @@
           };
           script = ''
             set -euo pipefail
-            systemctl is-active --quiet wealthfolio.service
+            systemctl --machine=wealthfolio is-active --quiet wealthfolio.service
             stage=$(mktemp -d /var/lib/wealthfolio-backup/stage.XXXXXXXX)
             cleanup() {
               rm -rf -- "$stage"
             }
             trap cleanup EXIT
 
-            export WF_SRC="/var/lib/wealthfolio"
+            export WF_SRC="${state}"
             export WF_KEY=${lib.escapeShellArg keyFile}
             export WF_STAGE="$stage"
             PYTHONPATH=${../../scripts/backup} python3 ${./wealthfolio/backup.py}
