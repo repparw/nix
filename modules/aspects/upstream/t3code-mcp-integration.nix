@@ -121,12 +121,7 @@ let
                     inherit pkgs;
                     format = "json";
                     empty = "{}";
-                    # A recursive merge would retain the retired server on existing installs.
-                    jqOperation = ''
-                      ($dynamic | if ((.mcpServers.nixos.transport.command // "")
-                        | test("^${builtins.storeDir}/[a-z0-9]+-mcp-nixos-[^/]+/bin/mcp-nixos$"))
-                        then del(.mcpServers.nixos) else . end) * $static
-                    '';
+                    jqOperation = "$dynamic * $static";
                     path = "${config.home.homeDirectory}/.t3/userdata/settings.json";
                     mode = "600";
                     staticSettings = jsonFormat.generate "t3code-user-settings" mergedUserSettings;
