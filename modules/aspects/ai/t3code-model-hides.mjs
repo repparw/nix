@@ -168,7 +168,9 @@ async function main(args) {
   const { picks, decisions, roles } = plan(policy, catalogs, snapshot);
   if (dry) return console.log(JSON.stringify({ picks, roles }, null, 2));
   const path = join(base, "userdata/settings.json");
-  const settings = read(path, {});
+  // A catalog event can precede T3's first settings write.
+  const settings = read(path, watch ? undefined : {});
+  if (settings === undefined) return;
   const prefs = settings.providerModelPreferences ??= {};
   let dirty = false;
   for (const id of changed) {

@@ -4,7 +4,24 @@
   lib,
   ...
 }:
+let
+  catalogWatcher =
+    pkgs: ids:
+    lib.concatStringsSep " " [
+      "${lib.getExe pkgs.watchexec} --quiet --shell=none --ignore-nothing"
+      "--watch-non-recursive %h/.t3/caches --debounce=250ms --on-busy-update=queue"
+      (lib.concatMapStringsSep " " (id: "--filter ${id}.json") ids)
+    ];
+in
 {
+  perSystem = { pkgs, ... }: {
+    checks.t3code-model-visibility = pkgs.runCommand "check-t3code-model-visibility" { } ''
+      ${lib.getExe pkgs.nodejs} ${../../_tests/t3code-model-visibility.mjs} \
+        ${./t3code-model-hides.mjs} ${catalogWatcher pkgs [ "codex" ]}
+      touch "$out"
+    '';
+  };
+
   flake-file.inputs = {
     fromYaml.follows = "stylix/base16/fromYaml";
     t3code-sums = {
@@ -151,20 +168,16 @@
           run ${modelCommand}
         '';
 
-        # T3 refreshes provider catalogs. Reapply the cached scores when the available models change.
-        systemd.user.paths.t3code-model-visibility = {
-          Unit.Description = "Watch T3 model catalogs";
-          Path.PathChanged = map (id: "%h/.t3/caches/${id}.json") (builtins.attrNames providerInstances);
-          Install.WantedBy = [ "default.target" ];
-        };
+        # Probe bursts can exhaust a path unit's start limit. Keep watching during
+        # publication and queue one more pass if a catalog changes underneath it.
         systemd.user.services.t3code-model-visibility = {
-          Unit = {
-            Description = "Reconcile T3 model visibility";
-            ConditionPathExists = "%h/.t3/userdata/settings.json";
-          };
+          Unit.Description = "Reconcile T3 model visibility";
+          Install.WantedBy = [ "default.target" ];
           Service = {
-            Type = "oneshot";
-            ExecStart = "${modelCommand} --watch";
+            ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p %h/.t3/caches";
+            ExecStart = "${catalogWatcher pkgs (builtins.attrNames providerInstances)} -- ${modelCommand} --watch";
+            Restart = "on-failure";
+            RestartSec = 5;
           };
         };
 
