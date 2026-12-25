@@ -23,7 +23,7 @@ let
         '';
       };
       check =
-        pkgs.runCommand "check-hermes-${name}-triage"
+        pkgs.runCommandLocal "check-hermes-${name}-triage"
           {
             nativeBuildInputs = [ pkgs.python3 ];
           }
@@ -62,7 +62,7 @@ in
       '';
     };
     check =
-      pkgs.runCommand "check-grafana-alert-triage"
+      pkgs.runCommandLocal "check-grafana-alert-triage"
         {
           nativeBuildInputs = [ pkgs.python3 ];
         }

@@ -47,6 +47,7 @@
             GOBIN = "${xdg.dataHome}/go/bin";
             WGETRC = "${xdg.configHome}/wget/wgetrc";
             HISTFILE = "${xdg.stateHome}/bash/history";
+            TF_PLUGIN_CACHE_DIR = "${xdg.cacheHome}/tofu/plugin-cache";
           };
 
           programs.nh.flake = "${config.home-manager.users.repparw.xdg.userDirs.projects}/nix";
@@ -88,6 +89,7 @@
         homeManager = _: {
           xdg.enable = true;
           home.preferXdgDirectories = true;
+          systemd.user.tmpfiles.rules = [ "d %C/tofu/plugin-cache 0755 - - -" ];
         };
       };
     };

@@ -33,7 +33,7 @@
             instance = site.check-url;
           }
         );
-      probes = lib.optionals (config.modules.monitoring.agent.cloud.metrics != null) (
+      probes =
         lib.concatMap probeFor sites
         ++ lib.optionals (services.hostName == services.lanEdgeHost) [
           {
@@ -42,8 +42,7 @@
             module = "healthy";
             service = "homepage";
           }
-        ]
-      );
+        ];
       settings = pkgs.writeText "fleet-health-metrics.json" (
         builtins.toJSON {
           disks = cfg.disks;

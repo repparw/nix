@@ -109,7 +109,7 @@
 
   perSystem = { pkgs, ... }: {
     checks.wealthfolio-backup =
-      pkgs.runCommand "wealthfolio-backup"
+      pkgs.runCommandLocal "wealthfolio-backup"
         {
           nativeBuildInputs = [
             pkgs.python3

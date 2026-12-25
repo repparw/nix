@@ -124,7 +124,6 @@
         };
 
         modules.backup.paths = [
-          "/var/lib/auto-update"
           "/var/lib/bluetooth"
           "/var/lib/systemd/rfkill"
         ];
@@ -132,10 +131,6 @@
         modules.persistence.directories = [
           "/home/containers/config"
           "/var/lib/systemd/rfkill"
-          {
-            directory = "/var/lib/auto-update";
-            mode = "0700";
-          }
           {
             directory = "/var/lib/bluetooth";
             mode = "0700";
@@ -193,21 +188,6 @@
           RuntimeMaxUse = "50M";
           SystemMaxUse = "64M";
         };
-
-        # This preserves the host's existing rule. nixos-rebuild can activate
-        # arbitrary NixOS configuration, so this is root-equivalent access, not
-        # a meaningful privilege boundary.
-        security.sudo.extraRules = [
-          {
-            users = [ "repparw" ];
-            commands = [
-              {
-                command = "/run/current-system/sw/bin/nixos-rebuild";
-                options = [ "NOPASSWD" ];
-              }
-            ];
-          }
-        ];
 
         services.fstrim.enable = true;
 

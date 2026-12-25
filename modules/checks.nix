@@ -19,7 +19,7 @@
                 builtins.unsafeDiscardStringContext
                   inputs.self.nixosConfigurations.${host}.config.system.build.toplevel.drvPath;
             in
-            pkgs.runCommand "check-nixos-${host}-eval" { } ''
+            pkgs.runCommandLocal "check-nixos-${host}-eval" { } ''
               printf '%s\n' ${lib.escapeShellArg evaluatedDrvPath} > $out
             '';
         in
@@ -28,7 +28,7 @@
           hermes-package-triage = hermesPackages.package.check;
           grafana-alert-triage = hermesPackages.alert.check;
           coredump-collector =
-            pkgs.runCommand "check-coredump-collector" { nativeBuildInputs = [ pkgs.python3 ]; }
+            pkgs.runCommandLocal "check-coredump-collector" { nativeBuildInputs = [ pkgs.python3 ]; }
               ''
                 cp -r ${./aspects/services/coredump-watch} source
                 chmod -R u+w source
@@ -40,7 +40,7 @@
             let
               script = pkgs.writeText "btrfs-health-root.sh" inputs.self.nixosConfigurations.alpha.config.systemd.services.btrfs-health-root.script;
             in
-            pkgs.runCommand "check-btrfs-health"
+            pkgs.runCommandLocal "check-btrfs-health"
               {
                 nativeBuildInputs = with pkgs; [
                   nodejs
@@ -88,7 +88,7 @@
           fleet-failed-units = import ./_tests/fleet-failed-units.nix { inherit inputs lib pkgs; };
 
           free-model-watch =
-            pkgs.runCommand "check-free-model-watch"
+            pkgs.runCommandLocal "check-free-model-watch"
               {
                 LOCALE_ARCHIVE = "${pkgs.glibcLocales}/lib/locale/locale-archive";
                 nativeBuildInputs = with pkgs; [
@@ -106,7 +106,16 @@
               '';
 
           ci-workflow =
-            pkgs.runCommand "check-ci-workflow"
+            let
+              workflowSrc = lib.fileset.toSource {
+                root = ../.;
+                fileset = lib.fileset.unions [
+                  ../.github/workflows
+                  ../.github/actions
+                ];
+              };
+            in
+            pkgs.runCommandLocal "check-ci-workflow"
               {
                 nativeBuildInputs = [
                   pkgs.actionlint
@@ -114,13 +123,13 @@
                 ];
               }
               ''
-                cd ${inputs.self}
+                cd ${workflowSrc}
                 actionlint -shellcheck=${pkgs.shellcheck}/bin/shellcheck .github/workflows/*.yml
                 touch $out
               '';
 
           formatting =
-            pkgs.runCommand "check-formatting"
+            pkgs.runCommandLocal "check-formatting"
               {
                 nativeBuildInputs = [
                   config.formatter
@@ -151,7 +160,7 @@
           home-state-backup = import ./_tests/home-state-backup.nix { inherit inputs lib pkgs; };
 
           automations =
-            pkgs.runCommand "check-automations"
+            pkgs.runCommandLocal "check-automations"
               {
                 nativeBuildInputs = [
                   (pkgs.python3.withPackages (ps: [ ps.lxml ]))
@@ -166,7 +175,7 @@
               '';
 
           agent-docs =
-            pkgs.runCommand "check-agent-docs"
+            pkgs.runCommandLocal "check-agent-docs"
               {
                 nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ];
               }

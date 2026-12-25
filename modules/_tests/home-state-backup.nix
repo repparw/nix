@@ -36,7 +36,7 @@ let
     '';
   snapshot = "/persist/.restic-home-snapshots/offsite";
 in
-pkgs.runCommand "check-home-state-backup"
+pkgs.runCommandLocal "check-home-state-backup"
   {
     nativeBuildInputs = [
       pkgs.restic
