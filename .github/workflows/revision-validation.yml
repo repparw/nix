@@ -53,8 +53,6 @@ jobs:
             node .github/scripts/pr-feedback.mjs
       - name: Detect affected validation
         id: impact
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/ci-impact.mjs
       - name: Check SOPS file names and metadata
         run: |
