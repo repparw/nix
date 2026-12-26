@@ -48,6 +48,29 @@ test('the VM runs for persistence, dependencies and the jobs that run it', () =>
   }
 });
 
+test('infra PRs keep OpenTofu and ingress drift without evaluating the configuration batch', () => {
+  for (const paths of [
+    ['infra/compute.tf'],
+    ['infra/router/.terraform.lock.hcl', 'docs/router.md'],
+    ['infra/cloudflare/services.auto.tfvars.json', 'README.md'],
+  ]) {
+    const impact = classifyChanges(paths);
+    assert.equal(impact.runPersistenceVm, false);
+    assert.equal(impact.runTofu, true);
+    assert.deepEqual(impact.checkMatrix.include.map(g => g.group), ['lightweight']);
+    const checks = impact.checkMatrix.include[0].checks.split(' ');
+    for (const name of ['cloudflare-ingress-drift', 'formatting', 'agent-docs']) assert.ok(checks.includes(name));
+  }
+  for (const event of ['push', 'workflow_dispatch']) {
+    assert.deepEqual(classifyChanges(['infra/compute.tf'], event), classifyChanges(null, event));
+  }
+  for (const path of ['modules/hosts/pi.nix', 'flake.lock', '.github/workflows/ci.yml']) {
+    const impact = classifyChanges(['infra/compute.tf', path]);
+    assert.equal(impact.runTofu, true);
+    assert.deepEqual(impact.checkMatrix.include.map(g => g.group), both);
+  }
+});
+
 test('OpenTofu validation runs only for relevant changes', () => {
   for (const path of [
     'infra/providers.tf', 'infra/cloudflare/versions.tf', 'infra/router/.terraform.lock.hcl',

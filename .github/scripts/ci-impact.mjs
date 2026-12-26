@@ -58,6 +58,14 @@ export function classifyChanges(paths, eventName = 'pull_request') {
       reason: 'documentation-only change',
     };
   }
+  if (paths.every(path => path.startsWith('infra/') || documentationOnly(path))) {
+    return {
+      runPersistenceVm: false,
+      runTofu: true,
+      checkMatrix: { include: [{ group: 'lightweight', checks: lightweight }] },
+      reason: 'infrastructure and documentation only',
+    };
+  }
   return {
     runPersistenceVm: paths.some(path => persistenceInputs.has(path)),
     runTofu: paths.some(affectsTofu),
