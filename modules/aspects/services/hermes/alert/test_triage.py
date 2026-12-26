@@ -53,6 +53,20 @@ class TriageReceiverTests(unittest.TestCase):
         item["alerts"][0]["labels"]["agent_triage"] = "true"
         self.assertEqual(len(triage.normalize(item, 10)), 1)
 
+    def test_fleet_coredump_warning_requires_opt_in_on_each_host(self):
+        for host in ("alpha", "pi", "epsilon"):
+            with self.subTest(host=host):
+                payload = webhook(
+                    severity="warning", service="systemd-coredump", host=host
+                )
+                labels = payload["alerts"][0]["labels"]
+                labels["alertname"] = "fleet_cloud_coredump"
+                self.assertEqual(triage.normalize(payload, 10), [])
+                labels["agent_triage"] = "true"
+                (event,) = triage.normalize(payload, 10)
+                self.assertEqual(event["host"], host)
+                self.assertEqual(event["service"], "systemd-coredump")
+
     def test_staged_grafana_rule_labels(self):
         failed_unit = webhook(severity="critical", service="")
         labels = failed_unit["alerts"][0]["labels"]

@@ -14,7 +14,6 @@
       den.aspects.notifications
       den.aspects.workstation
       den.aspects.nixos-services._.firmware
-      den.aspects.nixos-services._.coredump-watch
       den.aspects.nixos-services._.free-model-watch
       den.aspects.nixos-services._.vanta
     ];
@@ -130,7 +129,6 @@
           paths = [
             "/var/lib/bluetooth"
             "/var/lib/fail2ban"
-            "/var/lib/fleet-health"
             "/var/lib/fleet-unit-state"
             "/var/lib/home-state-backup"
             "/var/lib/iwd"
@@ -147,11 +145,6 @@
               "**/*-shm"
             ]
           );
-        };
-
-        modules.coredump-watch = {
-          enable = true;
-          mute = [ "wine64-preloader" ];
         };
 
         modules.monitoring.health.disks = [
