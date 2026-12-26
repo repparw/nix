@@ -18,7 +18,6 @@
       {
         config,
         lib,
-        options,
         pkgs,
         ...
       }:
@@ -28,11 +27,9 @@
         service = cfg.definitions.paperless;
       in
       {
-        modules = lib.optionalAttrs (options ? modules.backup.exports) {
-          backup.exports.paperless = {
-            unit = "paperless-exporter.service";
-            machine = "paperless";
-          };
+        modules.backup.exports.paperless = {
+          unit = "paperless-exporter.service";
+          machine = "paperless";
         };
 
         systemd.tmpfiles.rules = [

@@ -1,7 +1,82 @@
 { den, ... }:
+let
+  schemaModule =
+    { lib, ... }:
+    {
+      key = "modules/aspects/backup.nix#schema";
+
+      options.modules.backup = {
+        liveHome = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Select home backup paths directly from the live home directory instead of a host-managed snapshot.";
+        };
+        retentionArgs = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [
+            # Path lists vary with optional files. Keep named recovery checkpoints separate.
+            "--group-by host,tags"
+            "--keep-daily 7"
+            "--keep-weekly 4"
+            "--keep-monthly 12"
+          ];
+          description = "Restic forget arguments, applied only after a complete export and successful upload.";
+        };
+        requiredServiceDatabases = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          description = "SQLite files relative to ~/services that must be snapshotted before publishing.";
+        };
+        exports = lib.mkOption {
+          description = "Native export units run before the scheduled or manual offsite backup.";
+          default = { };
+          type = lib.types.attrsOf (
+            lib.types.submodule {
+              options = {
+                unit = lib.mkOption {
+                  type = lib.types.str;
+                  description = "Systemd export unit to run before backup.";
+                };
+                machine = lib.mkOption {
+                  type = lib.types.nullOr lib.types.str;
+                  default = null;
+                  description = "Nspawn machine containing the export unit, or null for a host unit.";
+                };
+                statusFile = lib.mkOption {
+                  type = lib.types.nullOr lib.types.str;
+                  default = null;
+                  description = "Optional SQLite snapshot manifest validated after the unit finishes.";
+                };
+              };
+            }
+          );
+        };
+        paths = lib.mkOption {
+          description = "Directories the offsite restic job covers on this host.";
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+        };
+        repository = lib.mkOption {
+          description = ''
+            Restic repository for the offsite job. Null falls back to the
+            union-backed per-host path.
+          '';
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+        };
+        excludes = lib.mkOption {
+          description = "Host-specific paths or globs excluded from the offsite backup.";
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+        };
+      };
+    };
+in
 {
   den.aspects.backup = {
     includes = [ den.aspects.backup._.restic ];
+
+    provides.schema.nixos = schemaModule;
 
     provides.home.homeManager =
       { lib, ... }:
@@ -90,71 +165,10 @@
           };
       in
       {
-        options.modules.backup = {
-          liveHome = lib.mkOption {
-            type = lib.types.bool;
-            default = true;
-            description = "Select home backup paths directly from the live home directory instead of a host-managed snapshot.";
-          };
-          retentionArgs = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [
-              # Path lists vary with optional files. Keep named recovery checkpoints separate.
-              "--group-by host,tags"
-              "--keep-daily 7"
-              "--keep-weekly 4"
-              "--keep-monthly 12"
-            ];
-            description = "Restic forget arguments, applied only after a complete export and successful upload.";
-          };
-          requiredServiceDatabases = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-            description = "SQLite files relative to ~/services that must be snapshotted before publishing.";
-          };
-          exports = lib.mkOption {
-            description = "Native export units run before the scheduled or manual offsite backup.";
-            default = { };
-            type = lib.types.attrsOf (
-              lib.types.submodule {
-                options = {
-                  unit = lib.mkOption {
-                    type = lib.types.str;
-                    description = "Systemd export unit to run before backup.";
-                  };
-                  machine = lib.mkOption {
-                    type = lib.types.nullOr lib.types.str;
-                    default = null;
-                    description = "Nspawn machine containing the export unit, or null for a host unit.";
-                  };
-                  statusFile = lib.mkOption {
-                    type = lib.types.nullOr lib.types.str;
-                    default = null;
-                    description = "Optional SQLite snapshot manifest validated after the unit finishes.";
-                  };
-                };
-              }
-            );
-          };
-          paths = lib.mkOption {
-            description = "Directories the offsite restic job covers on this host.";
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-          };
-          repository = lib.mkOption {
-            description = ''
-              Restic repository for the offsite job. Null falls back to the
-              union-backed per-host path.
-            '';
-            type = lib.types.nullOr lib.types.str;
-            default = null;
-          };
-          excludes = lib.mkOption {
-            description = "Host-specific paths or globs excluded from the offsite backup.";
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-          };
-        };
+        # `key` in schemaModule deduplicates against the fleet-wide
+        # den.aspects.backup._.schema include in defaults.
+        imports = [ schemaModule ];
+
         config.modules.persistence.directories = [
           {
             directory = "/var/lib/backup-exports";

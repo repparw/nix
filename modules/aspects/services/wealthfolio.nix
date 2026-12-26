@@ -17,7 +17,6 @@
       {
         config,
         lib,
-        options,
         pkgs,
         ...
       }:
@@ -120,8 +119,6 @@
               mode = "0700";
             }
           ];
-        }
-        // lib.optionalAttrs (options ? modules.backup.paths && options ? modules.backup.exports) {
           backup = {
             paths = [ backupDir ];
             exports.wealthfolio = {

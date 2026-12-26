@@ -6,7 +6,6 @@
     {
       config,
       lib,
-      options,
       service-registry,
       ...
     }:
@@ -69,27 +68,24 @@
         ../../_services/backend-firewall.nix
       ];
 
-      config = lib.mkMerge [
-        {
-          systemd.services.systemd-machined = {
-            overrideStrategy = "asDropin";
-            requires = [ "systemd-machined.socket" ];
-            after = [ "systemd-machined.socket" ];
-          };
+      config = {
+        systemd.services.systemd-machined = {
+          overrideStrategy = "asDropin";
+          requires = [ "systemd-machined.socket" ];
+          after = [ "systemd-machined.socket" ];
+        };
 
-          modules.services = {
-            inherit definitions hostAddresses hostLanAddresses;
-          };
+        modules.services = {
+          inherit definitions hostAddresses hostLanAddresses;
+        };
 
-          networking.hosts = lib.mkIf (config.networking.hostName != svc.publicEdgeHost) {
-            ${lanIp} = lanNames;
-          };
-        }
-        (lib.optionalAttrs (options ? modules.backup.paths) {
-          modules.backup.paths =
-            lib.optional config.modules.backup.liveHome configDir ++ localExternalBackupPaths;
-        })
-      ];
+        networking.hosts = lib.mkIf (config.networking.hostName != svc.publicEdgeHost) {
+          ${lanIp} = lanNames;
+        };
+
+        modules.backup.paths =
+          lib.optional config.modules.backup.liveHome configDir ++ localExternalBackupPaths;
+      };
     };
 
   den.aspects.media-stack = {
