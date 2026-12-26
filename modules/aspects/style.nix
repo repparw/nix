@@ -78,41 +78,42 @@
               popups = 0.75;
             };
           };
+      };
 
-        home-manager.sharedModules = [
-          {
-            home.pointerCursor = {
-              enable = true;
-              dotIcons.enable = false;
-            };
-            stylix = {
-              icons = {
-                enable = true;
-                dark = "Papirus";
-                package = pkgs.papirus-icon-theme;
-              };
-              targets = {
-                x11.enable = false;
-                sxiv.enable = false;
-                gtk.flatpakSupport.enable = false;
-                neovim = {
-                  transparentBackground = {
-                    main = true;
-                    numberLine = true;
-                    signColumn = true;
-                  };
-                };
-                firefox = {
-                  colorTheme.enable = true;
-                  profileNames = [
-                    "default"
-                  ];
-                };
-                swaylock.image.enable = false;
+    homeManager =
+      { pkgs, ... }:
+      {
+        home.pointerCursor = {
+          enable = true;
+          dotIcons.enable = false;
+        };
+
+        stylix = {
+          icons = {
+            enable = true;
+            dark = "Papirus";
+            package = pkgs.papirus-icon-theme;
+          };
+          targets = {
+            x11.enable = false;
+            sxiv.enable = false;
+            gtk.flatpakSupport.enable = false;
+            neovim = {
+              transparentBackground = {
+                main = true;
+                numberLine = true;
+                signColumn = true;
               };
             };
-          }
-        ];
+            firefox = {
+              colorTheme.enable = true;
+              profileNames = [
+                "default"
+              ];
+            };
+            swaylock.image.enable = false;
+          };
+        };
       };
 
     # T3 Code maps its environment theme roles onto the Stylix palette. The
