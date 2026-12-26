@@ -19,6 +19,7 @@ interface List {
   url: string
   auth: { username: string; password: string }
   disposable: boolean
+  allowWrites?: boolean
 }
 
 export function personalList(owner: string, personal: { origin: string; password: string }): List {
@@ -36,9 +37,10 @@ export function personalList(owner: string, personal: { origin: string; password
   }
 }
 
-function taskServer({ url: list, auth, disposable }: List) {
+function taskServer({ url: list, auth, disposable, allowWrites = false }: List) {
+  const writable = disposable || allowWrites
   if (disposable && !/^http:\/\/127\.0\.0\.1:\d+\/pilot\/tasks\/$/.test(list)) {
-    throw new Error("Writes require a disposable local fixture")
+    throw new Error("Invalid disposable fixture URL")
   }
   // Imported Nextcloud tasks can use a UID as the filename, without an .ics suffix.
   // Accept only a single segment, including literal or escaped @ and =.
@@ -46,6 +48,7 @@ function taskServer({ url: list, auth, disposable }: List) {
     if (disposable) return /^[\w.-]+\.ics$/.test(file)
     return file !== "." && file !== ".." && /^(?:[\w.@=-]|%40|%3[dD])+$/.test(file)
   }
+  const references = new Map<string, string>()
   const client = createCalDavClient({
     serverUrl: list,
     auth,
@@ -54,11 +57,17 @@ function taskServer({ url: list, auth, disposable }: List) {
     fetch(input, init) {
       const url = String(input)
       const method = init?.method
-      const item = url.startsWith(list) && taskFile(url.slice(list.length))
-      if (
-        (url === list && method === "REPORT") ||
-        (item && (method === "GET" || (disposable && method === "PUT")))
-      ) return fetch(input, init)
+      const file = url.slice(list.length)
+      const item = url.startsWith(list) && taskFile(file)
+      if ((url === list && method === "REPORT") || (item && method === "GET")) {
+        return fetch(input, init)
+      }
+      if (item && writable && method === "PUT") {
+        const headers = new Headers(init?.headers)
+        const create = headers.get("if-none-match") === "*"
+        const edit = references.has(file) && headers.has("if-match")
+        if (create || edit) return fetch(input, init)
+      }
       throw new Error("Outside task scope")
     },
   })
@@ -82,7 +91,6 @@ function taskServer({ url: list, auth, disposable }: List) {
 
   // Only issue references to tasks seen in this process. DAV paths stay private.
   const issued = new Map<string, string>()
-  const references = new Map<string, string>()
   function publicTask(task: unknown) {
     if (
       !task || typeof task !== "object" || !("url" in task) ||
@@ -103,10 +111,10 @@ function taskServer({ url: list, auth, disposable }: List) {
     query_todos: "Search the owner's task list. Returns open tasks unless includeCompleted is set.",
     get_todo: "Read one task using the task URL returned by query_todos.",
   }
-  if (disposable) {
-    descriptions.create_todo = "Create a disposable test task. Returns its task URL and etag."
+  if (writable) {
+    descriptions.create_todo = "Create a task in this list. Returns its task URL and etag."
     descriptions.update_todo =
-      "Edit a disposable task using its current etag. Set status to COMPLETED to complete it."
+      "Edit a task using its current etag. COMPLETED advances a repeating task or completes a one-off task."
   }
   registerTodoTools({
     registerTool(definition, invoke) {
@@ -122,7 +130,11 @@ function taskServer({ url: list, auth, disposable }: List) {
       if (inputSchema.required) {
         inputSchema.required = inputSchema.required.filter((key) => key !== "calendarUrl")
       }
-      mcp.tool({ ...definition, description: descriptions[name]!, inputSchema }, async (args) => {
+      const annotations = definition.annotations?.readOnlyHint
+        ? { ...definition.annotations, destructiveHint: false }
+        : definition.annotations
+      const tool = { ...definition, annotations, description: descriptions[name]!, inputSchema }
+      mcp.tool(tool, async (args) => {
         try {
           if (name === "query_todos" || name === "create_todo") {
             const result = await invoke({ ...args, calendarUrl: list })
@@ -180,13 +192,18 @@ export function handler(
 if (import.meta.main) {
   let access
   try {
-    access = JSON.parse(await Deno.readTextFile(Deno.env.get("CREDENTIALS_DIRECTORY") + "/access.json"))
+    access = JSON.parse(
+      await Deno.readTextFile(Deno.env.get("CREDENTIALS_DIRECTORY") + "/access.json"),
+    )
   } catch {
     throw new Error("Cannot read Tasks MCP credentials")
   }
   const fixture = "personal" in access ? null : await startFixture()
   try {
-    const list = fixture ? fixture.list : personalList(access.owner, access.personal)
+    const list = fixture ? fixture.list : {
+      ...personalList(access.owner, access.personal),
+      allowWrites: Deno.args[1] === "--allow-writes",
+    }
     const controller = new AbortController()
     Deno.addSignalListener("SIGTERM", () => controller.abort())
     Deno.addSignalListener("SIGINT", () => controller.abort())

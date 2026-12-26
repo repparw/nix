@@ -31,7 +31,7 @@ in
           wantedBy = [ "multi-user.target" ];
           serviceConfig = {
             LoadCredential = "access.json:${config.sops.secrets.tasksMcpAccess.path}";
-            ExecStart = "${lib.getExe (package pkgs)} ${toString port}";
+            ExecStart = "${lib.getExe (package pkgs)} ${toString port} --allow-writes";
             DynamicUser = true;
             KillMode = "mixed";
             PrivateTmp = true;
