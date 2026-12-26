@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { changedPaths } from './ci-impact.mjs';
 
 // Caller-side policy for generic extra builds. revision-validation only
 // executes the JSON this planner emits; automation branch names and the
@@ -108,7 +109,7 @@ export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged 
 
 function changesInMerge(headRef) {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
-  const paths = git('diff', '--name-only', 'HEAD^1', 'HEAD').trim().split('\n');
+  const paths = changedPaths();
   if (headRef === 'automation/flake-lock' && (paths.length !== 1 || paths[0] !== 'flake.lock')) {
     throw new Error('The lock updater may only change flake.lock');
   }

@@ -1,5 +1,5 @@
-import { appendFileSync, readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const documentation = 'formatting agent-docs';
@@ -36,18 +36,20 @@ const affectsTofu = path =>
   path.startsWith('.github/workflows/') ||
   path.startsWith('.github/scripts/ci-impact');
 
-// A rename can remove a persistence input even when the new name is unrelated.
-export const changedPaths = files =>
-  files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean));
+export function changedPaths(cwd) {
+  // Disable rename detection so removals still trigger checks for the old path.
+  const diff = execFileSync('git', [
+    'diff', '--no-renames', '--name-only', '-z', 'HEAD^1', 'HEAD', '--',
+  ], { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  return diff.split('\0').filter(Boolean);
+}
 
 export function classifyChanges(paths, eventName = 'pull_request') {
-  // GitHub's compare API exposes at most 300 changed files. Unknown or
-  // truncated comparisons must still prebuild rather than risk cache misses.
-  const knownPaths = Array.isArray(paths) && paths.length > 0 && paths.length < 300 &&
+  const knownPaths = Array.isArray(paths) && paths.length > 0 &&
     paths.every(p => typeof p === 'string' && p);
   if (eventName === 'push') return full('full validation for push');
   if (eventName !== 'pull_request') return full(`full validation for ${eventName}`);
-  if (!knownPaths) return full('unknown or truncated comparison');
+  if (!knownPaths) return full('empty or unavailable diff');
   if (paths.every(documentationOnly)) {
     return {
       runPersistenceVm: false,
@@ -64,36 +66,13 @@ export function classifyChanges(paths, eventName = 'pull_request') {
   };
 }
 
-// Dependency injection lets tests exercise real event JSON and comparison
-// handling without requiring authenticated GitHub access.
-export function detect({
-  eventName = process.env.GITHUB_EVENT_NAME,
-  eventPath = process.env.GITHUB_EVENT_PATH,
-  repo = process.env.GITHUB_REPOSITORY,
-  compare = (repository, base, head) => spawnSync('gh', [
-    'api', '--method', 'GET', `repos/${repository}/compare/${base}...${head}`,
-  ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }),
-} = {}) {
-  // Pushes always need full validation; do not fetch a comparison we will ignore.
+export function detect(eventName = process.env.GITHUB_EVENT_NAME, cwd) {
   if (eventName !== 'pull_request') return classifyChanges(null, eventName);
   try {
-    const event = JSON.parse(readFileSync(eventPath, 'utf8'));
-    const base = event.pull_request?.base?.sha;
-    const head = event.pull_request?.head?.sha;
-    if (!/^[a-f0-9]{40}$/i.test(base ?? '') || !/^[a-f0-9]{40}$/i.test(head ?? '') ||
-        !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo ?? '')) return classifyChanges(null, eventName);
-    const result = compare(repo, base, head);
-    if (result.status !== 0 || result.error) {
-      console.warn('Change lookup failed; running full validation:', result.stderr || result.error);
-      return classifyChanges(null, eventName);
-    }
-    const comparison = JSON.parse(result.stdout);
-    if (!Array.isArray(comparison.files) || comparison.files.length >= 300)
-      return classifyChanges(null, eventName);
-    return classifyChanges(changedPaths(comparison.files), eventName);
+    return classifyChanges(changedPaths(cwd), eventName);
   } catch (error) {
-    console.warn('Change detection failed; running full validation:', error);
-    return classifyChanges(null, eventName);
+    console.warn('Change detection failed; running full validation:', error.message);
+    return full('unavailable merge diff');
   }
 }
 

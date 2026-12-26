@@ -37,6 +37,7 @@ let
           '';
     };
 
+  alertPython = pkgs.python3.withPackages (ps: [ ps.aiohttp ]);
   alertSource = pkgs.writeText "grafana-alert-triage.py" (builtins.readFile ./alert/triage.py);
 in
 {
@@ -56,7 +57,7 @@ in
   alert = {
     receiver = pkgs.writeShellApplication {
       name = "grafana-alert-triage";
-      runtimeInputs = [ pkgs.python3 ];
+      runtimeInputs = [ alertPython ];
       text = ''
         exec python3 ${alertSource} "$@"
       '';
@@ -64,7 +65,7 @@ in
     check =
       pkgs.runCommandLocal "check-grafana-alert-triage"
         {
-          nativeBuildInputs = [ pkgs.python3 ];
+          nativeBuildInputs = [ alertPython ];
         }
         ''
           cp ${./alert/triage.py} triage.py

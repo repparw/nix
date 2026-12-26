@@ -6,7 +6,7 @@
     ];
 
     nixos =
-      { pkgs, ... }:
+      { ... }:
       {
         services.tailscale = {
           useRoutingFeatures = "server";
@@ -34,12 +34,13 @@
           '';
         };
 
-        systemd.services.tailscale-udp-gro = {
-          wantedBy = [ "sys-subsystem-net-devices-eth0.device" ];
-          after = [ "sys-subsystem-net-devices-eth0.device" ];
-          serviceConfig = {
-            Type = "oneshot";
-            ExecStart = "-${pkgs.ethtool}/bin/ethtool -K eth0 rx-udp-gro-forwarding on rx-gro-list off";
+        systemd.network.links."40-eth0" = {
+          matchConfig.OriginalName = "eth0";
+          linkConfig = {
+            MACAddressPolicy = "persistent";
+            AlternativeNamesPolicy = "database onboard slot path mac";
+            GenericReceiveOffloadUDPForwarding = true;
+            GenericReceiveOffloadList = false;
           };
         };
       };

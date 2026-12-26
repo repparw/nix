@@ -389,13 +389,16 @@
             wants = [ "network-online.target" ];
             path = [
               pkgs.rclone
-              pkgs.restic
+              config.services.restic.backups.offsite.package
               pkgs.jq
               pkgs.gawk
             ];
             environment = {
-              RCLONE_CONFIG = config.sops.templates."rclone.conf".path;
-              RESTIC_PASSWORD_FILE = config.sops.secrets.resticPassword.path;
+              inherit (config.systemd.services.restic-backups-offsite.environment)
+                RESTIC_REPOSITORY
+                RESTIC_PASSWORD_FILE
+                RCLONE_CONFIG
+                ;
             };
             serviceConfig = {
               Type = "oneshot";
@@ -409,18 +412,18 @@
               in
               ''
                 host="${config.networking.hostName}"
-                repo="rclone:gd-crypt:restic/$host"
-                rclone_remote="gd-crypt:restic/$host"
+                set -o pipefail
+                snaps=$(restic snapshots --json | jq length)
+                report="$snaps snapshots"
+                if [[ "$RESTIC_REPOSITORY" == rclone:* ]]; then
+                  size_json=$(rclone size "''${RESTIC_REPOSITORY#rclone:}" --json)
+                  bytes=$(jq -r .bytes <<<"$size_json")
+                  objects=$(jq -r .count <<<"$size_json")
+                  gib=$(awk -v b="$bytes" 'BEGIN{printf "%.1f", b/1073741824}')
+                  report="$gib GiB across $report ($objects objects)"
+                fi
 
-                size_json=$(rclone size "$rclone_remote" --json)
-                bytes=$(jq -r .bytes <<<"$size_json")
-                objects=$(jq -r .count <<<"$size_json")
-                gib=$(awk -v b="$bytes" 'BEGIN{printf "%.1f", b/1073741824}')
-
-                snaps=$(RESTIC_REPOSITORY="$repo" ${lib.getExe pkgs.restic} snapshots --json | jq length)
-
-                ${lib.getExe discordNotify} post \
-                  "*$host* offsite: ''${gib} GiB across $snaps snapshots ($objects objects)" >/dev/null || true
+                ${lib.getExe discordNotify} post "*$host* offsite: $report" >/dev/null || true
               '';
           };
 
