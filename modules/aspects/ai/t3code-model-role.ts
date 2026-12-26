@@ -34,7 +34,7 @@ async function verified(provider: string, url: string, eligible: (m: any) => boo
 
 async function selectFree(preferred: readonly string[]) {
   const [local, catalogs] = await Promise.all([
-    exec("opencode", ["models", "--standalone"], { timeout: 60_000, maxBuffer: 4_000_000 }),
+    exec("@opencode@", ["models", "--standalone"], { timeout: 60_000, maxBuffer: 4_000_000 }),
     Promise.allSettled([
       verified("opencode", "https://opencode.ai/zen/v1/models", m =>
         /^[a-z0-9._-]+-free$/.test(m.id) && m.type === "chat" && m.capabilities?.tools?.supported === true &&
@@ -54,7 +54,7 @@ async function selectFree(preferred: readonly string[]) {
 }
 
 T3.workflow("model-role", {
-  version: 1, payload: Schema.Struct({ role: Role }), returns: Model,
+  version: 2, payload: Schema.Struct({ role: Role }), returns: Model,
 }, Effect.fn(function* ({ role }: { role: typeof Role.Type }) {
   return yield* T3.step("resolve", { returns: Model }, Effect.gen(function* () {
     if (role === "frontier") {
