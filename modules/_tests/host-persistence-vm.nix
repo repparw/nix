@@ -74,6 +74,7 @@ pkgs.testers.runNixOSTest {
     };
     services.openssh.enable = true;
     networking.hostName = "alpha";
+    networking.useDHCP = false;
     environment.systemPackages = [
       pkgs.sops
       pkgs.age
