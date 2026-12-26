@@ -50,6 +50,12 @@
           _props.hotkey-overlay-title = title;
           ${action} = { };
         };
+        screenshotAction = title: action: props: {
+          _props.hotkey-overlay-title = title;
+          ${action}._props = props // {
+            send-notification = false;
+          };
+        };
         titledSpawn = title: command: {
           _props.hotkey-overlay-title = title;
           spawn = command;
@@ -307,11 +313,10 @@
                 "pkill wshowkeys || wshowkeys -a bottom -m 108 -b 000000BB"
               ];
 
-              Print = titledAction "Screenshot Screen" "screenshot-screen";
-              "Mod+Print" = titledAction "Screenshot Window" "screenshot-window";
-              "Mod+Shift+Print" = {
-                _props.hotkey-overlay-title = "Screenshot Area";
-                screenshot._props.show-pointer = false;
+              Print = screenshotAction "Screenshot Screen" "screenshot-screen" { };
+              "Mod+Print" = screenshotAction "Screenshot Window" "screenshot-window" { };
+              "Mod+Shift+Print" = screenshotAction "Screenshot Area" "screenshot" {
+                show-pointer = false;
               };
               "Ctrl+Print" = noRepeat (titledSpawn "Annotate" [ "hex-annotate-toggle" ]);
 
