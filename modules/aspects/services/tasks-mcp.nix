@@ -72,6 +72,7 @@ in
             child=
             trap cleanup EXIT
             echo '{"issuer":"https://fixture.cloudflareaccess.com","audience":"fixture","owner":"owner@example.invalid"}' > "$runtime/access.json"
+            : > "$runtime/startup"
             CREDENTIALS_DIRECTORY="$runtime" TMPDIR="$runtime" \
               ${pilot}/bin/tasks-mcp 0 2>"$runtime/startup" &
             child=$!
