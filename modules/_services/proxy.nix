@@ -16,53 +16,25 @@ let
   };
 in
 {
-  sops.secrets = {
-    cloudflare = {
-      sopsFile = ../../secrets/proxy.sops.yaml;
-      owner = config.users.users.repparw.name;
-    };
-  };
+  imports = [ ./traefik-edge.nix ];
+
+  sops.secrets.cloudflare.owner = config.users.users.repparw.name;
 
   systemd.services.traefik.after = [ "container@glance.service" ];
 
   services.traefik = {
-    enable = true;
-    environmentFiles = [
-      config.sops.secrets.cloudflare.path
-    ];
     staticConfigOptions = {
-      entryPoints = {
-        websecure = {
-          address = "${cfg.bridgePrefix}.1:443";
-          asDefault = true;
-          http = {
-            tls.certResolver = "cloudflare";
-          };
-        };
+      entryPoints.websecure = {
+        address = "${cfg.bridgePrefix}.1:443";
+        asDefault = true;
       };
-
       api = {
         dashboard = false;
         debug = false;
       };
-      certificatesResolvers.cloudflare.acme = {
-        keyType = "EC256";
-        email = "ubritos@gmail.com";
-        dnsChallenge = {
-          provider = "cloudflare";
-          resolvers = [
-            "1.1.1.1:53"
-            "1.0.0.1:53"
-          ];
-        };
-      };
     };
-    dynamicConfigOptions = {
-      tls.options.default.sniStrict = true;
-      http = {
-        inherit (ingressPolicy.traefik) routers middlewares services;
-      };
+    dynamicConfigOptions.http = {
+      inherit (ingressPolicy.traefik) routers middlewares services;
     };
   };
-
 }

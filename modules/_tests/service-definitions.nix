@@ -183,6 +183,13 @@ let
     && !(sparsePolicy.tunnel.services ? paperless)
     && localHealthchecksMatch;
 
+  traefikEdgeMatches =
+    pi.services.traefik.staticConfigOptions.entryPoints.websecure.address == ":443"
+    && epsilon.sops.secrets.cloudflare.owner == epsilon.users.users.repparw.name
+    && pi.sops.secrets.cloudflare.owner == null
+    && !(epsilon.services.traefik.staticConfigOptions.certificatesResolvers.cloudflare.acme ? storage)
+    && pi.services.traefik.staticConfigOptions.certificatesResolvers.cloudflare.acme ? storage;
+
   glanceListenerMatches =
     epsilon.services.traefik.staticConfigOptions.entryPoints.websecure.address
     == "${epsilon.containers.glance.hostAddress}:443"
@@ -193,12 +200,14 @@ let
     && validationMatches
     && ingressPolicyMatches
     && headerContractMatches
+    && traefikEdgeMatches
     && glanceListenerMatches;
   matcherReport = builtins.toJSON {
     r = fleetRegistryMatches;
     v = validationMatches;
     i = ingressPolicyMatches;
     h = headerContractMatches;
+    e = traefikEdgeMatches;
     g = glanceListenerMatches;
   };
 in
