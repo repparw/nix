@@ -61,6 +61,80 @@ jobs:
       expected_sha: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_sha || '' }}
       extra_builds: ${{ needs.extra-builds.outputs.extra_builds }}
 
+  regenerate-flake:
+    needs: validate
+    if: >-
+      failure() && needs.validate.result == 'failure' &&
+      github.event_name == 'pull_request' && github.base_ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref != 'main' && github.head_ref != 'deploy' &&
+      !endsWith(github.actor, '[bot]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      flake: ${{ steps.generate.outputs.flake }}
+      lock: ${{ steps.generate.outputs.lock }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Never copy inputs from GitHub's synthetic merge into the PR branch.
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/nix-setup
+      - id: generate
+        run: bash .github/scripts/regenerate-flake.sh
+
+  commit-flake:
+    needs: regenerate-flake
+    if: >-
+      !cancelled() && needs.regenerate-flake.result == 'success' &&
+      needs.regenerate-flake.outputs.flake != '' && needs.regenerate-flake.outputs.lock != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      # No checkout or PR code on the runner with the App token.
+      - id: current
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" | jq -r '
+            select(.state == "open" and .base.ref == "main" and
+              .head.repo.full_name == env.GITHUB_REPOSITORY and
+              .head.ref == env.GITHUB_HEAD_REF and .head.sha == env.SHA) |
+            "publish=true"' >> "$GITHUB_OUTPUT"
+      - id: app-token
+        if: steps.current.outputs.publish == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.GH_AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GH_AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Commit generated files and trigger fresh PR checks
+        if: steps.current.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          FLAKE: ${{ needs.regenerate-flake.outputs.flake }}
+          LOCK: ${{ needs.regenerate-flake.outputs.lock }}
+        run: |
+          jq -n '{
+            query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { url } } }",
+            variables: {input: {
+              branch: {repositoryNameWithOwner: env.GITHUB_REPOSITORY, branchName: env.GITHUB_HEAD_REF},
+              expectedHeadOid: env.SHA,
+              message: {headline: "chore: regenerate flake.nix"},
+              fileChanges: {additions: [
+                {path: "flake.nix", contents: env.FLAKE},
+                {path: "flake.lock", contents: env.LOCK}
+              ]}
+            }}
+          }' | gh api graphql --input - --jq '.data.createCommitOnBranch.commit.url'
+
   promote:
     needs: validate
     if: >-
