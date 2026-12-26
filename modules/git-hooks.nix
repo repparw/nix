@@ -80,11 +80,13 @@
           tmp_dir="$PWD/.direnv.bootstrap.$$"
           ${pkgs.lib.getExe' pkgs.coreutils "rm"} -rf "$tmp_dir"
           if ${pkgs.lib.getExe' pkgs.coreutils "mkdir"} -p "$tmp_dir/bin" \
-            && ${pkgs.lib.getExe' pkgs.nix "nix-store"} --add-root "$tmp_dir/$profile_name" --indirect --realise "$profile_target" >/dev/null \
             && ${pkgs.lib.getExe pkgs.python3} -c 'import pathlib, sys; pathlib.Path(sys.argv[2]).write_text(pathlib.Path(sys.argv[1]).read_text().replace(sys.argv[3], sys.argv[4]))' \
               "$rc" "$tmp_dir/$rc_name" "$src_root/outputs/out" "$PWD/outputs/out" \
             && ${pkgs.lib.getExe' pkgs.coreutils "touch"} "$tmp_dir/$rc_name" \
             && ${pkgs.lib.getExe' pkgs.coreutils "mv"} "$tmp_dir" "$PWD/.direnv"; then
+            if ! ${pkgs.lib.getExe' pkgs.nix "nix-store"} --add-root "$PWD/.direnv/$profile_name" --indirect --realise "$profile_target" >/dev/null; then
+              ${pkgs.lib.getExe' pkgs.coreutils "rm"} -rf "$PWD/.direnv"
+            fi
             return 0
           fi
           ${pkgs.lib.getExe' pkgs.coreutils "rm"} -rf "$tmp_dir"
