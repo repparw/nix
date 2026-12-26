@@ -46,12 +46,9 @@ jobs:
           branch: automation/flake-lock
           flake-options: ${{ steps.resolve.outputs.flake-options }}
           pr-body: |
-            Update flake inputs. Hex tracks [our Annotate fork](https://github.com/repparw/hex/tree/feat/annotate-local-destination).
-
-            - ${{ format('[Hermes {0}](https://github.com/NousResearch/hermes-agent/releases/tag/{0})', fromJSON(steps.resolve.outputs.releases)['hermes-agent'].tag) }}
-            - [T3 Code latest release](https://github.com/pingdotgg/t3code/releases/latest)
-
-            CI builds changed applications on their target architectures.
+            ```
+            {{ env.GIT_COMMIT_MESSAGE }}
+            ```
       - name: Verify the lock PR and enable auto-merge
         if: steps.update.outputs.pull-request-number != '' && steps.update.outputs.pull-request-operation != 'closed'
         env:
