@@ -101,7 +101,6 @@ in
       {
         config,
         lib,
-        options,
         pkgs,
         ...
       }:
@@ -133,11 +132,9 @@ in
         applyStylixTheme = mkApplyStylixTheme pkgs;
       in
       {
-        modules = lib.optionalAttrs (options ? modules.backup.exports) {
-          backup.exports.miniflux = {
-            unit = "miniflux-backup.service";
-            machine = "miniflux";
-          };
+        modules.backup.exports.miniflux = {
+          unit = "miniflux-backup.service";
+          machine = "miniflux";
         };
 
         containers.miniflux = servicesLib.mkContainer {
