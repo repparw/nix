@@ -7,6 +7,9 @@ fleet topology in `modules/entities.nix`, shared behavior in aspects, and
 host-specific behavior in host modules.
 
 - Never commit plaintext secrets. Use `sops-nix`.
+- In the dev shell, run linters directly and use `treefmt <paths>` for targeted
+  formatting. Use `nix fmt -- <paths>` if the shell is missing or its formatter
+  inputs have changed since shell entry.
 - Use `nh search` for nixpkgs and Home Assistant packages, options, issues, and PRs.
 - Check upstream issues before adding a local workaround. For merged fixes,
   verify the exact pinned `flake.lock` revision.
