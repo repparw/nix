@@ -40,6 +40,12 @@ function taskServer({ url: list, auth, disposable }: List) {
   if (disposable && !/^http:\/\/127\.0\.0\.1:\d+\/pilot\/tasks\/$/.test(list)) {
     throw new Error("Writes require a disposable local fixture")
   }
+  // Imported Nextcloud tasks can use a UID as the filename, without an .ics suffix.
+  // Accept only a single segment, including literal or escaped @ and =.
+  function taskFile(file: string) {
+    if (disposable) return /^[\w.-]+\.ics$/.test(file)
+    return file !== "." && file !== ".." && /^(?:[\w.@=-]|%40|%3[dD])+$/.test(file)
+  }
   const client = createCalDavClient({
     serverUrl: list,
     auth,
@@ -48,7 +54,7 @@ function taskServer({ url: list, auth, disposable }: List) {
     fetch(input, init) {
       const url = String(input)
       const method = init?.method
-      const item = url.startsWith(list) && /^[\w.-]+\.ics$/.test(url.slice(list.length))
+      const item = url.startsWith(list) && taskFile(url.slice(list.length))
       if (
         (url === list && method === "REPORT") ||
         (item && (method === "GET" || (disposable && method === "PUT")))
@@ -75,18 +81,21 @@ function taskServer({ url: list, auth, disposable }: List) {
   const mcp = createMcpServer({ name: "tasks-mcp", version: "3.1.0" })
 
   // Only issue references to tasks seen in this process. DAV paths stay private.
-  const issued = new Set<string>()
+  const issued = new Map<string, string>()
+  const references = new Map<string, string>()
   function publicTask(task: unknown) {
     if (
       !task || typeof task !== "object" || !("url" in task) ||
       typeof task.url !== "string" || !sameResource(new URL(".", task.url), list)
     ) throw new Error()
     const file = task.url.slice(task.url.lastIndexOf("/") + 1)
-    if (!/^[\w.-]+\.ics$/.test(file)) throw new Error()
-    const item = { ...task, url: "task:" + file }
+    if (!taskFile(file)) throw new Error()
+    const url = references.get(file) ?? "task:" + (disposable ? file : crypto.randomUUID())
+    references.set(file, url)
+    issued.set(url, file)
+    const item = { ...task, url }
     if ("calendarUrl" in item) delete item.calendarUrl
     if ("todo" in item) delete item.todo
-    issued.add(item.url)
     return item
   }
 
@@ -123,7 +132,7 @@ function taskServer({ url: list, auth, disposable }: List) {
               !("failedCalendars" in result)
             ) return { ...result, todos: result.todos.map(publicTask) }
           } else if (typeof args.url === "string" && issued.has(args.url)) {
-            return publicTask(await invoke({ ...args, url: list + args.url.slice(5) }))
+            return publicTask(await invoke({ ...args, url: list + issued.get(args.url)! }))
           }
         } catch {
           // Upstream diagnostics can contain the private collection URL.

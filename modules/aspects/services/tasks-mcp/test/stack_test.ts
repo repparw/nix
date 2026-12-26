@@ -277,6 +277,20 @@ Deno.test("packaged Tasks MCP with disposable Radicale identities", async (t) =>
       ) {
         equal((await call(name)).error.code, -32602)
       }
+      for (const file of ["import@example.invalid.ics", "legacy%3D42%40example.invalid"]) {
+        const body = (await fixture.dav(fixture.auth, "GET", "tasks/sample.ics"))
+          .replace("UID:tasks", "UID:" + crypto.randomUUID())
+          .replace("PILOT-FIXTURE-TASK", "IMPORTED-TASK")
+        await fixture.dav(fixture.auth, "PUT", "tasks/" + file, body)
+        equal((await call("get_todo", { url: "task:" + file })).result.isError, true)
+      }
+      const imported = (await call("query_todos", { text: "IMPORTED-TASK" })).result.structuredContent
+      equal(imported.total, 2)
+      for (const task of imported.todos) {
+        ok(/^task:[a-f0-9-]{36}$/.test(task.url))
+        const read = await call("get_todo", { url: task.url })
+        equal(JSON.parse(read.result.content[0].text).url, task.url)
+      }
       const query = await call("query_todos", { text: "PILOT-FIXTURE-TASK" })
       const ref = query.result.structuredContent.todos[0].url
       const read = await call("get_todo", { url: ref })
