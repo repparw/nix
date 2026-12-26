@@ -2,21 +2,31 @@
 set -euo pipefail
 
 : "${CACHIX_AUTH_TOKEN:?Publishing requires a cache-scoped write token}"
-# Fail rather than silently skipping publication without a results manifest.
+# Nix canonicalizes its arguments. Require store roots so exact set subtraction
+# cannot miss a blocked output supplied as a symlink or subpath.
+export LC_ALL=C
 test -s ci-logs/packages.json
 jq -r '.results[] |
   select(.success and (.type == "BUILD" or (.type == "EVAL" and .cacheStatus == "local"))) |
-  .outputs[]' ci-logs/packages.json | sort -u > ci-logs/package-outputs
+  .outputs[] |
+  if test("^/nix/store/[a-zA-Z0-9+._?=-]+\\z") then . else error("invalid store root") end' \
+  ci-logs/packages.json | sort -u > ci-logs/package-outputs
 mapfile -t outputs < ci-logs/package-outputs
-safe=()
-for path in "${outputs[@]}"; do
-  closure=$(nix-store --query --requisites "$path")
-  if grep -E '\.sops\.ya?ml$' <<< "$closure" >/dev/null; then
-    printf 'Skipping vault-containing package closure: %s\n' "$path" >&2
-    continue
-  fi
-  safe+=("$path")
-done
-if (( ${#safe[@]} )); then
-  cachix push repparw "${safe[@]}"
+(( ${#outputs[@]} )) || exit 0
+
+# Exclude every output that transitively references a vault. Keep the store's
+# reverse closure out of the uploaded build logs.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+nix-store --query --requisites "${outputs[@]}" | awk '/\.sops\.ya?ml$/' > "$tmp/vaults"
+if [[ -s "$tmp/vaults" ]]; then
+  mapfile -t vaults < "$tmp/vaults"
+  nix-store --query --referrers-closure "${vaults[@]}" | sort -u > "$tmp/blocked"
+  comm -12 ci-logs/package-outputs "$tmp/blocked" | sed 's|^|Skipping vault-containing package closure: |' >&2
+  comm -23 ci-logs/package-outputs "$tmp/blocked" > "$tmp/safe"
+  mapfile -t outputs < "$tmp/safe"
+fi
+
+if (( ${#outputs[@]} )); then
+  nix shell .#cachix --no-update-lock-file --command cachix push repparw "${outputs[@]}"
 fi
