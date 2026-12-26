@@ -39,6 +39,7 @@ let
     {
       rule =
         "Host(`${service.hostname}.${domain}`)"
+        + lib.optionalString (name == "mcp") " && Path(`/tasks/mcp`)"
         + lib.optionalString (protected service) (
           " && HeaderRegexp(`Cf-Access-Jwt-Assertion`, `.+`)"
           + (

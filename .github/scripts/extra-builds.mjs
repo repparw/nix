@@ -94,6 +94,10 @@ export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged 
   if (packagesChanged || inputChanged('home-manager') || paths.some(path => path.startsWith('modules/aspects/ai/'))) {
     arm.push('.#checks.aarch64-linux.t3code-mcp');
   }
+  if (paths.some(path => path === 'modules/_packages/caldav-mcp.nix' ||
+    path === 'modules/aspects/services/tasks-mcp.nix' || path.startsWith('modules/aspects/services/tasks-mcp/'))) {
+    arm.push('.#checks.aarch64-linux.tasks-mcp');
+  }
   if (arm.length) builds.push({
     name: 'arm-packages',
     runner: 'ubuntu-24.04-arm',

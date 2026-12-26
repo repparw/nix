@@ -27,7 +27,7 @@ jobs:
         id: resolve
         uses: repparw/flake-lock-latest-release@873b812ee09e5898400a1a745e4497d88b55fe5d # v1.0.0
         with:
-          inputs: hermes-agent anomaly-hex
+          inputs: hermes-agent
           update: 'false'
       - name: Create GitHub App installation token
         id: app-token
@@ -46,13 +46,9 @@ jobs:
           branch: automation/flake-lock
           flake-options: ${{ steps.resolve.outputs.flake-options }}
           pr-body: |
-            Update flake inputs, including the following releases.
-
-            - ${{ format('[Hermes {0}](https://github.com/NousResearch/hermes-agent/releases/tag/{0})', fromJSON(steps.resolve.outputs.releases)['hermes-agent'].tag) }}
-            - ${{ format('[Hex {0}](https://github.com/anomalyco/hex/releases/tag/{0})', fromJSON(steps.resolve.outputs.releases)['anomaly-hex'].tag) }}
-            - ${{ format('[T3 Code {0}](https://github.com/pingdotgg/t3code/releases/tag/{0})', fromJSON(steps.resolve.outputs.releases)['t3code-linux'].tag) }}
-
-            CI builds changed applications on their target architectures.
+            ```
+            {{ env.GIT_COMMIT_MESSAGE }}
+            ```
       - name: Verify the lock PR and enable auto-merge
         if: steps.update.outputs.pull-request-number != '' && steps.update.outputs.pull-request-operation != 'closed'
         env:
