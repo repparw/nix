@@ -123,7 +123,13 @@ _: {
             if ! current=$(timeout 20 setpriv --reuid=repparw --regid="$opencode_gid" --init-groups -- \
               jq -ser '
                 select(length == 1) | .[0]
-                | select(.instanceId == "opencode" and .status == "ready" and .enabled == true)
+                | select(
+                    .instanceId == "opencode"
+                    and .status == "ready"
+                    and .enabled == true
+                    and (.modelsIncomplete | not)
+                    and (.modelsRetained | not)
+                  )
                 | .models
                 | select(type == "array" and length > 0)
                 | map(.slug)
