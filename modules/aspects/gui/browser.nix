@@ -22,10 +22,10 @@ let
     "youtu.be"
   ];
 
-  mkIsYouTubeUrl = schemeRegex: ''
+  isYouTubeUrlFn = ''
     is_youtube_url() {
       local url="$1" host=""
-      if [[ "$url" =~ ${schemeRegex}([^/?#\\@:]+)(:[0-9]+)?([/?#]|$) ]]; then
+      if [[ "$url" =~ ^https?://([^/?#\\@:]+)(:[0-9]+)?([/?#]|$) ]]; then
         host="''${BASH_REMATCH[1]}"
       fi
       host="''${host,,}"
@@ -134,7 +134,7 @@ in
             pkgs.sqlite
             pkgs.websocat
           ];
-          text = mkIsYouTubeUrl "^https?://" + builtins.readFile ../../scripts/helium-youtube.sh;
+          text = isYouTubeUrlFn + builtins.readFile ../../scripts/helium-youtube.sh;
         };
 
         # Default handler for http/https links opened by other apps
@@ -143,7 +143,7 @@ in
         # profile; music.youtube.com is excluded and falls through to
         # Firefox with every other host.
         urlRouter = pkgs.writeShellScriptBin "url-router" ''
-          ${mkIsYouTubeUrl "^https?://"}
+          ${isYouTubeUrlFn}
 
           for url in "$@"; do
             if is_youtube_url "$url"; then
@@ -252,25 +252,6 @@ in
           '')
           heliumYouTube
           urlRouter
-          (pkgs.writers.writePython3Bin "webapp" { flakeIgnore = [ "E501" ]; } ''
-            import os
-            import sys
-            from urllib.parse import urlsplit
-
-            if len(sys.argv) < 3:
-                sys.exit("usage: webapp <app-id> <url> [helium args...]")
-            app_id, url, *flags = sys.argv[1:]
-            parsed = urlsplit(url)
-            host = parsed.hostname or ""
-            if ":" in host:
-                host = f"[{host}]"
-            app_name = f"{host}_{parsed.path or '/'}".replace("/", "_").replace(" ", "_")
-            chrome_id = f"chrome-{app_name}-Default" if host else app_id
-            os.execv("${pkgs.ndrop}/bin/ndrop", [
-                "ndrop", "-F", "-c", chrome_id,
-                "${heliumPackage}/bin/helium", f"--app={url}", *flags,
-            ])
-          '')
         ];
 
         xdg.desktopEntries.helium-ecoportal = browserDesktopEntryDefaults // {
