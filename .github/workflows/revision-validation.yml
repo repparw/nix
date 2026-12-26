@@ -66,6 +66,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
+        with:
+          cache-scope: checks-${{ matrix.group }}
       - name: Run attributed checks
         env:
           CI_CHECKS: ${{ matrix.checks }}
@@ -127,6 +129,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
+        with:
+          cache-scope: persistence-vm
       - name: Exercise persistence in disposable VMs
         env:
           CI_CHECKS: host-persistence-vm
@@ -159,6 +163,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
+        with:
+          cache-scope: extra-builds-${{ matrix.name }}
       - name: Run extra build
         env:
           EXTRA_COMMAND: ${{ matrix.command }}
