@@ -142,18 +142,13 @@ def assert_rejected(mutate):
         run_exporter(root, src, key, expect_ok=False)
 
 
-def unlink_if_exists(target):
-    if target.exists() or target.is_symlink():
-        target.unlink()
-
-
 def replace_with_symlink(target, link_dest):
-    unlink_if_exists(target)
+    target.unlink(missing_ok=True)
     os.symlink(link_dest, target)
 
 
 def replace_with_fifo(target):
-    unlink_if_exists(target)
+    target.unlink(missing_ok=True)
     os.mkfifo(target)
 
 
