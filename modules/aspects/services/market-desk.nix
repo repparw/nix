@@ -16,6 +16,7 @@
       { config, pkgs, ... }:
       let
         port = toString config.modules.services.definitions.market-desk.port;
+        # Staged from private repparw/market-desk via scripts/stage-release.sh.
         release = "/persist/market-desk/releases/71a89eb8bbbb54bd8a4ca17bd8c413223e34d184";
         state = "/var/lib/market-desk";
       in
