@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 BASE = Path(
@@ -31,8 +31,20 @@ WATCH_REFRESH_SECONDS = 30
 AW_URL = "http://127.0.0.1:5600"
 
 
+def work_day_start(timestamp):
+    local = datetime.fromtimestamp(timestamp)
+    boundary = local.replace(hour=5, minute=0, second=0, microsecond=0)
+    return boundary if local >= boundary else boundary - timedelta(days=1)
+
+
 def local_day(timestamp):
-    return datetime.fromtimestamp(timestamp).date().isoformat()
+    return work_day_start(timestamp).date().isoformat()
+
+
+def seconds_in_work_day(start, end, day_start):
+    """Clip an interval for reporting without splitting the session log."""
+    day_end = (day_start + timedelta(days=1)).timestamp()
+    return max(0, min(end, day_end) - max(start, day_start.timestamp()))
 
 
 def default_state(now=None):
@@ -87,9 +99,14 @@ def record(event, now):
 
 
 def logged_today(state, now):
-    total = state.get("today_work_seconds", 0)
+    day_start = work_day_start(now)
+    total = (
+        state["today_work_seconds"]
+        if state["day"] == day_start.date().isoformat()
+        else 0
+    )
     if state["state"] == "working" and state.get("started_at") is not None:
-        total += max(0, now - state["started_at"])
+        total += seconds_in_work_day(state["started_at"], now, day_start)
     return int(total)
 
 
@@ -98,9 +115,10 @@ def tick(state, now, presence=None):
     if state["state"] == "working" and presence != "away":
         state["stretch_seconds"] += elapsed
     state["updated_at"] = now
-    if state["day"] != local_day(now):
+    day = local_day(now)
+    if state["day"] != day:
         state.update(
-            day=local_day(now),
+            day=day,
             today_work_seconds=0,
             day_clock_in_at=None,
             midday_cued=False,
@@ -136,7 +154,7 @@ def transition(state, action, now):
         duration = max(0, int(now - state["started_at"]))
         record({"kind": kind, "duration_seconds": duration}, now)
         if kind == "work":
-            state["today_work_seconds"] = state.get("today_work_seconds", 0) + duration
+            state["today_work_seconds"] = logged_today(state, now)
     state.update(
         state=target,
         started_at=None if target == "off" else now,
