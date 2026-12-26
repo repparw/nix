@@ -55,6 +55,8 @@ def default_state(now=None):
         "started_at": None,
         "stretch_seconds": 0,
         "today_work_seconds": 0,
+        "today_break_seconds": 0,
+        "today_active_seconds": 0,
         "break_notified": False,
         "day": local_day(now),
         "day_clock_in_at": None,
@@ -98,32 +100,55 @@ def record(event, now):
     LOG_PATH.chmod(0o600)
 
 
-def logged_today(state, now):
+def seconds_today(state, now, mode):
     day_start = work_day_start(now)
-    total = (
-        state["today_work_seconds"]
-        if state["day"] == day_start.date().isoformat()
-        else 0
-    )
-    if state["state"] == "working" and state.get("started_at") is not None:
+    key = "today_work_seconds" if mode == "working" else "today_break_seconds"
+    total = state[key] if state["day"] == day_start.date().isoformat() else 0
+    if state["state"] == mode and state.get("started_at") is not None:
         total += seconds_in_work_day(state["started_at"], now, day_start)
-    return int(total)
+    return total
+
+
+def logged_today(state, now):
+    return int(seconds_today(state, now, "working"))
+
+
+def elapsed_today(state, now):
+    return int(
+        seconds_today(state, now, "working") + seconds_today(state, now, "break")
+    )
+
+
+def daily_summary(state, now):
+    def duration(seconds):
+        minutes = int(seconds // 60)
+        return f"{minutes // 60}h {minutes % 60}m"
+
+    return f"elapsed {duration(elapsed_today(state, now))}, active {duration(state['today_active_seconds'])}"
 
 
 def tick(state, now, presence=None):
-    elapsed = max(0, now - state.get("updated_at", now))
-    if state["state"] == "working" and presence != "away":
-        state["stretch_seconds"] += elapsed
-    state["updated_at"] = now
+    # A daemon probe can finish after a newer keypress has saved the state.
+    if now < state["updated_at"]:
+        return state
     day = local_day(now)
     if state["day"] != day:
         state.update(
             day=day,
             today_work_seconds=0,
+            today_break_seconds=0,
+            today_active_seconds=0,
             day_clock_in_at=None,
             midday_cued=False,
             midday_visible=False,
         )
+    previous = state["updated_at"]
+    if state["state"] == "working" and presence != "away":
+        state["stretch_seconds"] += now - previous
+        state["today_active_seconds"] += seconds_in_work_day(
+            previous, now, work_day_start(now)
+        )
+    state["updated_at"] = now
     clock_in = state.get("day_clock_in_at")
     if (
         clock_in is not None
@@ -153,8 +178,7 @@ def transition(state, action, now):
         kind = "work" if current == "working" else "break"
         duration = max(0, int(now - state["started_at"]))
         record({"kind": kind, "duration_seconds": duration}, now)
-        if kind == "work":
-            state["today_work_seconds"] = logged_today(state, now)
+        state[f"today_{kind}_seconds"] = seconds_today(state, now, current)
     state.update(
         state=target,
         started_at=None if target == "off" else now,
@@ -313,7 +337,7 @@ def display_status(state, now, presence=None):
     alt = mode
     if mode == "working":
         stretch = int(ticked["stretch_seconds"] // 60)
-        total = logged_today(ticked, now)
+        total = elapsed_today(ticked, now)
         if ticked["stretch_seconds"] >= BREAK_SECONDS and presence not in (
             "in-call",
             "away",
@@ -323,12 +347,12 @@ def display_status(state, now, presence=None):
             alt = "midday-due"
         midday = " · 4h" if ticked.get("midday_visible") else ""
         text = f"W {stretch}m · {total // 3600}.{(total % 3600) // 360}h{midday}"
-        tooltip = f"Working; current stretch {stretch}m; logged today {total // 3600}h {(total % 3600) // 60}m"
+        tooltip = f"Working; current stretch {stretch}m; {daily_summary(ticked, now)}"
     elif mode == "break":
         started = ticked.get("started_at")
         elapsed = int(max(0, now - (now if started is None else started)) // 60)
         text = f"B {elapsed:02d}m" + ("+" if elapsed >= BREAK_TARGET // 60 else "")
-        tooltip = f"Break {elapsed}m of {BREAK_TARGET // 60}m target"
+        tooltip = f"Break {elapsed}m of {BREAK_TARGET // 60}m target; {daily_summary(ticked, now)}"
     else:
         text, tooltip, alt = "", "Work timer off", "off"
     return {"text": text, "alt": alt, "tooltip": tooltip}
@@ -427,7 +451,7 @@ def main():
         now = time.time()
         state = load_state(now)
         tick(state, now, state.get("presence"))
-        today = logged_today(state, now)
+        today = daily_summary(state, now)
         clock_in = state.get("day_clock_in_at")
         if clock_in is None:
             shift, clock_in_text = "4h check-in not started", "not set"
@@ -437,7 +461,7 @@ def main():
             shift = f"4h check-in elapsed {elapsed // 60}h {elapsed % 60}m, remaining {remaining // 60}h {remaining % 60}m"
             clock_in_text = datetime.fromtimestamp(clock_in).strftime("%H:%M")
         print(
-            f"{state['state']}: stretch {int(state['stretch_seconds'] // 60)}m; today {today // 3600}h {(today % 3600) // 60}m; clock-in {clock_in_text}; {shift}"
+            f"{state['state']}: stretch {int(state['stretch_seconds'] // 60)}m; {today}; clock-in {clock_in_text}; {shift}"
         )
     elif command in ("work-toggle", "break-toggle"):
         now = time.time()

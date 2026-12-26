@@ -62,9 +62,11 @@ class WorkTimerTests(unittest.TestCase):
             send.return_value.returncode = 0
             s = timer.daemon_step(boundary, {"status": "in-call"})
             self.assertEqual(timer.logged_today(s, boundary), 0)
+            self.assertEqual(s["today_active_seconds"], 0)
             s = timer.daemon_step(end, {"status": "in-call"})
             self.assertEqual(timer.logged_today(s, end), 1800)
             self.assertEqual(s["stretch_seconds"], 3600)
+            self.assertEqual(s["today_active_seconds"], 1800)
             self.assertEqual(s["started_at"], start)
             self.assertEqual(timer.LOG_PATH.read_bytes(), original)
             send.assert_not_called()
@@ -93,7 +95,9 @@ class WorkTimerTests(unittest.TestCase):
         end = at(5, 30)
         s = timer.load_state(end)
         self.assertEqual(timer.logged_today(s, end), 1800)
-        self.assertIn("logged today 0h 30m", timer.display_status(s, end)["tooltip"])
+        self.assertIn(
+            "elapsed 0h 30m, active 0h 30m", timer.display_status(s, end)["tooltip"]
+        )
         timer.transition(s, "work-toggle", end)
         self.assertEqual(s["today_work_seconds"], 1800)
         for t in (at(6), at(7)):
@@ -109,9 +113,13 @@ class WorkTimerTests(unittest.TestCase):
         self.assertIn("B 60m", timer.display_status(s, end)["text"])
         timer.transition(s, "break-toggle", end)
         self.assertEqual(timer.logged_today(s, end), 0)
+        self.assertEqual(timer.elapsed_today(s, end), 1800)
+        self.assertEqual(s["today_active_seconds"], 0)
         self.assert_session_split("break", at(4, 30), end)
         timer.transition(s, "work-toggle", at(6))
         self.assertEqual(s["today_work_seconds"], 1800)
+        self.assertEqual(timer.elapsed_today(s, at(6)), 3600)
+        self.assertEqual(s["today_active_seconds"], 1800)
 
     def test_split_workday_counts_only_work_but_cue_uses_wall_clock(self):
         s = timer.default_state(at(8))
@@ -123,9 +131,37 @@ class WorkTimerTests(unittest.TestCase):
         for hour in (13, 16, 19):
             timer.transition(s, "work-toggle", at(hour))
         self.assertEqual(s["today_work_seconds"], 7 * 3600)
+        self.assertEqual(timer.elapsed_today(s, at(19)), 7 * 3600)
+        self.assertEqual(s["today_active_seconds"], 7 * 3600)
         self.assertEqual(s["day_clock_in_at"], at(8))
         self.assertTrue(s["midday_cued"])
         self.assertFalse(s["midday_visible"])
+
+    def test_elapsed_includes_breaks_and_away_but_active_includes_only_work_and_calls(
+        self,
+    ):
+        s = timer.transition(timer.default_state(at(8)), "work-toggle", at(8))
+        timer.tick(s, at(8, 30), "present")
+        timer.tick(s, at(9), "away")
+        timer.tick(s, at(9, 15), "in-call")
+        timer.transition(s, "break-toggle", at(9, 15))
+        timer.save_state(s)
+        s = timer.load_state(at(9, 30))
+        self.assertIn(
+            "elapsed 1h 30m, active 0h 45m",
+            timer.display_status(s, at(9, 30))["tooltip"],
+        )
+        timer.transition(s, "work-toggle", at(9, 30))
+        timer.transition(s, "work-toggle", at(11))
+        timer.transition(s, "work-toggle", at(12))
+        self.assertEqual(
+            timer.daily_summary(s, at(12)), "elapsed 2h 30m, active 1h 45m"
+        )
+        self.assertTrue(s["midday_cued"])
+        timer.tick(s, at(5) + 86400)
+        self.assertEqual(
+            timer.daily_summary(s, at(5) + 86400), "elapsed 0h 0m, active 0h 0m"
+        )
 
     def test_timer_lifecycle_away_pause_and_logging(self):
         s = timer.transition(timer.default_state(100_000), "work-toggle", 100_000)
@@ -160,6 +196,15 @@ class WorkTimerTests(unittest.TestCase):
                 ("work", 150),
             ],
         )
+
+    def test_delayed_probe_cannot_count_time_before_clock_in(self):
+        s = timer.transition(timer.default_state(at(5)), "work-toggle", at(5))
+        timer.tick(s, at(4, 59), "present")
+        timer.tick(s, at(5, 1), "present")
+        self.assertEqual(
+            timer.daily_summary(s, at(5, 1)), "elapsed 0h 1m, active 0h 1m"
+        )
+        self.assertEqual(s["stretch_seconds"], 60)
 
     def test_break_nudge_call_deferral_and_one_shot_notify(self):
         s = timer.default_state(100_000)
