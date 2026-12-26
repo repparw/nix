@@ -46,6 +46,10 @@ function runChecks(names, available = []) {
     mkdirSync(join(directory, 'bin'));
     const bash = spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
     writeFileSync(join(directory, 'bin/nix'), `#!${bash}
+if [[ "$1 $2" == "flake prefetch" ]]; then
+  echo "$*" >> prefetch
+  exit 1
+fi
 if [[ "$1" == eval ]]; then
   echo "$AVAILABLE_CHECKS"
   exit 0
@@ -60,7 +64,7 @@ echo "build output $*"
       env: { ...process.env, CI_CHECKS: names, AVAILABLE_CHECKS: available.join('\n'), GITHUB_STEP_SUMMARY: join(directory, 'summary'), PATH: `${join(directory, 'bin')}:${process.env.PATH}` },
     });
     const read = name => { try { return readFileSync(join(directory, name), 'utf8'); } catch { return ''; } };
-    return { ...result, summary: read('summary'), calls: read('calls'), batch: read('ci-logs/batch.log'), broken: read('ci-logs/broken.log'), good: read('ci-logs/good.log') };
+    return { ...result, summary: read('summary'), prefetch: read('prefetch'), calls: read('calls'), batch: read('ci-logs/batch.log'), broken: read('ci-logs/broken.log'), good: read('ci-logs/good.log') };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -80,6 +84,16 @@ test('the full matrix builds each check once and leaves the VM to its own job', 
     return names;
   });
   assert.deepEqual(built.sort(), checks.sort());
+});
+
+test('only configuration prefetches inputs and a miss never bypasses the build', () => {
+  const result = runChecks('@rest', ['broken']);
+  assert.deepEqual(result.prefetch.trim().split('\n').sort(), ['hermes-agent', 'wallpapers'].map(
+    input => 'flake prefetch --no-update-lock-file --no-use-registries --inputs-from . ' + input));
+  assert.match(result.stderr, /Could not prefetch hermes-agent/);
+  assert.match(result.calls, /checks\.x86_64-linux\.broken/);
+  assert.equal(result.status, 1);
+  assert.equal(runChecks('formatting').prefetch, '');
 });
 
 test('a failed batch records per-check logs and continues after the failure', () => {
