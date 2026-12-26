@@ -5,13 +5,15 @@ description: "Add, audit or retire temporary workarounds for fixes missing from 
 
 # Maintain upstream workarounds
 
-Check the exact locked input. For packaged fixes, inspect the source selected
-by the pinned package. A merged PR or an inactive fallback alone cannot
-establish that the fix shipped.
+Check the exact locked input. For nixpkgs, look up the PR with `nh search prs`.
+For packaged fixes, inspect the source selected by the pinned package.
+A merged PR or an inactive fallback alone cannot establish that the fix shipped.
 
 Keep each workaround in one [upstream module](../../../modules/aspects/upstream/)
-with its rationale and upstream reference. Keep permanent behavior and
-regression checks in the owning aspect.
+with its rationale and upstream reference. Extend the owning Den aspect from
+that module. For a containerized service, inspect the unit inside the container
+and apply the override there. Keep permanent behavior and regression checks
+in the owning aspect.
 
 Let Nix select the fallback when possible. Check packages on `prev`, probe
 upstream options without the backport, or compare against the first release
