@@ -62,7 +62,8 @@ and remove the rescue copy of the identity separately.
 ## Restore into an isolated directory
 
 Replace `pi` with the affected host. Choose a completed snapshot by host and
-date. A successful backup does not imply full disk coverage.
+date. Prefer `exports-complete` and verify the archived export report. The tag
+records the pre-upload export result only. Older snapshots may have no tag.
 
 ```sh
 export RESTIC_REPOSITORY=rclone:gd-crypt:restic/pi
@@ -94,6 +95,14 @@ Extract application archives separately with numeric owners, ACLs and xattrs.
 (cd "$RESTORE_DIR" && sha256sum --check --quiet var/lib/host-recovery/identity.sha256)
 (cd "$RESTORE_DIR/var/lib/host-recovery" && sha256sum --check --quiet application-state.sha256)
 ```
+
+## Recover T3 on live-home hosts
+
+On Pi and Epsilon, look for the standalone `statev2.sqlite` under
+`run/restic-backups-<job>/home/.t3/userdata/`. Check the database in scratch
+space and confirm the expected threads are present. Stop T3 and move its old
+database and journals aside together before installing the standalone file.
+Recover attachments from the same snapshot under `home/repparw/.t3/userdata/`.
 
 ## Recover Alpha home files
 

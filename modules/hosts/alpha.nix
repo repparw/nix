@@ -108,7 +108,8 @@
           dynamicFilesFrom = import ../_home-backup.nix {
             inherit lib pkgs;
             home = snapshotHome job;
-            inherit (homeBackup) requiredDirectories;
+            inherit (homeBackup) requiredDirectories sqlite;
+            inherit (config.modules.backup) liveHome;
             paths = homeBackup.paths ++ projectState ++ criticalHomeState;
             extraPaths = [ "${snapshot job}/containers/config" ];
           };

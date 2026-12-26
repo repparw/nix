@@ -23,3 +23,8 @@ not cache. Before a manual resync, pause edits and stop both the timer and the
 service. Preserve the local and remote vault copies and the listing state, and
 reconcile changes using the [bisync recovery guidance](https://rclone.org/bisync/).
 Verify a normal incremental run before you restart the timer.
+
+For [offsite recovery](host-recovery.md), take the vault and both listings
+from the same Alpha snapshot. A snapshot can capture a sync in progress.
+Keep the timer stopped until you have checked the listings against both
+vault copies, including changes on the remote since the snapshot.

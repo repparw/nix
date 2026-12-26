@@ -52,6 +52,8 @@
         '';
       in
       {
+        home.backup.paths = [ (lib.removePrefix "${config.home.homeDirectory}/" workDir) ];
+
         programs.rclone.remotes."obsidian-rs-crypt" = {
           config = {
             type = "crypt";

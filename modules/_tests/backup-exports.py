@@ -48,7 +48,7 @@ class ExportsTest(unittest.TestCase):
         )
         exports.check(self.report)
 
-    def test_incomplete_upload_keeps_last_good_snapshot_until_recovery(self):
+    def test_incomplete_retry_cannot_displace_a_complete_daily_snapshot(self):
         env = dict(
             os.environ,
             RESTIC_REPOSITORY=str(self.root / "repo"),
@@ -59,16 +59,25 @@ class ExportsTest(unittest.TestCase):
         def restic(*args):
             return subprocess.check_output(["restic", *args], cwd=self.root, env=env)
 
-        def upload(failed=False):
-            with patch.object(
-                exports.subprocess,
-                "run",
-                side_effect=subprocess.CalledProcessError(1, "systemctl")
-                if failed
-                else None,
-            ):
-                self.run_exports()
-            restic("backup", self.report.name)
+        declarations = self.root / "units.json"
+        declarations.write_text(json.dumps({"app": self.spec}))
+        tags = self.root / "exports.env"
+        systemctl = self.root / "systemctl"
+        systemctl.write_text('#!/bin/sh\nexit "$FAIL"\n')
+        systemctl.chmod(0o700)
+
+        def upload(when, failed=False):
+            subprocess.run(
+                [sys.executable, exports.__file__, declarations, self.report, tags],
+                env=dict(env, PATH=f"{self.root}:{env['PATH']}", FAIL=str(int(failed))),
+                check=True,
+            )
+            key, status = tags.read_text().strip().split("=")
+            self.assertEqual(key, "BACKUP_EXPORT_STATUS")
+            self.assertEqual(status, "incomplete" if failed else "complete")
+            restic(
+                "backup", "--time", when, f"--tag=exports-{status}", self.report.name
+            )
             result = subprocess.run(
                 ["bash", "-e", env["postBackup"]], cwd=self.root, env=env
             )
@@ -76,16 +85,31 @@ class ExportsTest(unittest.TestCase):
             return {s["id"] for s in json.loads(restic("snapshots", "--json"))}
 
         restic("init")
-        good = upload()
-        incomplete = upload(failed=True)
-        self.assertEqual(len(incomplete), 2)
+        # Older reports shared one untagged group. Do not prune it by timestamp.
+        for hour in ("00", "01", "02"):
+            self.report.write_text(hour)
+            restic("backup", "--time", f"2026-12-15 {hour}:00:00", self.report.name)
+        first = upload("2026-12-16 01:00:00")
+        self.assertEqual(len(first), 4)
+        good = upload("2026-12-17 01:00:00")
+        (complete_id,) = good - first
+        incomplete = upload("2026-12-17 02:00:00", failed=True)
         self.assertTrue(good < incomplete)
         self.assertEqual(
             json.loads(restic("dump", "latest", "/report.json"))["status"], "incomplete"
         )
-        recovered = upload()
-        self.assertEqual(len(recovered), 1)
-        self.assertTrue(recovered.isdisjoint(incomplete))
+        recovered = upload("2026-12-18 01:00:00")
+        self.assertIn(complete_id, recovered)
+        self.assertEqual(
+            json.loads(restic("dump", complete_id, "/report.json"))["status"],
+            "complete",
+        )
+        # Retention still removes superseded complete backups within the same day.
+        latest = upload("2026-12-18 02:00:00")
+        self.assertIn(complete_id, latest)
+        (superseded_id,) = recovered - incomplete
+        self.assertNotIn(superseded_id, latest)
+        self.assertTrue(first < latest)
 
     def test_manifest_and_database_must_be_usable_before_retention(self):
         manifest = self.source / "manifest.json"

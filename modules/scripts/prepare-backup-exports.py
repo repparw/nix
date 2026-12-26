@@ -80,6 +80,7 @@ def prepare(exports, report_path, max_workers=MAX_WORKERS):
                 report["exports"][name] = result
     report["finishedAt"] = int(time.time())
     report_path.write_text(json.dumps(report, indent=2) + "\n")
+    return report["status"]
 
 
 def check(report_path):
@@ -99,4 +100,5 @@ if __name__ == "__main__":
     if sys.argv[1] == "--check":
         check(Path(sys.argv[2]))
     else:
-        prepare(json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]))
+        status = prepare(json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]))
+        Path(sys.argv[3]).write_text(f"BACKUP_EXPORT_STATUS={status}\n")

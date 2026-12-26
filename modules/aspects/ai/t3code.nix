@@ -175,11 +175,9 @@
 
         # Recover T3 threads and their attachments. A new provider session can
         # consume that history without restoring native session stores or login files.
+        home.backup.sqlite = [ ".t3/userdata/statev2.sqlite" ];
         home.backup.paths = [
           ".t3/workflows"
-          ".t3/userdata/statev2.sqlite"
-          ".t3/userdata/statev2.sqlite-wal"
-          ".t3/userdata/statev2.sqlite-journal"
           ".t3/userdata/attachments"
           ".t3/userdata/environment-id"
           ".t3/userdata/settings.json"

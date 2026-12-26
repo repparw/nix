@@ -19,6 +19,10 @@ for the same run before pruning. If it is missing, stale or degraded on a host
 with exports, preserve the last complete snapshot. Verify the affected
 [service data](restore-service-backups.md) in isolation before replacing anything.
 
+Automatic retention treats complete and incomplete exports separately. It
+leaves older unclassified snapshots alone. Before retiring any of those,
+check their archived reports and verify a replacement restore.
+
 ## Host auto-upgrade
 
 Only CI should advance `deploy` to a validated revision. A host can build

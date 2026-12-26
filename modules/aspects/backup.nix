@@ -24,6 +24,7 @@
         options.home.backup = {
           requiredDirectories = homePaths "Home-relative directories that must exist and must not be symlinks.";
           paths = homePaths "Files and directories relative to the user's home for hosts with selective backups.";
+          sqlite = homePaths "SQLite databases to capture with their journals on frozen homes or online on live homes.";
           excludes = homePaths "Home-relative Restic exclusion patterns for hosts with selective backups.";
         };
       };
@@ -47,7 +48,7 @@
               pkgs.systemd
             ];
             text = ''
-              exec python3 ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name}
+              exec python3 ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name} "$RUNTIME_DIRECTORY/exports.env"
             '';
           };
         mkBackupHooks =
@@ -72,6 +73,10 @@
             );
           in
           {
+            path = lib.optionals config.modules.backup.liveHome [
+              pkgs.sqlite
+              pkgs.util-linux
+            ];
             preStart = lib.mkMerge [
               (lib.mkIf (exports != { }) (lib.mkBefore "${lib.getExe prepareExports}\n"))
               (lib.mkAfter "${resticCommand} unlock\n")
@@ -80,10 +85,12 @@
               ${lib.getExe pkgs.python3} ${../scripts/prepare-backup-exports.py} --check ${exportReport}
               ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
                 ${resticCommand} unlock
-                ${resticCommand} forget --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
+                ${resticCommand} forget --prune --tag exports-complete --tag exports-incomplete ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
               ''}
             '';
             serviceConfig = lib.mkIf (exports != { }) {
+              # systemd rereads this between ExecStartPre and the upload.
+              EnvironmentFile = [ "-/run/restic-backups-${name}/exports.env" ];
               StateDirectory = [ "backup-exports" ];
               StateDirectoryMode = "0700";
             };
@@ -144,7 +151,7 @@
           repository = lib.mkOption {
             description = ''
               Restic repository for the offsite job. Null falls back to the
-              union-backed per-host path.
+              per-host path on encrypted Google Drive.
             '';
             type = lib.types.nullOr lib.types.str;
             default = null;
@@ -236,7 +243,8 @@
           homeBackup = config.home-manager.users.repparw.home.backup;
           liveHomeFilesFrom = import ../_home-backup.nix {
             inherit lib pkgs home;
-            inherit (homeBackup) paths requiredDirectories;
+            inherit (homeBackup) paths requiredDirectories sqlite;
+            inherit (bcfg) liveHome;
           };
           rcloneSecrets = [
             "rcloneDriveId"
@@ -274,7 +282,10 @@
                 "**/Service Worker/**"
               ]
               ++ bcfg.excludes;
-              extraBackupArgs = [ "--one-file-system" ];
+              extraBackupArgs = [
+                "--one-file-system"
+              ]
+              ++ lib.optional (bcfg.exports != { }) "--tag=exports-\${BACKUP_EXPORT_STATUS}";
               extraOptions = [
                 "rclone.program=${lib.getExe pkgs.rclone}"
                 "rclone.connections=2"
