@@ -13,10 +13,8 @@ before retrying.
 | Static DHCP reservations | `tplink_dhcp_reservation.entries` | MAC address          |
 | Port-forwarding rules    | `tplink_port_forward.rules`       | rule name            |
 
-Everything else on the router (Wi-Fi, DHCP server settings, WAN, firewall,
-admin credentials, reboot) is **deliberately unmanaged** — the provider
-implements no write path for it, so no plan can ever alter management
-access, wireless, or the LAN's DHCP server configuration.
+[Inventory reads](inventory.tf) can include private network details in plans
+and state. Only the two resource types above are managed.
 
 Both managed resources carry `lifecycle { prevent_destroy = true }`.
 This blocks planned destruction while their resource blocks remain configured.
@@ -47,7 +45,7 @@ fi
 
 ## Setup
 
-The provider is pinned to release `0.2.0` from the
+The provider is pinned to release `0.2.1` from the
 [OpenTofu registry](https://search.opentofu.org/provider/repparw/tplink/latest).
 Run `tofu init` to download it and verify its signed checksums using the
 committed `.terraform.lock.hcl`. No local plugin build is needed.
@@ -65,7 +63,7 @@ Only inventory generation requires a source checkout and Python environment:
 ```sh
 git clone https://github.com/repparw/terraform-provider-tplink
 cd terraform-provider-tplink
-git checkout v0.2.0
+git checkout v0.2.1
 python -m venv .venv
 . .venv/bin/activate
 pip install ./python
@@ -114,9 +112,6 @@ Review every proposed change against [the declared resources](router.tf).
 - **Cannot normally** delete an existing reservation or port forward
   while its `prevent_destroy` resource block remains configured.
   Removing the entire block removes that safeguard; inspect the plan.
-- **Cannot** change Wi-Fi, DHCP server settings, DNS, WAN, admin password,
-  or reboot: the provider has no write implementation for those forms, and
-  no resource in this root references them.
 - **Can** evict an interactive web-UI session when logging in (the router
   allows exactly one admin login).
   Stop on the first login error, including during read-only operations.
