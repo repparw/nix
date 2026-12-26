@@ -156,6 +156,8 @@ class FreeModelWatch(unittest.TestCase):
             INSTANCE_NEW | {"status": "warning"},
             INSTANCE_NEW | {"enabled": False},
             INSTANCE_NEW | {"instanceId": "other"},
+            INSTANCE_LOST | {"modelsIncomplete": True},
+            INSTANCE_LOST | {"modelsRetained": True},
             {"models": [{"slug": "vendor/model:free"}]},
         ):
             with self.subTest(payload=payload):
