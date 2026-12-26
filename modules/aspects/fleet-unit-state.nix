@@ -1,10 +1,9 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.fleet-unit-state.nixos =
     {
       lib,
       pkgs,
-      options,
       ...
     }:
     let
@@ -35,27 +34,21 @@
         readOnly = true;
         description = "Completion hook that records a unit's last successful run timestamp";
       };
-      config = lib.mkMerge [
-        {
-          modules.fleet-unit-state.snapshot = snapshot;
-          modules.fleet-unit-state.record = record;
-          environment.systemPackages = [ snapshot ];
-          systemd.tmpfiles.rules = [ "d ${stateDir} 0700 root root -" ];
-          systemd.services.restic-backups-offsite.serviceConfig = {
-            ExecStopPost = [ "+${lib.getExe record} %n" ];
-            ReadWritePaths = [ stateDir ];
-          };
-        }
-        (lib.optionalAttrs (options ? environment.persistence) {
-          environment.persistence = {
-            "/persist".directories = [
-              {
-                directory = stateDir;
-                mode = "0700";
-              }
-            ];
-          };
-        })
-      ];
+      config = {
+        modules.fleet-unit-state.snapshot = snapshot;
+        modules.fleet-unit-state.record = record;
+        environment.systemPackages = [ snapshot ];
+        systemd.tmpfiles.rules = [ "d ${stateDir} 0700 root root -" ];
+        systemd.services.restic-backups-offsite.serviceConfig = {
+          ExecStopPost = [ "+${lib.getExe record} %n" ];
+          ReadWritePaths = [ stateDir ];
+        };
+        modules.persistence.directories = [
+          {
+            directory = stateDir;
+            mode = "0700";
+          }
+        ];
+      };
     };
 }

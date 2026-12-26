@@ -11,10 +11,7 @@ tags: [runbook, dns, containers, services]
 
 Containers intentionally use the host's bridge resolver instead of an
 independent upstream DNS configuration. This keeps name resolution and
-network-policy decisions under the host's control. The service aspects and the
-host's effective NixOS configuration declare the resolver listeners, gateway
-addresses, and firewall permissions. Do not copy the per-host address table into
-a runbook.
+network-policy decisions under the host's control.
 
 Check host resolution and the listener first:
 

@@ -1,57 +1,26 @@
 ---
 name: watch-upstream
-description: "Add, track or retire a temporary workaround, override, patch or helper plugin for a missing fix in a Nix flake input."
+description: "Add, audit or retire temporary workarounds for fixes missing from pinned Nix flake inputs."
 ---
 
-# Track an upstream fix
+# Maintain upstream workarounds
 
-For a dependency issue, check upstream reports and the exact locked revision first.
-Establish what behavior is missing and what would prove the workaround obsolete.
+Check the exact locked input. For packaged fixes, inspect the source selected
+by the pinned package. A merged PR or an inactive fallback alone cannot
+establish that the fix shipped.
 
-## Register a removable workaround
+Keep each workaround in one [upstream module](../../../modules/aspects/upstream/)
+with its rationale and upstream reference. Keep permanent behavior and
+regression checks in the owning aspect.
 
-Each [registry entry](../../../modules/aspects/upstream/watchers.json) authorizes
-automatic cleanup of one matching `modules/aspects/upstream/<watcher>.nix` file.
-Contribute through `provides` to an already included Den aspect. Explain the reason
-in that file. Keep permanent behavior in its owning aspect so deleting the file
-leaves defaults, roles and includes intact.
+Let Nix select the fallback when possible. Check packages on `prev`, probe
+upstream options without the backport, or compare against the first release
+known to contain the fix. Recheck version-specific patches when the pin moves.
 
-Record the locked input. For a straightforward PR wait, add `repo` and `pr`.
-Use a custom [detector](../../../.github/scripts/upstream-readiness.py) only when
-the pinned source or behavior needs additional checks. Track migrations requiring
-human judgment outside the cleanup registry.
+[Verify](../verify-fleet-change/SKILL.md) the affected behavior with the workaround.
+In a disposable checkout, remove only that module and repeat the probe.
+A successful build alone cannot prove a runtime fix.
 
-## Prove both states
-
-Use [fleet verification](../verify-fleet-change/SKILL.md) in a disposable checkout.
-With the workaround present, exercise the reported failure and verify the fix on
-affected hosts. Then remove only the owned module and inspect the effective options
-or generated artifacts again.
-
-When a fixed pin is available, build or run the replacement without the workaround
-and verify the original behavior. If the pin still lacks the fix, report the
-mechanical removal result and the untested behavior separately. A changed derivation
-hash alone says nothing about equivalence.
-
-## Diagnose cleanup
-
-The [watch workflow](../../../.github/workflows/upstream-watch.yml) checks current
-main. A merged PR can still be absent from the pin. Require commit ancestry or direct
-evidence in the pinned source. Missing evidence must leave the watcher pending.
-
-For a `PINNED-READY` fix, the
-[publisher](../../../.github/scripts/upstream-publish.py) uses the GitHub App to
-create or refresh a cleanup PR and arm auto-merge. It verifies existing branches
-against the same single-file deletion it commits through a temporary Git index.
-Check [candidate validation](../../../.github/scripts/upstream-validate.py) for the
-actual package builds and host probes. Preserve reviewer edits. If branch ownership
-or the candidate tree is uncertain, leave it for review.
-
-Check required CI and approvals on the current head. Verify completion on main after
-merge. For changes to detection or publication, run the relevant fixtures from the
-repository root.
-
-```sh
-python3 .github/scripts/upstream-readiness.test.py
-python3 .github/scripts/upstream-publish.test.py
-```
+For a cleanup audit, start from current main and check each module independently.
+Keep uncertain cases and report the missing evidence. Limit cleanup PRs to
+verified deletions, preserve reviewer edits and check CI on the current head.

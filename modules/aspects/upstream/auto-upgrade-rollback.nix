@@ -1,32 +1,34 @@
-{ den, ... }:
+{
+  inputs,
+  lib,
+  ...
+}:
 let
   # Temporary import of nixos/modules/tasks/auto-upgrade.nix from NixOS/nixpkgs#599560
   # adding `system.autoUpgrade.rollback.{enable,timeout,healthCheck}` for live-switch
   # automatic rollback until the PR reaches our nixpkgs pin.
-  # Once merged and pinned, delete this file and move the `system.autoUpgrade.rollback`
-  # settings block below into `modules/aspects/auto-upgrade.nix`.
   autoUpgradeModule = builtins.fetchurl {
     url = "https://raw.githubusercontent.com/NixOS/nixpkgs/2f331058f3dc4cb7028f13ea1cf053ffbacae3dc/nixos/modules/tasks/auto-upgrade.nix";
     sha256 = "sha256-BWD96JQd7u0e77EErkLvKdtwvJd0PWGTrpJf4AErIKE=";
   };
+  # Probe only the pinned module's option declarations. Checking the live
+  # module graph would see our own backport and recurse, and a full
+  # nixosSystem evaluation would force a whole extra system configuration.
+  autoUpgradePath = "${inputs.nixpkgs}/nixos/modules/tasks/auto-upgrade.nix";
+  upstreamOptions =
+    if builtins.pathExists autoUpgradePath then
+      (import autoUpgradePath {
+        config = { };
+        pkgs = { };
+        inherit lib;
+      }).options
+    else
+      { };
+  needsBackport = !((upstreamOptions.system.autoUpgrade or { }) ? rollback);
 in
 {
-  den.aspects.auto-upgrade.nixos =
-    { config, lib, ... }:
-    {
-      disabledModules = [ "tasks/auto-upgrade.nix" ];
-      imports = [ autoUpgradeModule ];
-
-      # Move this block into `modules/aspects/auto-upgrade.nix` once
-      # NixOS/nixpkgs#599560 reaches our pin and this file is deleted.
-      system.autoUpgrade.rollback = {
-        enable = true;
-        timeout = "60s";
-        healthCheck = ''
-          set -euo pipefail
-          ${lib.optionalString config.services.openssh.enable "${config.systemd.package}/bin/systemctl is-active --quiet sshd.service"}
-          ${lib.optionalString config.services.tailscale.enable "${config.systemd.package}/bin/systemctl is-active --quiet tailscaled.service"}
-        '';
-      };
-    };
+  den.aspects.auto-upgrade.nixos = {
+    disabledModules = lib.optional needsBackport "tasks/auto-upgrade.nix";
+    imports = lib.optional needsBackport autoUpgradeModule;
+  };
 }

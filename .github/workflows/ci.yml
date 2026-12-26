@@ -26,31 +26,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
-  extra-builds:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      extra_builds: ${{ steps.plan.outputs.extra_builds }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          # Compare the proposed merge with its first parent on main.
-          fetch-depth: 2
-          persist-credentials: false
-      - name: Plan extra builds
-        id: plan
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          HEAD_REF: ${{ github.head_ref }}
-          EXTRA_BUILDS_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.extra_builds || '' }}
-        run: node .github/scripts/extra-builds.mjs
-
   validate:
-    needs: extra-builds
     uses: ./.github/workflows/revision-validation.yml
     with:
       expected_sha: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_sha || '' }}
-      extra_builds: ${{ needs.extra-builds.outputs.extra_builds }}
+      extra_builds: ${{ github.event_name == 'workflow_dispatch' && inputs.extra_builds || '[]' }}
 
   promote:
     needs: validate
@@ -59,6 +39,7 @@ jobs:
       github.ref == 'refs/heads/main' && github.event.deleted == false &&
       github.event.after == github.sha
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:

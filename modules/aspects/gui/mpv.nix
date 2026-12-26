@@ -1,5 +1,4 @@
 {
-  den,
   ...
 }:
 {
@@ -36,7 +35,6 @@
             RIGHT = "frame-step";
             LEFT = "frame-back-step";
             "~" = "script-binding console/enable";
-            "F" = "script-binding quality_menu/video_formats_toggle";
           };
 
           config = {

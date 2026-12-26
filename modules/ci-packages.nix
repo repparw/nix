@@ -1,4 +1,9 @@
-{ inputs, lib, ... }:
+{
+  inputs,
+  lib,
+  den,
+  ...
+}:
 let
   packagesFor =
     config: serviceOptions:
@@ -32,14 +37,9 @@ let
     ++ lib.concatMap (container: packagesFor container.config serviceOptions) (
       lib.attrValues config.containers
     );
-  hosts = map (host: inputs.self.nixosConfigurations.${host}) [
-    "alpha"
-    "pi"
-    "epsilon"
-  ];
-  # Auto-include custom flake packages (excluding CI helper tools) so aspects
-  # whose services don't expose enable/package options (e.g. free-games-claimer)
-  # are built and cached without manual registration.
+  # Auto-include custom flake packages (excluding CI helpers and host images) so
+  # aspects whose services don't expose enable/package options (e.g.
+  # free-games-claimer) are built and cached without manual registration.
   selfPackages =
     system:
     lib.filter lib.isDerivation (
@@ -47,27 +47,31 @@ let
         lib.removeAttrs (inputs.self.packages.${system} or { }) [
           "cachix"
           "nix-fast-build"
+          "pi-sd-image"
+          "vmAlpha"
         ]
       )
     );
   targetsFor =
-    system:
+    system: hosts:
+    let
+      hostPackages = lib.concatMap (
+        name:
+        let
+          host = inputs.self.nixosConfigurations.${name};
+        in
+        packagesFor host.config host.options.services
+      ) (lib.attrNames hosts);
+    in
     lib.listToAttrs (
-      lib.imap0
-        (index: package: {
-          name = "package-${toString index}";
-          value = package;
-        })
-        (
-          (lib.concatMap (host: packagesFor host.config host.options.services) (
-            lib.filter (host: host.config.nixpkgs.hostPlatform.system == system) hosts
-          ))
-          ++ (selfPackages system)
-        )
+      lib.imap0 (index: package: {
+        name = "package-${toString index}";
+        value = package;
+      }) (hostPackages ++ selfPackages system)
     );
 in
 {
-  flake.ciPackages = lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] targetsFor;
+  flake.ciPackages = lib.mapAttrs targetsFor den.hosts;
 
   perSystem = { pkgs, ... }: {
     packages.cachix = pkgs.cachix;

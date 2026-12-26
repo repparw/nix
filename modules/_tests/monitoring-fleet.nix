@@ -11,75 +11,27 @@ let
   ];
   cfg = host: inputs.self.nixosConfigurations.${host}.config;
   alloyConfig = host: (cfg host).environment.etc."alloy/config.alloy".text;
-  cloudFixture = signal: {
-    url =
-      if signal == "metrics" then
-        "https://metrics.example.test/api/prom/push"
-      else
-        "https://logs.example.test/loki/api/v1/push";
-    username = "fixture-${signal}";
-    tokenFile = "/run/secrets/fixture-${signal}";
-  };
-  cloudConfig =
-    signals:
-    (inputs.self.nixosConfigurations.epsilon.extendModules {
-      modules = [
-        {
-          modules.monitoring.agent.cloud = lib.genAttrs [ "metrics" "logs" ] (
-            signal: if builtins.elem signal signals then cloudFixture signal else null
-          );
-        }
-      ];
-    }).config;
-  cloudVariants = map cloudConfig [
-    [ "metrics" ]
-    [ "logs" ]
-    [
-      "metrics"
-      "logs"
-    ]
-  ];
-  persistencePaths = map (
-    entry: if builtins.isAttrs entry then entry.directory else entry
-  ) (cfg "epsilon").environment.persistence."/persist".directories;
-  cloudOnly =
-    host:
+  services = (cfg "epsilon").modules.services;
+  privateChecks = lib.filterAttrs (
+    _: s: s.monitor && s.healthcheck != null && s.auth != "bypass"
+  ) services.definitions;
+  privateProbesMatch = lib.all (
+    s:
     let
-      config = cfg host;
+      hostname = "${s.hostname}.${services.domain}";
+      address = "https://${services.bridgePrefix}.1${s.healthcheck}";
     in
-    config.services.alloy.enable
-    && !config.services.prometheus.enable
-    && !config.services.loki.enable
-    && !config.services.grafana.enable
-    && !(config.sops.secrets ? monitoring-agent-password)
-    && !(config.sops.secrets ? monitoring-ingestion-users)
-    && !(config.modules.services.definitions ? grafana)
-    &&
-      lib.all
-        (
-          signal:
-          builtins.elem "grafana-cloud-${signal}-token:/run/secrets/grafana-cloud-write-token" config.systemd.services.alloy.serviceConfig.LoadCredential
-        )
-        [
-          "metrics"
-          "logs"
-        ];
+    lib.hasInfix ''address = "${address}"'' (alloyConfig services.publicEdgeHost)
+    && lib.hasInfix ''__param_hostname = "${hostname}"'' (alloyConfig services.publicEdgeHost)
+    && lib.all (
+      host: !lib.hasInfix ''address = "https://${hostname}${s.healthcheck}"'' (alloyConfig host)
+    ) hosts
+  ) (lib.attrValues privateChecks);
 in
-assert lib.all cloudOnly hosts;
-assert lib.all (port: !(builtins.elem port (cfg "epsilon").networking.firewall.allowedTCPPorts)) [
-  9090
-  3100
-  3001
-  12345
-];
-assert lib.all (path: !(builtins.elem path persistencePaths)) [
-  "/var/lib/grafana"
-  "/var/lib/loki"
-  "/var/lib/prometheus2"
-];
-assert lib.all (host: (cfg host).systemd.timers ? fleet-health-metrics) hosts;
-assert lib.all (host: (cfg host).environment.etc ? "ssh/authorized_keys.d/root") hosts;
-pkgs.runCommand "check-monitoring-fleet"
+assert
+  privateProbesMatch
+  || throw "Alloy must probe protected health checks on the private HTTPS listener";
+pkgs.runCommandLocal "check-monitoring-fleet"
   {
     nativeBuildInputs = [
       pkgs.grafana-alloy
@@ -91,13 +43,6 @@ pkgs.runCommand "check-monitoring-fleet"
       host:
       "alloy validate --stability.level=experimental ${pkgs.writeText "alloy-${host}.alloy" (alloyConfig host)}"
     ) hosts}
-    ${lib.concatImapStringsSep "\n" (
-      index: variant:
-      "alloy validate --stability.level=experimental ${
-        pkgs.writeText "alloy-cloud-${toString index}.alloy"
-          variant.environment.etc."alloy/config.alloy".text
-      }"
-    ) cloudVariants}
     PYTHONDONTWRITEBYTECODE=1 python3 ${./fleet-health-metrics.py} ${../scripts/fleet-health-metrics.py}
     PYTHONDONTWRITEBYTECODE=1 python3 ${../scripts/fleet-reboot-required.test.py} ${../scripts/fleet-reboot-required.sh}
     touch $out

@@ -47,6 +47,7 @@
             GOBIN = "${xdg.dataHome}/go/bin";
             WGETRC = "${xdg.configHome}/wget/wgetrc";
             HISTFILE = "${xdg.stateHome}/bash/history";
+            TF_PLUGIN_CACHE_DIR = "${xdg.cacheHome}/tofu/plugin-cache";
           };
 
           programs.nh.flake = "${config.home-manager.users.repparw.xdg.userDirs.projects}/nix";
@@ -60,6 +61,12 @@
           nix.extraOptions = ''
             !include ${config.sops.secrets.accessTokens.path}
           '';
+
+          sops.secrets.repparwPasswordHash = {
+            sopsFile = ../../secrets + "/${config.networking.hostName}/users.sops.yaml";
+            neededForUsers = true;
+          };
+          users.users.repparw.hashedPasswordFile = config.sops.secrets.repparwPasswordHash.path;
         };
 
       provides.to-users = {
@@ -82,6 +89,7 @@
         homeManager = _: {
           xdg.enable = true;
           home.preferXdgDirectories = true;
+          systemd.user.tmpfiles.rules = [ "d %C/tofu/plugin-cache 0755 - - -" ];
         };
       };
     };

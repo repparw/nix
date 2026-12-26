@@ -1,68 +1,141 @@
-{ den, ... }:
+{ ... }:
 {
-  den.aspects.activity-tracking.homeManager =
-    { lib, pkgs, ... }:
-    {
-      home.packages = [ pkgs.aw-sync ];
+  den.aspects.activity-tracking = {
+    nixos =
+      { config, lib, ... }:
+      let
+        socket = "unix:/run/nginx/aw-phone.sock";
+      in
+      {
+        services.nginx = {
+          enable = true;
+          virtualHosts.aw-phone = {
+            listen = [ { addr = socket; } ];
+            locations."/".return = 404;
+            locations."= /api/0/import" = {
+              proxyPass = "http://127.0.0.1:5600/api/0/import";
+              extraConfig = ''
+                limit_except POST { deny all; }
+                proxy_set_header Host 127.0.0.1;
+                access_log off;
+              '';
+            };
+          };
+        };
 
-      services.activitywatch = {
-        enable = true;
-        package = pkgs.aw-server-rust;
-        extraOptions = [
-          "--host"
-          "127.0.0.1"
-        ];
+        systemd.services.aw-phone-https = {
+          description = "Serve Android ActivityWatch imports over the tailnet";
+          wantedBy = [ "multi-user.target" ];
+          wants = [
+            "tailscaled.service"
+            "nginx.service"
+          ];
+          after = [
+            "tailscaled.service"
+            "nginx.service"
+          ];
+          serviceConfig = {
+            ExecStart = "${lib.getExe config.services.tailscale.package} serve --https=8444 ${socket}";
+            Restart = "always";
+            RestartSec = "15s";
+          };
+        };
       };
 
-      # Keep window titles and idle events on the local loopback server.
-      systemd.user.services.activitywatch-wayland = {
-        Unit = {
-          Description = "ActivityWatch Wayland window and idle watcher";
-          After = [ "graphical-session.target" ];
-          PartOf = [ "graphical-session.target" ];
-          StartLimitIntervalSec = 0;
+    homeManager =
+      { lib, pkgs, ... }:
+      let
+        breakSeconds = 2700;
+        breakTargetSeconds = 420;
+        shiftSeconds = 14400;
+        workTimer = pkgs.writeShellApplication {
+          name = "work-timer";
+          runtimeInputs = [
+            pkgs.python3
+            pkgs.libnotify
+            pkgs.pulseaudio
+            pkgs.systemd
+            pkgs.niri
+          ];
+          text = ''
+            export WORK_TIMER_BREAK_SECONDS="''${WORK_TIMER_BREAK_SECONDS:-${toString breakSeconds}}"
+            export WORK_TIMER_BREAK_TARGET="''${WORK_TIMER_BREAK_TARGET:-${toString breakTargetSeconds}}"
+            export WORK_TIMER_SHIFT_SECONDS="''${WORK_TIMER_SHIFT_SECONDS:-${toString shiftSeconds}}"
+            exec python3 ${./activity-tracking/work_timer.py} "$@"
+          '';
         };
-        Service = {
-          ExecStart = lib.getExe pkgs.aw-watcher-window-wayland;
-          Restart = "on-failure";
-          RestartSec = 5;
-          UMask = "0077";
-          LockPersonality = true;
-          NoNewPrivileges = true;
-          RestrictNamespaces = true;
+      in
+      {
+        home.packages = [ workTimer ];
+
+        services.activitywatch = {
+          enable = true;
+          package = pkgs.aw-server-rust;
+          extraOptions = [
+            "--host"
+            "127.0.0.1"
+          ];
         };
-        Install.WantedBy = [ "graphical-session.target" ];
+
+        # Keep window titles and idle events on the local loopback server.
+        systemd.user.services.activitywatch-wayland = {
+          Unit = {
+            Description = "ActivityWatch Wayland window and idle watcher";
+            After = [ "graphical-session.target" ];
+            PartOf = [ "graphical-session.target" ];
+            StartLimitIntervalSec = 0;
+          };
+          Service = {
+            ExecStart = lib.getExe pkgs.aw-watcher-window-wayland;
+            Restart = "on-failure";
+            RestartSec = 5;
+            UMask = "0077";
+            LockPersonality = true;
+            NoNewPrivileges = true;
+            RestrictNamespaces = true;
+          };
+          Install.WantedBy = [ "graphical-session.target" ];
+        };
+
+        systemd.user.services.work-timer = {
+          Unit = {
+            Description = "Local work timer and ActivityWatch presence watcher";
+            After = [
+              "activitywatch.service"
+              "graphical-session.target"
+              "pipewire-pulse.service"
+            ];
+            PartOf = [ "graphical-session.target" ];
+            StartLimitIntervalSec = 0;
+          };
+          Service = {
+            ExecStart = "${lib.getExe workTimer} daemon";
+            Restart = "on-failure";
+            RestartSec = 5;
+            StateDirectory = "work-timer";
+            StateDirectoryMode = "0700";
+            UMask = "0077";
+            LockPersonality = true;
+            NoNewPrivileges = true;
+            RestrictNamespaces = true;
+          };
+          Install.WantedBy = [ "graphical-session.target" ];
+        };
+
+        systemd.user.services.activitywatch.Service.UMask = "0077";
       };
+  };
 
-      systemd.user.services.activitywatch.Service.UMask = "0077";
-    };
-
-  # Keep ActivityWatch browser data confined to the explicitly enrolled Firefox
-  # profile. Do not silently enable the extension in other profiles or browsers.
   perSystem =
     { pkgs, ... }:
     {
-      checks.activitywatch-browser-scope =
-        pkgs.runCommand "check-activitywatch-browser-scope"
+      checks.work-timer-tests =
+        pkgs.runCommand "work-timer-tests"
           {
-            nativeBuildInputs = with pkgs; [
-              gawk
-              gnugrep
-            ];
+            nativeBuildInputs = [ pkgs.python3 ];
           }
           ''
-            browser=${./gui/browser.nix}
-
-            if grep -Fq 'nglaklhklhcoonedhgnpgddginnjdadi' "$browser"; then
-              echo "ActivityWatch extension enrolled by global Helium policy" >&2
-              exit 1
-            fi
-            if grep -Eiq 'install_url.*aw-watcher-web|aw-watcher-web.*install_url' "$browser"; then
-              echo "ActivityWatch extension enrolled by global browser policy" >&2
-              exit 1
-            fi
-            grep -Fq 'aw-watcher-web' "$browser"
-
+            python ${./activity-tracking/work_timer_test.py} ${./activity-tracking/work_timer.py}
             touch $out
           '';
     };

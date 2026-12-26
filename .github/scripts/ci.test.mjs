@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { extraBuildsForEvent, parseExtraBuilds, upstreamBuilds } from './extra-builds.mjs';
+import { classifyChanges } from './ci-impact.mjs';
+import { extraBuildsForEvent, parseExtraBuilds } from './extra-builds.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const gateScript = join(root, '.github/scripts/ci-gate.sh');
@@ -25,7 +26,6 @@ test('the aggregate respects only classifier-authorized skips', () => {
   assert.equal(runGate(), true);
   assert.equal(runGate({ PERSISTENCE_ENABLED: 'false', PERSISTENCE_RESULT: 'skipped' }), true);
   assert.equal(runGate({ EXTRA_BUILDS: '[{"name":"x","runner":"ubuntu-24.04","command":"true"}]', EXTRA_RESULT: 'success' }), true);
-  assert.equal(runGate({ EXTRA_BUILDS: '', EXTRA_RESULT: 'skipped' }), true);
   for (const env of [
     { CHANGES_RESULT: 'failure' }, { CHECKS_RESULT: 'failure' },
     { PERSISTENCE_ENABLED: 'true', PERSISTENCE_RESULT: 'skipped' },
@@ -35,63 +35,115 @@ test('the aggregate respects only classifier-authorized skips', () => {
     { EXTRA_BUILDS: '[{"name":"x"}]', EXTRA_RESULT: 'failure' },
     { EXTRA_RESULT: 'failure' },
     { EXTRA_BUILDS: '[]', EXTRA_RESULT: 'success' },
+    { EXTRA_BUILDS: '', EXTRA_RESULT: 'skipped' },
     { EXTRA_BUILDS: '', EXTRA_RESULT: 'success' },
   ]) assert.equal(runGate(env), false, JSON.stringify(env));
 });
 
-function runChecks(names) {
+function runChecks(names, available = []) {
   const directory = mkdtempSync(join(tmpdir(), 'ci-check-test-'));
   try {
     mkdirSync(join(directory, 'bin'));
     const bash = spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
-    writeFileSync(join(directory, 'bin/nix'), `#!${bash}\necho "$*" >> calls\necho "build output $2"\n[[ "$2" != *broken ]]\n`, { mode: 0o755 });
+    writeFileSync(join(directory, 'bin/nix'), `#!${bash}
+if [[ "$1" == eval ]]; then
+  echo "$AVAILABLE_CHECKS"
+  exit 0
+fi
+echo "$*" >> calls
+echo "build output $*"
+[[ "$*" != *broken* && ( "$*" != *transient* || "$*" != *--keep-going* ) ]]
+`, { mode: 0o755 });
     const result = spawnSync('bash', [join(root, '.github/scripts/run-checks.sh')], {
       cwd: directory,
       encoding: 'utf8',
-      env: { ...process.env, CI_CHECKS: names, GITHUB_STEP_SUMMARY: join(directory, 'summary'), PATH: `${join(directory, 'bin')}:${process.env.PATH}` },
+      env: { ...process.env, CI_CHECKS: names, AVAILABLE_CHECKS: available.join('\n'), GITHUB_STEP_SUMMARY: join(directory, 'summary'), PATH: `${join(directory, 'bin')}:${process.env.PATH}` },
     });
     const read = name => { try { return readFileSync(join(directory, name), 'utf8'); } catch { return ''; } };
-    return { ...result, summary: read('summary'), calls: read('calls'), firstLog: read('ci-logs/broken.log'), secondLog: read('ci-logs/good.log') };
+    return { ...result, summary: read('summary'), calls: read('calls'), batch: read('ci-logs/batch.log'), broken: read('ci-logs/broken.log'), good: read('ci-logs/good.log') };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
-test('a failed build remains failed through tee, records evidence and continues later checks', () => {
-  const result = runChecks('broken good');
-  assert.equal(result.status, 1);
-  assert.match(result.firstLog, /build output .#checks.x86_64-linux.broken/);
-  assert.match(result.secondLog, /build output .#checks.x86_64-linux.good/);
-  assert.match(result.summary, /broken: failure/);
-  assert.match(result.summary, /good: success/);
-  assert.match(result.stdout, /::error title=broken failed/);
-  assert.equal(result.calls.trim().split('\n').length, 2);
-  assert.match(result.calls, /--no-update-lock-file --no-link --print-build-logs/);
+test('the full matrix builds each check once and leaves the VM to its own job', () => {
+  const { checkMatrix } = classifyChanges(null);
+  const checks = [...checkMatrix.include[0].checks.split(' '), 'alpha', 'pi', 'epsilon', 'new-check'];
+  const built = checkMatrix.include.flatMap(group => {
+    const result = runChecks(group.checks, [...checks, 'host-persistence-vm']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.calls.trim().split('\n').length, 1);
+    const names = [...result.calls.matchAll(/\.#checks\.x86_64-linux\.([a-z0-9-]+)/g)].map(m => m[1]);
+    const summary = result.summary.trim().split('\n');
+    assert.deepEqual(summary.slice(0, -1), names.map(name => name + ': success'));
+    assert.match(summary.at(-1), /^batch: success \(\d+s\)$/);
+    return names;
+  });
+  assert.deepEqual(built.sort(), checks.sort());
 });
 
-test('all successful checks pass and invalid or empty selections cannot pass silently', () => {
+test('a failed batch records per-check logs and continues after the failure', () => {
+  const result = runChecks('broken good');
+  assert.equal(result.status, 1);
+  assert.match(result.batch, /broken .*good/);
+  assert.match(result.broken, /checks\.x86_64-linux\.broken/);
+  assert.match(result.good, /checks\.x86_64-linux\.good/);
+  assert.match(result.summary, /broken: failure/);
+  assert.match(result.summary, /good: success/);
+  assert.match(result.summary, /^batch: failure \(\d+s\)$/m);
+  assert.match(result.stdout, /::error title=broken failed/);
+});
+
+test('passing diagnostic retries cannot turn a failed batch green', () => {
+  const result = runChecks('transient good');
+  assert.equal(result.status, 1);
+  assert.match(result.summary, /transient: success/);
+  assert.match(result.stdout, /::error title=batch build failed/);
+});
+
+test('a single failing check runs once and invalid selections never build', () => {
+  const single = runChecks('broken');
+  assert.equal(single.status, 1);
+  assert.equal(single.calls.trim().split('\n').length, 1);
+  assert.match(single.broken, /broken/);
   assert.equal(runChecks('good').status, 0);
-  for (const names of ['', '   ', '../bad']) {
+  for (const names of ['', '   ', '../bad', 'good ../bad']) {
     const result = runChecks(names);
     assert.notEqual(result.status, 0);
     assert.equal(result.calls, '');
   }
 });
 
-test('upstream automation branches expand to native x86 builds', () => {
-  assert.deepEqual(extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-tasks-org' }), [
-    {
-      name: 'upstream-tasks-org-x86',
-      runner: 'ubuntu-24.04',
-      command: 'python3 .github/scripts/upstream-validate.py tasks-org',
-    },
-  ]);
-  assert.deepEqual(
-    upstreamBuilds('ardia-bin,tasks-org').map(build => build.name),
-    ['upstream-ardia-bin-x86', 'upstream-tasks-org-x86'],
-  );
-  assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-' }), /Missing upstream watcher/);
-  assert.throws(() => extraBuildsForEvent({ eventName: 'pull_request', headRef: 'automation/upstream-bad_name' }), /Invalid upstream watcher/);
+test('nixpkgs updates and workaround deletions build the selected packages natively', () => {
+  const event = { eventName: 'pull_request' };
+  const builds = extraBuildsForEvent({ ...event, inputChanged: name => name === 'nixpkgs' });
+  const [desktop, arm] = builds;
+  assert.equal(desktop.runner, 'ubuntu-24.04');
+  assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
+  assert.match(desktop.command, /alpha\.config\.modules\.vanta\.package/);
+  assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
+  assert.equal(arm.runner, 'ubuntu-24.04-arm');
+  assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
+  assert.match(arm.command, /checks\.aarch64-linux\.t3code-mcp/);
+  assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/removed.nix'] }), builds);
+});
+
+test('Tasks MCP packaging, service and fixture changes each run the native ARM stack', () => {
+  for (const path of ['modules/_packages/caldav-mcp.nix', 'modules/aspects/services/tasks-mcp.nix',
+    'modules/aspects/services/tasks-mcp/gate.ts', 'modules/aspects/services/tasks-mcp/test/stack_test.ts']) {
+    const builds = extraBuildsForEvent({ eventName: 'pull_request', paths: [path] });
+    assert.deepEqual(builds.map(b => b.runner), ['ubuntu-24.04-arm']);
+    assert.match(builds[0].command, /checks\.aarch64-linux\.tasks-mcp/);
+  }
+});
+
+test('Home Manager and AI changes still check ARM MCP settings independently', () => {
+  const event = { eventName: 'pull_request' };
+  const builds = extraBuildsForEvent({ ...event, inputChanged: name => name === 'home-manager' });
+  assert.deepEqual(builds.map(b => b.runner), ['ubuntu-24.04-arm']);
+  assert.match(builds[0].command, /checks\.aarch64-linux\.t3code-mcp/);
+  assert.doesNotMatch(builds[0].command, /glance/);
+  assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/ai/mcp.nix'] }), builds);
 });
 
 test('Hermes input changes select native ARM and x86 builds on PRs', () => {

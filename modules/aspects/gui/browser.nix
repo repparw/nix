@@ -1,18 +1,42 @@
 {
-  den,
   inputs,
   lib,
   ...
 }:
 let
-  heliumExtensionIds = [
-    "nngceckbapebfimnlniiiahkandclblb"
-    "mnjggcdmjocbbbhaepdhchncahnbgone"
-    "enamippconapkdmgfgjchkhakpfinmaj"
-    "bnomihfieiccainjcjblhegjgglakjdd"
-    "dbepggeogbaibhgnhhndojpepiihcmeb"
+  chromiumExtensionIds = [
+    "nngceckbapebfimnlniiiahkandclblb" # Bitwarden
+    "hfjbmagddngcpeloejdejnfgbamkjaeg" # Vimium C
   ];
 
+  youTubeExtensionIds = [
+    "mnjggcdmjocbbbhaepdhchncahnbgone" # SponsorBlock
+    "enamippconapkdmgfgjchkhakpfinmaj" # DeArrow
+    "bnomihfieiccainjcjblhegjgglakjdd" # ImprovedTube
+  ];
+
+  youTubeHosts = [
+    "youtube.com"
+    "www.youtube.com"
+    "m.youtube.com"
+    "youtu.be"
+  ];
+
+  mkIsYouTubeUrl = schemeRegex: ''
+    is_youtube_url() {
+      local url="$1" host=""
+      if [[ "$url" =~ ${schemeRegex}([^/?#\\@:]+)(:[0-9]+)?([/?#]|$) ]]; then
+        host="''${BASH_REMATCH[1]}"
+      fi
+      host="''${host,,}"
+      case "$host" in
+        ${lib.concatStringsSep " | " youTubeHosts}) return 0 ;;
+        *) return 1 ;;
+      esac
+    }
+  '';
+
+  heliumUpdateUrl = "https://update-url-to-be-replaced.qjz9zk";
 in
 {
   flake-file.inputs.firefox-addons = {
@@ -24,6 +48,24 @@ in
   flake-file.inputs.helium-nix = {
     url = "github:oxcl/nix-flake-helium-browser";
     inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  perSystem = { pkgs, ... }: {
+    checks.chromium-policy-mode =
+      let
+        etc = inputs.self.nixosConfigurations.alpha.config.environment.etc;
+        copied =
+          name:
+          let
+            path = "chromium/policies/managed/${name}.json";
+          in
+          lib.assertMsg (etc.${path}.mode == "0644") "Alpha must copy /etc/${path} for policy reloads";
+      in
+      assert lib.all copied [
+        "extra"
+        "helium-nixos"
+      ];
+      pkgs.runCommandLocal "check-chromium-policy-mode" { } "touch $out";
   };
 
   den.aspects.gui.provides.browser = {
@@ -48,12 +90,17 @@ in
       environment.etc."chromium/policies/managed/helium-nixos.json".text = builtins.toJSON {
         BrowserSignin = 0;
         PasswordManagerEnabled = false;
-        ExtensionSettings = lib.genAttrs heliumExtensionIds (_: {
-          installation_mode = "normal_installed";
-          # Helium rewrites this Web Store URL to its extension proxy. The
-          # Google URL bypasses that rewrite and stalls policy installs.
-          update_url = "https://update-url-to-be-replaced.qjz9zk";
-        });
+        ExtensionSettings =
+          lib.genAttrs chromiumExtensionIds (_: {
+            installation_mode = "normal_installed";
+            # Helium rewrites this Web Store URL to its extension proxy. The
+            # Google URL bypasses that rewrite and stalls policy installs.
+            update_url = heliumUpdateUrl;
+          })
+          // {
+            # Retire Vimium in existing profiles so both extensions cannot handle the same keys.
+            "dbepggeogbaibhgnhhndojpepiihcmeb".installation_mode = "removed";
+          };
       };
     };
 
@@ -75,6 +122,47 @@ in
                 sed -i '/^MimeType=/d' "$out/share/applications/helium.desktop"
               '';
             });
+
+        heliumYouTube = pkgs.writeShellApplication {
+          name = "helium-youtube";
+          runtimeInputs = [
+            heliumPackage
+            pkgs.coreutils
+            pkgs.curl
+            pkgs.jq
+            pkgs.ndrop
+            pkgs.sqlite
+            pkgs.websocat
+          ];
+          text = mkIsYouTubeUrl "^https?://" + builtins.readFile ../../scripts/helium-youtube.sh;
+        };
+
+        # Default handler for http/https links opened by other apps
+        # (for example ZapFast via xdg-open). YouTube links open as a
+        # frameless --app window in the isolated helium-youtube
+        # profile; music.youtube.com is excluded and falls through to
+        # Firefox with every other host.
+        urlRouter = pkgs.writeShellScriptBin "url-router" ''
+          ${mkIsYouTubeUrl "^https?://"}
+
+          for url in "$@"; do
+            if is_youtube_url "$url"; then
+              ${heliumYouTube}/bin/helium-youtube "$url"
+            else
+              nohup firefox "$url" >/dev/null 2>&1 &
+            fi
+          done
+        '';
+
+        browserDesktopEntryDefaults = {
+          genericName = "Web Browser";
+          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
+          terminal = false;
+          categories = [
+            "Network"
+            "WebBrowser"
+          ];
+        };
 
         hasStylix = config.lib ? stylix;
         readerColors = if hasStylix then config.lib.stylix.colors.withHashtag else null;
@@ -162,6 +250,8 @@ in
               --class=helium-ecoportal \
               "$@"
           '')
+          heliumYouTube
+          urlRouter
           (pkgs.writers.writePython3Bin "webapp" { flakeIgnore = [ "E501" ]; } ''
             import os
             import sys
@@ -183,21 +273,64 @@ in
           '')
         ];
 
-        xdg.desktopEntries.helium-ecoportal = {
+        xdg.desktopEntries.helium-ecoportal = browserDesktopEntryDefaults // {
           name = "Helium (ecoPortal)";
-          genericName = "Web Browser";
           comment = "Isolated Helium profile for ecoPortal work";
           exec = "helium-ecoportal %U";
-          icon = "${heliumPackage}/share/icons/hicolor/256x256/apps/helium.png";
-          terminal = false;
-          categories = [
-            "Network"
-            "WebBrowser"
-          ];
           settings.StartupWMClass = "helium-ecoportal";
         };
 
+        xdg.desktopEntries.helium-youtube = browserDesktopEntryDefaults // {
+          name = "Helium (YouTube)";
+          comment = "Isolated Helium profile for YouTube";
+          exec = "helium-youtube %U";
+          # The launcher always creates the window with --app=https://www.youtube.com,
+          # so Chromium derives this app-id for it.
+          settings = {
+            StartupWMClass = "chrome-www.youtube.com__-Default";
+            NoDisplay = "true";
+          };
+          actions.setup = {
+            name = "Set up Helium and manage YouTube extensions";
+            exec = "helium-youtube --setup";
+          };
+        };
+
+        xdg.desktopEntries.url-router = browserDesktopEntryDefaults // {
+          name = "URL Router";
+          comment = "Route YouTube links to isolated Helium, other links to Firefox";
+          exec = "${urlRouter}/bin/url-router %U";
+          mimeType = [
+            "x-scheme-handler/http"
+            "x-scheme-handler/https"
+          ];
+          settings.NoDisplay = "true";
+        };
+
+        xdg.mimeApps = {
+          enable = true;
+          defaultApplications = {
+            "x-scheme-handler/http" = "url-router.desktop";
+            "x-scheme-handler/https" = "url-router.desktop";
+          };
+        };
+
+        # Chromium reads <user-data-dir>/External Extensions/<id>.json
+        # for per-profile installs. The helium-youtube wrapper points
+        # --user-data-dir at this directory, so these three extensions
+        # install only there. The placeholder update URL mirrors the
+        # global policy above.
+        xdg.configFile =
+          lib.genAttrs (map (id: "helium-youtube/External Extensions/${id}.json") youTubeExtensionIds)
+            (_: {
+              text = builtins.toJSON {
+                external_update_url = heliumUpdateUrl;
+              };
+            });
+
         home.file = {
+          # Import manually in personal Helium. Extension policy applies to every profile.
+          ".config/vimium-c/settings.json".source = ./vimium-c.json;
           ".config/tridactyl/themes/stylix.css" = lib.mkIf hasStylix {
             text = tridactylReaderCss;
           };
@@ -217,6 +350,9 @@ in
 
             " Binds
             bind ;c hint -c [class*="expand"],[class*="togg"],[class="comment_folder"]
+
+            alias xdgopen js -p tri.excmds.shellescape(JS_ARG).then(url => tri.excmds.exclaim_quiet('xdg-open ' + url))
+            bind ;y hint -W xdgopen
 
             unbind <F1>
             unbind <C-e>

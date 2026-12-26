@@ -1,4 +1,4 @@
-{ den, ... }:
+{ ... }:
 {
   den.aspects.monitoring.provides.health.nixos =
     {
@@ -10,35 +10,39 @@
     let
       cfg = config.modules.monitoring.health;
       servicesLib = import ../_services/lib.nix { inherit lib pkgs; };
-      sites = servicesLib.monitorSites config.modules.services config;
-      probeSites = lib.filter (
+      services = config.modules.services;
+      sites = servicesLib.monitorSites services config;
+      probeFor =
         site:
-        if
-          builtins.elem site.title [
-            "paperless"
-            "wealthfolio"
-          ]
-        then
-          config.networking.hostName == "epsilon"
-        else
-          config.networking.hostName == "pi"
-      ) sites;
-      probes = lib.optionals (config.modules.monitoring.agent.cloud.metrics != null) (
-        map (site: {
-          name = site.title;
-          address = site.check-url;
-          module = if site ? alt-status-codes then "backend" else "healthy";
-          service = site.title;
-        }) probeSites
-        ++ lib.optionals (config.networking.hostName == "pi") [
+        let
+          service = services.definitions.${site.title};
+          private = service.healthcheck != null && service.auth != "bypass";
+          host = if private then services.publicEdgeHost else services.lanEdgeHost;
+        in
+        lib.optional (services.hostName == host) (
+          {
+            name = site.title;
+            service = site.title;
+            module = if site ? alt-status-codes then "backend" else "healthy";
+            address =
+              if private then "https://${services.bridgePrefix}.1${service.healthcheck}" else site.check-url;
+          }
+          // lib.optionalAttrs private {
+            # Blackbox uses hostname for both TLS SNI and the HTTP Host header.
+            __param_hostname = "${service.hostname}.${services.domain}";
+            instance = site.check-url;
+          }
+        );
+      probes =
+        lib.concatMap probeFor sites
+        ++ lib.optionals (services.hostName == services.lanEdgeHost) [
           {
             name = "homepage";
-            address = "https://${config.modules.services.domain}/";
+            address = "https://${services.domain}/";
             module = "healthy";
             service = "homepage";
           }
-        ]
-      );
+        ];
       settings = pkgs.writeText "fleet-health-metrics.json" (
         builtins.toJSON {
           disks = cfg.disks;
@@ -61,7 +65,7 @@
           config.modules.fleet-reboot.predicate
         ];
         text = ''
-          exec python3 ${../scripts/fleet-health-metrics.py} ${settings} "$@"
+          exec python3 -P ${../scripts/fleet-health-metrics.py} ${settings} "$@"
         '';
       };
       unit = disks: {
@@ -162,7 +166,7 @@
               }
               targets = [${
                 lib.concatMapStringsSep "" (probe: ''
-                  { name = ${builtins.toJSON probe.name}, address = ${builtins.toJSON probe.address}, module = ${builtins.toJSON probe.module}, service = ${builtins.toJSON probe.service} },
+                  { ${lib.concatStringsSep ", " (lib.mapAttrsToList (k: v: "${k} = ${builtins.toJSON v}") probe)} },
                 '') probes
               }]
             }

@@ -1,5 +1,4 @@
 {
-  den,
   inputs,
   lib,
   ...
@@ -79,7 +78,7 @@
         ];
 
         systemd.services.free-games-claimer = {
-          description = "Claim free games on Epic and GOG";
+          description = "Claim free games on GOG";
           wants = [ "network-online.target" ];
           after = [ "network-online.target" ];
           unitConfig = {
@@ -90,7 +89,6 @@
             HOME = stateDir;
             FGC_STATE_DIR = stateDir;
             FGC_DATA_DIR = "${stateDir}/data";
-            EG_MOBILE = "0";
             FGC_CHROME_PATH = "${pkgs.chromium}/bin/chromium";
             SHOW = "0";
             WIDTH = "1920";
@@ -99,7 +97,7 @@
             LOGIN_TIMEOUT = "600";
           };
           preStart = ''
-            mkdir -p "$FGC_DATA_DIR/browser" "$FGC_DATA_DIR/screenshots/epic-games/failed" "$FGC_DATA_DIR/screenshots/gog"
+            mkdir -p "$FGC_DATA_DIR/browser" "$FGC_DATA_DIR/screenshots/gog"
           '';
           serviceConfig = {
             Type = "oneshot";
@@ -140,7 +138,7 @@
       packages.free-games-claimer = pkgs.callPackage "${inputs.free-games-claimer}/package.nix" { };
 
       checks.free-games-claimer =
-        pkgs.runCommand "check-free-games-claimer"
+        pkgs.runCommandLocal "check-free-games-claimer"
           {
             nativeBuildInputs = with pkgs; [
               bash

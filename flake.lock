@@ -1,15 +1,43 @@
 {
   "nodes": {
-    "base16": {
+    "anomaly-hex": {
       "inputs": {
-        "fromYaml": "fromYaml"
+        "home-manager": [
+          "home-manager"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "locked": {
-        "lastModified": 1755819240,
-        "narHash": "sha256-qcMhnL7aGAuFuutH4rq9fvAhCpJWVHLcHVZLtPctPlo=",
+        "lastModified": 1798046608,
+        "narHash": "sha256-FSR1cEL3VpAs5UlA+57teQEWRccvtKu8tHnxJuPLy5s=",
+        "owner": "repparw",
+        "repo": "hex",
+        "rev": "d0d35a78af02c11b6c918764b7e6c5bc4cb5594d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "repparw",
+        "ref": "feat/annotate-local-destination",
+        "repo": "hex",
+        "type": "github"
+      }
+    },
+    "base16": {
+      "inputs": {
+        "fromYaml": "fromYaml",
+        "nixpkgs": [
+          "stylix",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1792239470,
+        "narHash": "sha256-qIsgj5RJTE4zb3TEvX2hYAOowtt4K7ZXYz/4dQiNXIw=",
         "owner": "SenchoPens",
         "repo": "base16.nix",
-        "rev": "75ed5e5e3fce37df22e49125181fa37899c3ccd6",
+        "rev": "6f25db30fd031b5e4abc4731d538e76c2e268b4e",
         "type": "github"
       },
       "original": {
@@ -94,11 +122,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797822007,
-        "narHash": "sha256-QHq40vyeeFo97Smg3jfhtMn8bE/uVL7VbHgM4NwF9PM=",
+        "lastModified": 1798256682,
+        "narHash": "sha256-hL+bXLM72M8+a+iy/1DlGfarPR1CFVvSJ9ssDfc+PKk=",
         "owner": "petrkozorezov",
         "repo": "firefox-addons-nix",
-        "rev": "6810f10030ccb633aaea303953dd7782ce1d4322",
+        "rev": "43db2911c72156b351de3394077b2a15b8a4630b",
         "type": "github"
       },
       "original": {
@@ -110,11 +138,11 @@
     "firefox-gnome-theme": {
       "flake": false,
       "locked": {
-        "lastModified": 1783570805,
-        "narHash": "sha256-ptl5aRlCv9/uRSv2u8Hq8UFVFeZ6Q/bT049bpqNgc3w=",
+        "lastModified": 1797823750,
+        "narHash": "sha256-ASOzp9iZumxqkUZW3Ta2ElA0Xj2LDvLdviU5fm6rTlM=",
         "owner": "rafaelmardojai",
         "repo": "firefox-gnome-theme",
-        "rev": "5602ed62d638142c1ab31dccd01dfbfb28841225",
+        "rev": "3df2f8e4ada03d45f98ddd8cdc7e818a20f9af6b",
         "type": "github"
       },
       "original": {
@@ -320,11 +348,11 @@
         "uv2nix": "uv2nix"
       },
       "locked": {
-        "lastModified": 1797748423,
-        "narHash": "sha256-XPBY/+2rEMFjb7LDEuLmRB6KKmWOGb8NNS7LJlBf6wM=",
+        "lastModified": 1798140634,
+        "narHash": "sha256-bak/RxrGK/Kq12yJQ5s3ACrW9XU5UsEUtqtFP8Y/PLs=",
         "owner": "NousResearch",
         "repo": "hermes-agent",
-        "rev": "a6a705983d77be85fa50121eb5f7768f4f6c321d",
+        "rev": "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec",
         "type": "github"
       },
       "original": {
@@ -361,11 +389,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797815796,
-        "narHash": "sha256-DVhh6FBWhNCP/NzgtHKktI8FXm163JDjpX1DCwShFcg=",
+        "lastModified": 1798249372,
+        "narHash": "sha256-yM6W4sQ/zq3zhPxuGWHf+3YWEmdH2kLDiOzrBLToFt4=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "1292bd7ad19090ec8257dbbc5ad5eda19e065f0a",
+        "rev": "b6cc56a63aff4bbf35f9b147820d3ff55a4acdce",
         "type": "github"
       },
       "original": {
@@ -427,67 +455,15 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1797460341,
-        "narHash": "sha256-vaHcLEvJYSWZxA8JACbMyoInlrige/XJbC8mJBsitds=",
-        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+        "lastModified": 1798133650,
+        "narHash": "sha256-ejmD5mC0S2N2E7mJDaY4AW9CZSJ1CThjysHPc/swVrg=",
+        "rev": "cdaea047fcab9e534ffff5011e32872ec500665d",
         "type": "tarball",
-        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1143916.23bf3288d87f/nixexprs.tar.zst"
+        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1151249.cdaea047fcab/nixexprs.tar.zst"
       },
       "original": {
         "type": "tarball",
         "url": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst"
-      }
-    },
-    "nixvim": {
-      "inputs": {
-        "flake-parts": [
-          "flake-parts"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "systems": [
-          "systems"
-        ]
-      },
-      "locked": {
-        "lastModified": 1796767873,
-        "narHash": "sha256-x3cu6AZKei3BG8NfQTQ0jX06tDyxgHGB1hl9WzNx1ug=",
-        "owner": "nix-community",
-        "repo": "nixvim",
-        "rev": "7a670a66c735f4d27b61975625582d535ae85644",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-community",
-        "repo": "nixvim",
-        "type": "github"
-      }
-    },
-    "nixvim-config": {
-      "inputs": {
-        "flake-parts": [
-          "flake-parts"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "nixvim": [
-          "nixvim"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797737198,
-        "narHash": "sha256-+8fiNirv7A/wcdotxmjzfEiYqeUG4Y61aidtJ5i2EOg=",
-        "owner": "repparw",
-        "repo": "nixvim-config",
-        "rev": "558bdcd7fdd0b49c30dd1b60a9db424ea1a26afa",
-        "type": "github"
-      },
-      "original": {
-        "owner": "repparw",
-        "repo": "nixvim-config",
-        "type": "github"
       }
     },
     "nur": {
@@ -502,11 +478,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1785549842,
-        "narHash": "sha256-DCwBZmGsySF7oKGTRgEv2HvpxVXkHT+38VhTM76k0B4=",
+        "lastModified": 1798135265,
+        "narHash": "sha256-uTIfo79e1ztgiyf5ekG7+23Iu6dywjCWcpnGYKVCt44=",
         "owner": "nix-community",
         "repo": "NUR",
-        "rev": "a9f987b57594e845e3e5cdd423b9a70846d70308",
+        "rev": "1251378e8278fd4f9ef95b6feab7dfb4945c1a82",
         "type": "github"
       },
       "original": {
@@ -518,11 +494,11 @@
     "personal-skills": {
       "flake": false,
       "locked": {
-        "lastModified": 1797543653,
-        "narHash": "sha256-qnzlNG/Ov1soWQg2hNa7aNu+cj5JEO6Zzf1D0BdtFEo=",
+        "lastModified": 1797910370,
+        "narHash": "sha256-LYL5O90AfFvNyBU+2x3BbjMXhoU/1EAUi8H+BkbZlck=",
         "owner": "repparw",
         "repo": "skills",
-        "rev": "e93a0c697baadd63264766c2cc3776c6acb3f3ac",
+        "rev": "8a530deec04445c497fa0123a7928317e476f92c",
         "type": "github"
       },
       "original": {
@@ -583,6 +559,7 @@
     },
     "root": {
       "inputs": {
+        "anomaly-hex": "anomaly-hex",
         "den": "den",
         "firefox-addons": "firefox-addons",
         "flake-file": "flake-file",
@@ -602,8 +579,6 @@
         "import-tree": "import-tree",
         "nix-index-database": "nix-index-database",
         "nixpkgs": "nixpkgs",
-        "nixvim": "nixvim",
-        "nixvim-config": "nixvim-config",
         "personal-skills": "personal-skills",
         "sops-nix": "sops-nix",
         "stylix": "stylix",
@@ -657,11 +632,11 @@
         "tinted-zed": "tinted-zed"
       },
       "locked": {
-        "lastModified": 1796772142,
-        "narHash": "sha256-36R2EmHGmBeV716Au00MlA5Jwnf3nPrmLb2u4BNghdQ=",
+        "lastModified": 1798241621,
+        "narHash": "sha256-zd/L+cAfFntSCH21UnCclwcpSAkP8e6x6fn4SF0v+38=",
         "owner": "nix-community",
         "repo": "stylix",
-        "rev": "e58bc9045048a20e8e69198b698924c3eac045e5",
+        "rev": "a8619dc492ca595b21330e3b0b0ff2bc6fe1a5a8",
         "type": "github"
       },
       "original": {
@@ -688,9 +663,9 @@
     "t3code-linux": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-r4tehGY8YZJak3V6EFoGIwrFRj+TmUCigQ2WA70AjLk=",
+        "narHash": "sha256-qe7hNbbawNBzEQEiI97xD16oCt4wrrAJIJmQRTzCUBE=",
         "type": "file",
-        "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.17/latest-linux.yml"
+        "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/latest-linux.yml"
       },
       "original": {
         "type": "file",
@@ -700,9 +675,9 @@
     "t3code-sums": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-UGaCahwfABXw+vRV3Xv9XrEOQTJn5zMr82g02SyiYPQ=",
+        "narHash": "sha256-ZUjNsbz/Z7LcWNnSA55LlPB1HN1DD0KZViPr6ybnnio=",
         "type": "file",
-        "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.17/SHA256SUMS"
+        "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/SHA256SUMS"
       },
       "original": {
         "type": "file",
@@ -728,11 +703,11 @@
     "tinted-schemes": {
       "flake": false,
       "locked": {
-        "lastModified": 1785153830,
-        "narHash": "sha256-fNdfCTeCXU3tZG3TMincd+u68qBHQgCr2Ljr/M1mWP0=",
+        "lastModified": 1796070747,
+        "narHash": "sha256-aN2/dKjE+lLJN/2z+igmUU17+df9ayfnqeqQqQsw80E=",
         "owner": "tinted-theming",
         "repo": "schemes",
-        "rev": "9bd28ed313560db3c5b605c63bc4e309e78e3fc8",
+        "rev": "6f92e2d42f1ecff784a7a7b2e1dc9da00a97b8b6",
         "type": "github"
       },
       "original": {
@@ -744,11 +719,11 @@
     "tinted-tmux": {
       "flake": false,
       "locked": {
-        "lastModified": 1785031658,
-        "narHash": "sha256-mZp9O2LjzdMzlqQF3l3fjqsuPBzXy+1qTfBEUGjTlpk=",
+        "lastModified": 1797160153,
+        "narHash": "sha256-RroVRu2cDq6oKkz+Wh4eAhI05M2erlzCaG4jh64CrCQ=",
         "owner": "tinted-theming",
         "repo": "tinted-tmux",
-        "rev": "5d2c67f61ea7af36f16865ab6d541cdba41dc257",
+        "rev": "8a1a4f8c850b3645764c14eb53c4c678124d1d02",
         "type": "github"
       },
       "original": {
@@ -760,11 +735,11 @@
     "tinted-zed": {
       "flake": false,
       "locked": {
-        "lastModified": 1785030526,
-        "narHash": "sha256-klZf8UviewRkxuu74Bhbq6tqy7oxebQC7UVRWbbtQxU=",
+        "lastModified": 1795926883,
+        "narHash": "sha256-b+aa7GWk+9UWMUNNZkH9jXbVfVAlon5dc9ScoRbCwSw=",
         "owner": "tinted-theming",
         "repo": "base16-zed",
-        "rev": "16f5a8adf4a6b1310d0a61ab172de963e8f76a02",
+        "rev": "bda409af11bb9518e8934646378143f7f383f2e0",
         "type": "github"
       },
       "original": {

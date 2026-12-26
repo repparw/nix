@@ -15,13 +15,14 @@ locals {
     [
       for name, service in var.services : {
         hostname = service.hostname
+        path     = name == "mcp" ? "^/tasks/mcp$" : null
         service  = local.origin
         origin_request = {
           origin_server_name = service.hostname
           access = service.auth == "bypass" ? null : {
             required  = true
             team_name = var.cf_team_name
-            aud_tag   = [try(cloudflare_zero_trust_access_application.service[name].aud, null)]
+            aud_tag   = [try(name == "mcp" ? cloudflare_zero_trust_access_application.tasks_mcp[0].aud : cloudflare_zero_trust_access_application.service[name].aud, null)]
           }
         }
       }

@@ -21,6 +21,8 @@
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         hermesPackages = import ./hermes/_packages.nix { inherit pkgs; };
         hermesNodejs = pkgs.nodejs_24;
+        inherit (config.containers.hermes) hostAddress localAddress;
+        webappPort = 9120;
       in
       {
         environment.systemPackages = [ hermesPackages.package.ingest ];
@@ -116,6 +118,15 @@
                   host = "127.0.0.1";
                   sessionTokenFile = "/var/lib/hermes/.hermes/desktop-session-token";
                 };
+                settings = {
+                  webapp = {
+                    enabled = true;
+                    host = localAddress;
+                    port = webappPort;
+                    public_url = "https://epsilon.tail7f236c.ts.net";
+                  };
+                  dashboard.trusted_proxies = [ hostAddress ];
+                };
                 package = pkgs.callPackage ../../_packages/hermes-agent.nix {
                   upstream = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.messaging;
                   # Agent-authored scripts run under HERMES_PYTHON, upstream's
@@ -142,6 +153,10 @@
                 ];
               };
 
+              networking.firewall.extraCommands = ''
+                iptables -w -A nixos-fw -s ${hostAddress} -p tcp --dport ${toString webappPort} -j nixos-fw-accept
+              '';
+
               users.users.hermes.uid = 345;
               users.groups.hermes.gid = 345;
             };
@@ -151,6 +166,18 @@
         systemd.services."container@hermes".serviceConfig = {
           MemoryMax = "2G";
           TasksMax = 512;
+        };
+
+        # Use the node URL. The NixOS Serve module configures separate Tailscale Services.
+        systemd.services.tailscale-serve-hermes-webapp = {
+          wantedBy = [ "multi-user.target" ];
+          wants = [ "tailscaled.service" ];
+          after = [ "tailscaled.service" ];
+          serviceConfig = {
+            ExecStart = "${lib.getExe config.services.tailscale.package} serve --https=443 http://${localAddress}:${toString webappPort}";
+            Restart = "always";
+            RestartSec = "10s";
+          };
         };
 
         networking.nftables.tables.hermes-monitor = {

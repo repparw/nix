@@ -4,6 +4,13 @@
   outputs = inputs: inputs.flake-parts.lib.mkFlake { inherit inputs; } (inputs.import-tree ./modules);
 
   inputs = {
+    anomaly-hex = {
+      url = "github:repparw/hex/feat/annotate-local-destination";
+      inputs = {
+        home-manager.follows = "home-manager";
+        nixpkgs.follows = "nixpkgs";
+      };
+    };
     den.url = "github:denful/den/latest";
     firefox-addons = {
       url = "github:petrkozorezov/firefox-addons-nix";
@@ -52,22 +59,6 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";
-    nixvim = {
-      url = "github:nix-community/nixvim";
-      inputs = {
-        flake-parts.follows = "flake-parts";
-        nixpkgs.follows = "nixpkgs";
-        systems.follows = "systems";
-      };
-    };
-    nixvim-config = {
-      url = "github:repparw/nixvim-config";
-      inputs = {
-        flake-parts.follows = "flake-parts";
-        nixpkgs.follows = "nixpkgs";
-        nixvim.follows = "nixvim";
-      };
-    };
     personal-skills = {
       url = "github:repparw/skills";
       flake = false;
