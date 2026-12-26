@@ -9,14 +9,7 @@ import sys
 import tempfile
 import unittest
 
-SCRIPT = Path(sys.argv.pop(1)).read_text()
-
-# writeShellApplication prepends a shebang, `set -o` lines, and a PATH export
-# that would shadow the stubs. Drop everything up to and including that
-# export line; the harness supplies its own PATH.
-LINES = SCRIPT.splitlines()
-CUT = next(i for i, line in enumerate(LINES) if line.startswith("export PATH=")) + 1
-BODY = "set -euo pipefail\n" + "\n".join(LINES[CUT:])
+SCRIPT = sys.argv.pop(1)
 
 
 def instance(ids):
@@ -113,13 +106,11 @@ class FreeModelWatch(unittest.TestCase):
     def run_watch(self, *, fail_post=False):
         env = self.env | {"FAIL_POST": "1" if fail_post else "0"}
         return subprocess.run(
-            ["bash", str(self.script())], env=env, capture_output=True, text=True
+            ["bash", "-euo", "pipefail", SCRIPT],
+            env=env,
+            capture_output=True,
+            text=True,
         )
-
-    def script(self):
-        path = self.root / "watcher.sh"
-        path.write_text(BODY)
-        return path
 
     def actions(self):
         return [line for line in self.calls.read_text().splitlines() if line]

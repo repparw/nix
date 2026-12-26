@@ -101,7 +101,7 @@
                 ];
               }
               ''
-                python ${./_tests/free-model-watch.py} ${inputs.self.nixosConfigurations.alpha.config.modules.free-model-watch.script}/bin/free-model-watch
+                python ${./_tests/free-model-watch.py} ${./aspects/services/free-model-watch.sh}
                 touch $out
               '';
 
