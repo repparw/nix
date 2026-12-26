@@ -80,8 +80,9 @@ class RebootRequired(unittest.TestCase):
 
     def test_missing_staged_link_is_unknown(self):
         self.link_booted()
-        self.assertEqual(self.run_predicate().returncode, 2)
-        self.assertIn("missing", self.run_predicate().stderr)
+        result = self.run_predicate()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("missing", result.stderr)
 
     def test_missing_booted_tree_is_unknown(self):
         self.link_staged()

@@ -122,6 +122,7 @@ test('nixpkgs updates and workaround deletions build the selected packages nativ
   assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
   assert.match(desktop.command, /alpha\.config\.modules\.vanta\.package/);
   assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
+  assert.match(desktop.command, /\.#opencode-browse\b/);
   assert.equal(arm.runner, 'ubuntu-24.04-arm');
   assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
   assert.match(arm.command, /checks\.aarch64-linux\.t3code-mcp/);
@@ -147,7 +148,7 @@ test('Home Manager and AI changes still check ARM MCP settings independently', (
 });
 
 test('Hermes input changes select native ARM and x86 builds on PRs', () => {
-  const event = { eventName: 'pull_request', headRef: 'automation/flake-lock', inputChanged: name => name === 'hermes-agent' };
+  const event = { eventName: 'pull_request', inputChanged: name => name === 'hermes-agent' };
   const builds = extraBuildsForEvent(event);
   assert.deepEqual(builds.map(build => [build.name, build.runner]), [
     ['hermes-epsilon-server', 'ubuntu-24.04-arm'],
@@ -155,7 +156,6 @@ test('Hermes input changes select native ARM and x86 builds on PRs', () => {
   ]);
   assert.match(builds[0].command, /\.epsilon\.config\.containers\.hermes\.config\.services\.hermes-agent\.package/);
   assert.match(builds[1].command, /\.alpha\.config\.home-manager\.users\.repparw\.modules\.hermes-desktop\.package/);
-  assert.deepEqual(extraBuildsForEvent({ ...event, headRef: 'feat/example' }), builds);
   assert.deepEqual(extraBuildsForEvent({ ...event, eventName: 'push' }), []);
 });
 
@@ -181,7 +181,6 @@ test('manual dispatch extra builds are validated JSON with a runner allowlist', 
   assert.deepEqual(
     extraBuildsForEvent({
       eventName: 'workflow_dispatch',
-      headRef: 'automation/flake-lock',
       extraBuilds: '[{"name":"mine","runner":"ubuntu-24.04-arm","command":"true","ignored":1}]',
     }),
     [{ name: 'mine', runner: 'ubuntu-24.04-arm', command: 'true' }],

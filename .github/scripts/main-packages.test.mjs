@@ -49,8 +49,9 @@ test('publishing only sends local successful outputs with vault-free closures', 
 
 test('invalid results, failed closure inspection and upload errors fail publishing', () => {
   assert.notEqual(publish({ malformed: true }).status, 0);
-  assert.equal(publish({ failure: 'query' }).calls, '');
-  assert.notEqual(publish({ failure: 'query' }).status, 0);
+  const query = publish({ failure: 'query' });
+  assert.equal(query.calls, '');
+  assert.notEqual(query.status, 0);
   assert.notEqual(publish({ failure: 'upload' }).status, 0);
 });
 

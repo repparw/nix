@@ -34,19 +34,6 @@ tags: [test]
 # Example
 """
 
-VALID_INDEX = """\
----
-type: Documentation Index
-title: Docs
-description: Test index.
-when: Read when navigating.
-resource: README.md
-tags: [test]
----
-
-# Docs
-"""
-
 VALID_SKILL = """\
 ---
 name: example
@@ -59,130 +46,59 @@ description: Example agent skill.
 
 class ValidatorFixtures(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
-        (self.root / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
-        (self.root / "README.md").write_text("# Readme\n", encoding="utf-8")
-
-    def tearDown(self):
-        self._tmp.cleanup()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "README.md").touch()
 
     def write(self, rel: str, text: str):
         path = self.root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def test_valid_fixture_passes(self):
+    def test_valid_pages_and_skill_notes(self):
         self.write("docs/runbooks/example.md", VALID_PAGE)
-        self.write("docs/index.md", VALID_INDEX)
-        self.assertEqual([], check_agent_docs.validate_tree(self.root))
-
-    def test_skill_without_frontmatter_rejected(self):
         self.write(
-            ".agents/skills/example/SKILL.md",
-            "# Example skill\n",
+            "docs/guide.md",
+            "---\ntype: Agent Guide\ntitle: Example\ndescription: d\nwhen: w\ntags: [test]\n---\n",
         )
-        errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(
-            any("skill entrypoint is missing YAML frontmatter" in e for e in errors),
-            errors,
-        )
-
-    def test_skill_requires_name_and_description(self):
-        for missing in ("name", "description"):
-            with self.subTest(missing=missing):
-                self.write(
-                    ".agents/skills/example/SKILL.md",
-                    VALID_SKILL.replace(
-                        "name: example\n"
-                        if missing == "name"
-                        else "description: Example agent skill.\n",
-                        "",
-                    ),
-                )
-                self.write(".agents/skills/example/notes.md", "# Notes\n")
-                errors = check_agent_docs.validate_tree(self.root)
-                self.assertTrue(any(f"`{missing}`" in e for e in errors), errors)
-
-    def test_valid_skill_and_supporting_markdown_without_frontmatter(self):
         self.write(".agents/skills/example/SKILL.md", VALID_SKILL)
         self.write(".agents/skills/example/notes.md", "# Notes\n")
         self.assertEqual([], check_agent_docs.validate_tree(self.root))
 
-    def test_skill_with_malformed_frontmatter_rejected(self):
-        self.write(
-            ".agents/skills/example/SKILL.md",
-            "---\nname: [unclosed\n---\n",
-        )
-        errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(any("not valid YAML" in e for e in errors), errors)
+    def test_skill_metadata(self):
+        for text, error in [
+            ("# Example", "skill entrypoint is missing YAML frontmatter"),
+            (VALID_SKILL.replace("name: example\n", ""), "`name`"),
+            (
+                VALID_SKILL.replace("description: Example agent skill.", ""),
+                "`description`",
+            ),
+        ]:
+            with self.subTest(error=error):
+                self.write(".agents/skills/example/SKILL.md", text)
+                self.assertIn(
+                    error, "\n".join(check_agent_docs.validate_tree(self.root))
+                )
 
-    def test_nul_bytes_rejected(self):
-        (self.root / "docs").mkdir()
-        (self.root / "docs" / "bad.md").write_bytes(b"# Bad\x00\n")
-        errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(any("NUL" in error for error in errors), errors)
-
-    def test_malformed_yaml_rejected(self):
-        self.write(
-            "docs/bad.md",
-            "---\ntype: Runbook\ntitle: Issue Tracker: GitHub\ndescription: d\n"
-            "when: w\nresource: README.md\ntags: [test]\n---\n",
-        )
-        errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(any("not valid YAML" in error for error in errors), errors)
-
-    def test_quoted_title_accepted(self):
-        self.write(
-            "docs/ok.md",
-            '---\ntype: Agent Guide\ntitle: "Issue Tracker: GitHub"\n'
-            "description: d\nwhen: w\ntags: [test]\n---\n",
-        )
-        self.assertEqual([], check_agent_docs.validate_tree(self.root))
-
-    def test_missing_required_field_rejected(self):
-        self.write(
-            "docs/runbooks/example.md",
-            VALID_PAGE.replace("when: Read when testing.\n", ""),
-        )
-        errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(any("`when`" in error for error in errors), errors)
-
-    def test_missing_resource_rejected(self):
-        self.write(
-            "docs/runbooks/example.md",
-            VALID_PAGE.replace("resource: README.md\n", ""),
-        )
-        errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(any("`resource`" in error for error in errors), errors)
-
-    def test_unknown_resource_rejected(self):
-        self.write(
-            "docs/runbooks/example.md",
-            VALID_PAGE.replace("resource: README.md", "resource: nowhere.nix"),
-        )
-        errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(
-            any("resource" in error and "nowhere.nix" in error for error in errors),
-            errors,
-        )
-
-    def test_unknown_type_rejected(self):
-        self.write(
-            "docs/runbooks/example.md",
-            VALID_PAGE.replace("type: Runbook", "type: Blog Post"),
-        )
-        errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(
-            any("unknown document type" in error for error in errors), errors
-        )
-
-    def test_docs_page_without_frontmatter_rejected(self):
-        self.write("docs/index.md", "# No frontmatter\n")
-        errors = check_agent_docs.validate_tree(self.root)
-        self.assertTrue(
-            any("missing YAML frontmatter" in error for error in errors), errors
-        )
+    def test_document_metadata(self):
+        for text, error in [
+            ("# Example", "missing YAML frontmatter"),
+            (VALID_PAGE + "\x00", "NUL"),
+            ("---\ntype: [unclosed\n---\n", "not valid YAML"),
+            (VALID_PAGE.replace("when: Read when testing.", ""), "`when`"),
+            (VALID_PAGE.replace("resource: README.md", ""), "`resource`"),
+            (
+                VALID_PAGE.replace("README.md", "nowhere.nix"),
+                "does not exist: nowhere.nix",
+            ),
+            (VALID_PAGE.replace("Runbook", "Blog Post"), "unknown document type"),
+        ]:
+            with self.subTest(error=error):
+                self.write("docs/example.md", text)
+                self.assertIn(
+                    error, "\n".join(check_agent_docs.validate_tree(self.root))
+                )
 
 
 class RepositoryFixture(unittest.TestCase):

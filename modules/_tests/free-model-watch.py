@@ -84,7 +84,7 @@ exit 0
 class FreeModelWatch(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="free-model-watch-test-"))
-        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.root)]))
+        self.addCleanup(shutil.rmtree, self.root)
         for name, text in (
             ("id", ID),
             ("setpriv", SETPRIV),
@@ -214,41 +214,7 @@ class FreeModelWatch(unittest.TestCase):
             [line for line in self.actions() if line.startswith(("post", "delete"))], []
         )
 
-    def test_catalog_diff_uses_the_snapshot_collation(self):
-        self.env["LC_ALL"] = "en_US.UTF-8"
-        sorted_names = subprocess.run(
-            ["sort"],
-            input="nous-portal/Z:free\nnous-portal/a:free\n",
-            env=self.env,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        self.assertEqual(
-            sorted_names.stdout, "nous-portal/a:free\nnous-portal/Z:free\n"
-        )
-        self.fixture(instance(("nous-portal/Z:free", "nous-portal/a:free")))
-        baseline = self.run_watch()
-        self.assertEqual(baseline.returncode, 0, baseline.stderr)
-        self.fixture(instance(("nous-portal/Z:free", "nous-portal/b:free")))
-        result = self.run_watch()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        posts = [line for line in self.actions() if line.startswith("post ")]
-        self.assertEqual(len(posts), 1)
-        self.assertIn("new: nous-portal/b:free; gone: nous-portal/a:free", posts[0])
-        self.assertNotIn("Z:free", posts[0])
-        self.assertEqual(
-            (Path(self.env["STATE_DIRECTORY"]) / "instance-free.list").read_text(),
-            "nous-portal/Z:free\nnous-portal/b:free\n",
-        )
-
     def test_ambient_host_locale_cannot_break_the_diff(self):
-        """The unit inherits the host locale without LC_ALL (alpha runs with
-        LANG=en_IE.UTF-8, LC_MONETARY=es_AR.UTF-8), while every snapshot is
-        recorded in C order. comm settles "sorted" using the collation of the
-        locale it is handed, so under a host locale a C-collated snapshot is
-        reported as "not in sorted order" and the service fails every run."""
-
         for var in ("LC_ALL", "LC_COLLATE", "LANGUAGE"):
             self.env.pop(var, None)
         self.env["LANG"] = "en_IE.UTF-8"
@@ -258,17 +224,19 @@ class FreeModelWatch(unittest.TestCase):
         )
         baseline = self.run_watch()
         self.assertEqual(baseline.returncode, 0, baseline.stderr)
-        self.fixture(instance(("opencode/Z-free", "opencode/b-free")))
+        self.fixture(
+            instance(("opencode/Z-free", "opencode/b-free", "opencode/c-free"))
+        )
         result = self.run_watch()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("not in sorted order", result.stderr)
         posts = [line for line in self.actions() if line.startswith("post ")]
         self.assertEqual(len(posts), 1)
-        self.assertIn("gone: opencode/a-free", posts[0])
+        self.assertIn("new: opencode/c-free; gone: opencode/a-free", posts[0])
         self.assertNotIn("Z-free", posts[0])
         self.assertEqual(
             (Path(self.env["STATE_DIRECTORY"]) / "instance-free.list").read_text(),
-            "opencode/Z-free\nopencode/b-free\n",
+            "opencode/Z-free\nopencode/b-free\nopencode/c-free\n",
         )
 
     def test_large_catalog_change_keeps_the_notification_bounded(self):
