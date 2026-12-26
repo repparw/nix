@@ -15,6 +15,36 @@ spec.loader.exec_module(collector)
 
 
 class MetricsTests(unittest.TestCase):
+    def test_required_units_use_one_ordered_query(self):
+        units = ["a.service", "b.service"]
+        with patch.object(collector.subprocess, "run") as run:
+            run.return_value = SimpleNamespace(
+                returncode=0, stdout="failed\nreloading\n"
+            )
+            self.assertEqual(
+                collector.required_unit_metrics(units),
+                [
+                    'fleet_required_unit_active{name="a.service"} 0\n',
+                    'fleet_required_unit_active{name="b.service"} 1\n',
+                ],
+            )
+            run.assert_called_once()
+            run.return_value.stdout = "active\n"
+            with self.assertRaises(RuntimeError):
+                collector.required_unit_metrics(units)
+
+    def test_unchanged_state_still_publishes_metrics(self):
+        with (
+            patch.object(sys, "argv", ["collector", "settings.json"]),
+            patch.object(Path, "exists", return_value=True),
+            patch.object(Path, "read_text", return_value='{"since": 1}'),
+            patch.object(collector, "host_metrics", return_value=("", {"since": 1})),
+            patch.object(collector, "atomic_write") as write,
+        ):
+            collector.main()
+        write.assert_called_once()
+        self.assertEqual(write.call_args.args[0].name, "fleet-host.prom")
+
     def test_sleeping_mount_is_never_accessed(self):
         disk = {"mount": "/media", "warn": 95, "crit": 98, "sleeping": True}
         mounts = collector.mounted_filesystems(

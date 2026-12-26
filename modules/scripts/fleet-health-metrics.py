@@ -140,6 +140,34 @@ def reboot_required(run=subprocess.run):
     )
 
 
+def required_unit_metrics(units):
+    if not units:
+        return []
+    result = subprocess.run(
+        ["systemctl", "is-active", "--", *units],
+        stdout=subprocess.PIPE,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    # For literal names is-active prints one state per argument. Its exit
+    # status says whether *any* unit matched, including reloads and refreshes.
+    states = result.stdout.splitlines()
+    active = {"active", "reloading", "refreshing"}
+    inactive = {"inactive", "failed", "activating", "deactivating", "maintenance"}
+    if (
+        result.returncode not in (0, 3, 4)
+        or len(states) != len(units)
+        or set(states) - active - inactive
+        or (result.returncode == 0) != any(s in active for s in states)
+    ):
+        raise RuntimeError(f"cannot determine required unit states: {result}")
+    return [
+        metric("fleet_required_unit_active", int(state in active), name=unit)
+        for unit, state in zip(units, states, strict=True)
+    ]
+
+
 def host_metrics(settings, state, now):
     failed_units = command("fleet-unit-snapshot").splitlines()
     lines = [
@@ -147,13 +175,7 @@ def host_metrics(settings, state, now):
         metric("fleet_reboot_required", reboot_required()),
     ]
     lines += [metric("fleet_failed_unit", 1, name=unit) for unit in failed_units]
-    for unit in settings["requiredUnits"]:
-        status = subprocess.run(
-            ["systemctl", "is-active", "--quiet", unit], timeout=10, check=False
-        ).returncode
-        if status not in (0, 3, 4):
-            raise RuntimeError(f"cannot determine required unit state: {unit}")
-        lines.append(metric("fleet_required_unit_active", int(status == 0), name=unit))
+    lines += required_unit_metrics(settings["requiredUnits"])
     for service in settings["probes"]:
         lines.append(metric("fleet_service_probe_expected", 1, service=service))
     success = Path("/var/lib/fleet-unit-state/.success/restic-backups-offsite.service")
@@ -192,7 +214,8 @@ def main():
     kind = "disks" if disks else "host"
     state_dir = Path(os.environ.get("STATE_DIRECTORY", "/var/lib/fleet-health-metrics"))
     state_path = state_dir / f"{kind}.json"
-    state = json.loads(state_path.read_text()) if state_path.exists() else {}
+    previous = state_path.read_text() if state_path.exists() else None
+    state = json.loads(previous) if previous is not None else {}
     now = int(time.time())
     if disks:
         lines, state = disk_metrics(
@@ -205,8 +228,11 @@ def main():
         lines, state = host_metrics(settings, state, now)
     lines += metric("fleet_health_collection_timestamp_seconds", now, collector=kind)
     atomic_write(Path("/var/lib/fleet-metrics/textfile") / f"fleet-{kind}.prom", lines)
+    updated = json.dumps(state)
+    if updated == previous:
+        return
     try:
-        atomic_write(state_path, json.dumps(state))
+        atomic_write(state_path, updated)
     except OSError as error:
         print(f"could not update {state_path}: {error}", file=sys.stderr)
 
