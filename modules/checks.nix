@@ -185,7 +185,10 @@
                 touch $out
               '';
 
-          service-definitions = import ./_tests/service-definitions.nix { inherit inputs lib pkgs; };
+          service-definitions = import ./_tests/service-definitions.nix {
+            inherit inputs lib pkgs;
+            registrationType = den.attributes.service-registry.type;
+          };
         }
         // lib.genAttrs hosts evalHost;
     };
