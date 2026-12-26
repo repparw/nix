@@ -146,6 +146,7 @@ jobs:
       - name: Exercise persistence in disposable VMs
         env:
           CI_CHECKS: host-persistence-vm
+          NIX_CONFIG: max-jobs = 2
         run: bash .github/scripts/run-checks.sh
       - name: Upload VM logs
         if: failure()
