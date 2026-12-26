@@ -4,8 +4,13 @@ set -euo pipefail
 : "${CI_CHECKS:?CI_CHECKS must name at least one check}"
 : "${GITHUB_STEP_SUMMARY:?GITHUB_STEP_SUMMARY must name the job summary file}"
 if [[ "$CI_CHECKS" == '@rest' || "$CI_CHECKS" == @rest\ * ]]; then
+  for input in hermes-agent wallpapers; do
+    timeout 30s nix flake prefetch --no-update-lock-file --no-use-registries --inputs-from . "$input" ||
+      echo "::warning::Could not prefetch $input; the build will fetch it if needed" >&2 &
+  done
   excluded=" ${CI_CHECKS#@rest} "
   all_checks=$(nix eval --no-update-lock-file --raw '.#checks.x86_64-linux' --apply 'c: builtins.concatStringsSep "\n" (builtins.attrNames c)')
+  wait
   checks=()
   while IFS= read -r name; do
     [[ -z "$name" || "$excluded" == *" !$name "* ]] && continue
