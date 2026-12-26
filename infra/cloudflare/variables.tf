@@ -82,3 +82,17 @@ variable "services" {
     error_message = "Bypass paths must be literal paths (without ..) with an optional trailing / or /*."
   }
 }
+
+variable "tasks_mcp_redirect_uris" {
+  type        = set(string)
+  default     = []
+  description = "Exact verified client callbacks. Leave empty to disable registration."
+  validation {
+    condition = alltrue([
+      for uri in var.tasks_mcp_redirect_uris :
+      can(regex("^https://(chatgpt[.]com/connector/oauth/|oauth-redirect[.]googleusercontent[.]com/[ar]/)[A-Za-z0-9_-]+$", uri)) ||
+      uri == "https://chatgpt.com/connector_platform_oauth_redirect"
+    ])
+    error_message = "Use an exact production ChatGPT or Gemini callback without wildcards, queries or fragments."
+  }
+}

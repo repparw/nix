@@ -128,6 +128,15 @@ test('nixpkgs updates and workaround deletions build the selected packages nativ
   assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/removed.nix'] }), builds);
 });
 
+test('Tasks MCP packaging, service and fixture changes each run the native ARM stack', () => {
+  for (const path of ['modules/_packages/caldav-mcp.nix', 'modules/aspects/services/tasks-mcp.nix',
+    'modules/aspects/services/tasks-mcp/gate.ts', 'modules/aspects/services/tasks-mcp/test/stack_test.ts']) {
+    const builds = extraBuildsForEvent({ eventName: 'pull_request', paths: [path] });
+    assert.deepEqual(builds.map(b => b.runner), ['ubuntu-24.04-arm']);
+    assert.match(builds[0].command, /checks\.aarch64-linux\.tasks-mcp/);
+  }
+});
+
 test('Home Manager and AI changes still check ARM MCP settings independently', () => {
   const event = { eventName: 'pull_request' };
   const builds = extraBuildsForEvent({ ...event, inputChanged: name => name === 'home-manager' });
