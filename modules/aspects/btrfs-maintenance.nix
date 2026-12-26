@@ -41,40 +41,46 @@
             btrfs-progs
             coreutils
             gawk
-            gnugrep
           ];
           script = ''
-            set -eu
+            set -euo pipefail
 
             read_usage() {
-              usage="$(btrfs filesystem usage -b ${root})"
+              local parsed
+              if ! parsed="$(
+                btrfs filesystem usage -b ${root} | awk '
+                  /^[[:space:]]*Device unallocated:/ { unallocated = $3; next }
+                  /^Metadata,DUP:/ {
+                    val = $0
+                    sub(/^.*\(/, "", val)
+                    sub(/%\).*$/, "", val)
+                    metadata = val
+                    next
+                  }
+                  /Global reserve:/ {
+                    val = $0
+                    sub(/^.*\(used: /, "", val)
+                    sub(/\).*$/, "", val)
+                    reserve = val
+                    next
+                  }
+                  /Free \(estimated\):/ { estimated = $3; next }
+                  END {
+                    if (unallocated !~ /^[0-9]+$/ ||
+                        metadata !~ /^[0-9]+([.][0-9]+)?$/ ||
+                        reserve !~ /^[0-9]+$/ ||
+                        estimated !~ /^[0-9]+$/) {
+                      exit 1
+                    }
+                    print unallocated, metadata, reserve, estimated
+                  }
+                '
+              )"; then
+                echo "cannot parse root btrfs allocation health from byte-mode usage" >&2
+                exit 1
+              fi
 
-              unallocated_bytes="$(printf '%s\n' "$usage" | awk '/^[[:space:]]*Device unallocated:/ { print $3 }')"
-              metadata_pct="$(
-                printf '%s\n' "$usage" |
-                  awk '/^Metadata,DUP:/ {
-                    sub(/^.*\(/, "", $0)
-                    sub(/%\).*$/, "", $0)
-                    print $0
-                  }'
-              )"
-              global_reserve_used="$(
-                printf '%s\n' "$usage" |
-                  awk '/Global reserve:/ {
-                    sub(/^.*\(used: /, "", $0)
-                    sub(/\).*$/, "", $0)
-                    print $0
-                  }'
-              )"
-
-              estimated_free_bytes="$(printf '%s\n' "$usage" | awk '/Free \(estimated\):/ { print $3 }')"
-
-              for value in "$unallocated_bytes" "$metadata_pct" "$global_reserve_used" "$estimated_free_bytes"; do
-                if ! printf '%s\n' "$value" | grep -Eq '^[0-9]+([.][0-9]+)?$'; then
-                  echo "cannot parse root btrfs allocation health from byte-mode usage" >&2
-                  exit 1
-                fi
-              done
+              read -r unallocated_bytes metadata_pct global_reserve_used estimated_free_bytes <<< "$parsed"
             }
 
             min_unallocated_bytes=${toString (minUnallocatedGiB * 1024 * 1024 * 1024)}
