@@ -16,26 +16,35 @@ let
     pkgs:
     pkgs.runCommand "miniflux-stylix.css"
       {
-        nativeBuildInputs = [
-          pkgs.yq-go
-          pkgs.gnugrep
-          pkgs.gettext
-        ];
+        nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ];
         fontFamily = style.sansFontName;
       }
       ''
-        scheme=${style.schemeYamlFor pkgs}
-        for name in base00 base01 base02 base03 base04 base05 base08 base09 base0A base0B base0C base0D base0E base0F; do
-          value=$(yq -r ".palette.$name" "$scheme")
-          if ! printf %s "$value" | grep -Eq '^#[0-9a-fA-F]{6}$'; then
-            echo "miniflux-stylix: invalid palette color $name: $value" >&2
-            exit 1
-          fi
-          export "$name=$value"
-        done
+        python3 - ${style.schemeYamlFor pkgs} ${./miniflux/stylix.css} "$out" <<'PY'
+        import os, re, sys, yaml
+        from pathlib import Path
 
-        envsubst '$fontFamily $base00 $base01 $base02 $base03 $base04 $base05 $base08 $base09 $base0A $base0B $base0C $base0D $base0E $base0F' \
-          < ${./miniflux/stylix.css} > "$out"
+        keys = (
+            "base00", "base01", "base02", "base03", "base04", "base05",
+            "base08", "base09", "base0A", "base0B", "base0C", "base0D", "base0E", "base0F",
+        )
+        scheme_path, template_path, out_path = sys.argv[1:4]
+        doc = yaml.safe_load(Path(scheme_path).read_text(encoding="utf-8"))
+        palette = doc.get("palette") if isinstance(doc, dict) else None
+        if not isinstance(palette, dict):
+            palette = {}
+
+        values = {"fontFamily": os.environ["fontFamily"]}
+        for name in keys:
+            value = palette.get(name)
+            if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+                sys.exit(f"miniflux-stylix: invalid palette color {name}: {value}")
+            values[name] = value
+
+        pattern = re.compile(r"\$(" + "|".join(values) + r")\b")
+        css = pattern.sub(lambda m: values[m.group(1)], Path(template_path).read_text(encoding="utf-8"))
+        Path(out_path).write_text(css, encoding="utf-8")
+        PY
       '';
 
   # Writes the generated stylesheet into users.stylesheet. Peer auth as the
@@ -49,32 +58,37 @@ let
         pkgs.coreutils
       ];
       text = ''
+        run_psql() {
+          psql --dbname='postgres:///miniflux' --quiet --tuples-only --no-align \
+            --set=ON_ERROR_STOP=1 "$@"
+        }
+
         css=$(cat ${mkStylixCss pkgs})
         for _ in {1..15}; do
-          has_users=$(
-            psql --dbname='postgres:///miniflux' --quiet --tuples-only --no-align \
-              --command="SELECT to_regclass('public.users') IS NOT NULL;"
-          )
+          has_users=$(run_psql --command="SELECT to_regclass('public.users') IS NOT NULL;")
           if [ "$has_users" = "t" ]; then
             break
           fi
           sleep 1
         done
-        updated=$(
-          psql --dbname='postgres:///miniflux' --quiet --tuples-only --no-align \
-            --set=ON_ERROR_STOP=1 --set=css="$css" <<'SQL'
-        UPDATE users SET stylesheet = :'css' WHERE stylesheet IS DISTINCT FROM :'css' RETURNING username;
+
+        result=$(
+          run_psql --set=css="$css" <<'SQL'
+        WITH updated AS (
+          UPDATE users
+          SET stylesheet = :'css'
+          WHERE stylesheet IS DISTINCT FROM :'css'
+          RETURNING username
+        )
+        SELECT
+          (SELECT count(*) FROM users),
+          (SELECT string_agg(username, ',') FROM updated);
         SQL
         )
-        users=$(
-          psql --dbname='postgres:///miniflux' --quiet --tuples-only --no-align \
-            --command="SELECT count(*) FROM users;"
-        )
-        users=''${users//[[:space:]]/}
+        IFS='|' read -r users updated_list <<< "$result"
         if [ "$users" -eq 0 ]; then
           echo "miniflux-stylix-theme: no Miniflux users yet, skipping"
-        elif [ -n "$updated" ]; then
-          updated_list=$(printf '%s\n' "$updated" | paste -sd, -)
+        elif [ -n "$updated_list" ]; then
           echo "miniflux-stylix-theme: applied to $updated_list"
         else
           echo "miniflux-stylix-theme: already applied"
