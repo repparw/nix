@@ -55,7 +55,8 @@ export function parseExtraBuilds(raw) {
 export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged = () => false, paths = [] } = {}) {
   if (eventName === 'workflow_dispatch') return parseExtraBuilds(extraBuilds);
   if (eventName !== 'pull_request') return [];
-  const builds = inputChanged('hermes-agent') ? [...hermesBuilds] : [];
+  const hermesChanged = inputChanged('hermes-agent') || paths.includes('modules/_packages/hermes-agent.nix');
+  const builds = hermesChanged ? [...hermesBuilds] : [];
   if (inputChanged('anomaly-hex')) {
     builds.push({
       name: 'hex-alpha',
