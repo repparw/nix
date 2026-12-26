@@ -120,7 +120,7 @@ test('nixpkgs updates and workaround deletions build the selected packages nativ
   const [desktop, arm] = builds;
   assert.equal(desktop.runner, 'ubuntu-24.04');
   assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
-  assert.match(desktop.command, /alpha\.config\.modules\.vanta\.package/);
+  assert.match(desktop.command, /alpha\.pkgs\.vanta-agent/);
   assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
   assert.equal(arm.runner, 'ubuntu-24.04-arm');
   assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);

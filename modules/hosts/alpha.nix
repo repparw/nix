@@ -183,8 +183,6 @@
 
         modules.free-model-watch.enable = true;
 
-        modules.vanta.enable = true;
-
         boot = {
           kernelPackages = pkgs.linuxPackages_latest;
           initrd = {

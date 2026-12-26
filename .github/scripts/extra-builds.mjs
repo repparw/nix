@@ -87,7 +87,7 @@ export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged 
       name: 'alpha-packages',
       runner: 'ubuntu-24.04',
       command: 'nix build --no-link --print-build-logs --no-update-lock-file ' +
-        '.#nixosConfigurations.alpha.pkgs.tasks-org .#nixosConfigurations.alpha.config.modules.vanta.package .#nixosConfigurations.alpha.pkgs.wpaperd',
+        '.#nixosConfigurations.alpha.pkgs.tasks-org .#nixosConfigurations.alpha.pkgs.vanta-agent .#nixosConfigurations.alpha.pkgs.wpaperd',
     });
     arm.push('.#nixosConfigurations.epsilon.config.containers.glance.config.services.glance.package');
   }
