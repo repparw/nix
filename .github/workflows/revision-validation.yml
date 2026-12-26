@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      extra_builds: ${{ steps.plan.outputs.extra_builds }}
       check_matrix: ${{ steps.impact.outputs.check_matrix }}
       run_persistence_vm: ${{ steps.impact.outputs.run_persistence_vm }}
       run_tofu: ${{ steps.impact.outputs.run_tofu }}
@@ -32,7 +33,24 @@ jobs:
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2
           persist-credentials: false
+      - name: Plan extra builds
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          EXTRA_BUILDS_INPUT: ${{ inputs.extra_builds }}
+        run: node .github/scripts/extra-builds.mjs
+      - name: Annotate new comments and summarize test changes
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          node --test .github/scripts/pr-feedback.test.mjs
+          git -c core.quotePath=false diff --no-prefix --no-color --no-ext-diff -U0 HEAD^1 HEAD |
+            node .github/scripts/pr-feedback.mjs
       - name: Detect affected validation
         id: impact
         env:
@@ -142,13 +160,14 @@ jobs:
 
   extra-builds:
     name: extra-build (${{ matrix.name }})
-    if: inputs.extra_builds != '' && inputs.extra_builds != '[]'
+    needs: changes
+    if: needs.changes.outputs.extra_builds != '[]'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.extra_builds) }}
+        include: ${{ fromJSON(needs.changes.outputs.extra_builds) }}
     steps:
       - name: Verify requested revision
         if: inputs.expected_sha != ''
@@ -185,6 +204,6 @@ jobs:
           CHECKS_RESULT: ${{ needs.checks.result }}
           PERSISTENCE_ENABLED: ${{ needs.changes.outputs.run_persistence_vm }}
           PERSISTENCE_RESULT: ${{ needs.persistence-vm.result }}
-          EXTRA_BUILDS: ${{ inputs.extra_builds }}
+          EXTRA_BUILDS: ${{ needs.changes.outputs.extra_builds }}
           EXTRA_RESULT: ${{ needs.extra-builds.result }}
         run: bash .github/scripts/ci-gate.sh

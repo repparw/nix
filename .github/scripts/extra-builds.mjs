@@ -3,9 +3,6 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-// Caller-side policy for generic extra builds. revision-validation only
-// executes the JSON this planner emits; automation branch names and the
-// native package attributes are translated here, not in the reusable workflow.
 const runners = new Set(['ubuntu-24.04', 'ubuntu-24.04-arm']);
 
 // Build the fleet's selected, patched Hermes derivations natively on each
