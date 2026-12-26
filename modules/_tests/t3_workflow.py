@@ -17,10 +17,11 @@ ORIGIN = "http://127.0.0.1:41411"
 
 def check(root, source, exercise):
     home = root / ".t3"
-    (home / "workflows").mkdir(parents=True)
-    (home / "userdata").mkdir()
-    (home / "userdata/settings.json").write_text('{"workflowsEnabled":true}')
-    (home / "workflows/test.mts").write_text(source)
+    if not home.exists():
+        (home / "workflows").mkdir(parents=True)
+        (home / "userdata").mkdir()
+        (home / "userdata/settings.json").write_text('{"workflowsEnabled":true}')
+        (home / "workflows/test.mts").write_text(source)
     env = {
         "HOME": str(root),
         "PATH": os.environ["PATH"],
@@ -85,7 +86,7 @@ def check(root, source, exercise):
                 with error:
                     assert reject and 400 <= error.code < 500, error.code
 
-        exercise(hook["workflow"], post, cli)
+        return exercise(hook["workflow"], post, cli)
     finally:
         server.terminate()
         server.wait(timeout=10)
@@ -122,4 +123,7 @@ def isolated(exercise, prepare=None):
     if prepare:
         source = prepare(source)
     with tempfile.TemporaryDirectory() as directory:
-        check(Path(directory), source, exercise)
+        # An optional continuation runs after a full restart with the same store.
+        replay = check(Path(directory), source, exercise)
+        if replay is not None:
+            check(Path(directory), source, replay)
