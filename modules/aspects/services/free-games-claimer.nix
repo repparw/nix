@@ -23,6 +23,7 @@
       let
         cfg = config.modules.services;
         stateDir = "${cfg.configDir}/free-games-claimer";
+        notifyStateDir = "${cfg.configDir}/free-games-claimer-notify";
         claimer = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.free-games-claimer;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         discordNotify = servicesLib.mkDiscordNotify cfg.discordChannelId;
@@ -33,7 +34,7 @@
           runtimeInputs = with pkgs; [
             coreutils
             nodejs_24
-            xorg-server
+            xvfb-run
             x11vnc
           ];
           text = ''
@@ -50,8 +51,11 @@
             discordNotify
             gnugrep
             jq
+            python3
+            util-linux
           ];
           text = ''
+            export FGC_NOTIFY_STATE_DIR="''${FGC_NOTIFY_STATE_DIR:-${notifyStateDir}}"
             export FGC_CLAIM_DIFF=${claimDiff}
             ${builtins.readFile ./free-games-claimer/notify.sh}
           '';
@@ -70,6 +74,7 @@
           "d ${stateDir} 0700 fgc fgc - -"
           "d ${stateDir}/data 0700 fgc fgc - -"
           "d ${stateDir}/logs 0700 fgc fgc - -"
+          "d ${notifyStateDir} 0700 root root - -"
         ];
 
         fonts.packages = with pkgs; [
@@ -90,6 +95,7 @@
             FGC_STATE_DIR = stateDir;
             FGC_DATA_DIR = "${stateDir}/data";
             FGC_CHROME_PATH = "${pkgs.chromium}/bin/chromium";
+            FGC_ENABLE_VNC = "0";
             SHOW = "0";
             WIDTH = "1920";
             HEIGHT = "1080";
@@ -116,7 +122,10 @@
             PrivateTmp = true;
             ProtectSystem = "strict";
             ProtectHome = "read-only";
-            ReadWritePaths = [ stateDir ];
+            ReadWritePaths = [
+              stateDir
+              notifyStateDir
+            ];
           };
         };
 
@@ -146,6 +155,8 @@
               gnugrep
               jq
               python3
+              util-linux
+              xvfb-run
             ];
           }
           ''
