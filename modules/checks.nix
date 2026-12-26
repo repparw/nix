@@ -26,6 +26,10 @@
         {
           hermes-package-triage = hermesPackages.package.check;
           grafana-alert-triage = hermesPackages.alert.check;
+          package-notes-snapshot = pkgs.runCommandLocal "check-package-notes-snapshot" { } ''
+            ${pkgs.python3}/bin/python3 -B ${./_tests/package-notes-snapshot.py} ${./scripts/package-notes-snapshot.py}
+            touch "$out"
+          '';
           btrfs-health =
             let
               script = pkgs.writeText "btrfs-health-root.sh" inputs.self.nixosConfigurations.alpha.config.systemd.services.btrfs-health-root.script;

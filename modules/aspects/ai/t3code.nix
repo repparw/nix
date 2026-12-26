@@ -145,7 +145,6 @@
         modelCommand = "${lib.getExe pkgs.nodejs} ${./t3code-model-hides.mjs} ${modelPolicy} ${config.programs.t3code.package}/bin/t3";
       in
       {
-        home.file.".t3/workflows/model-role.ts".source = ./t3code-model-role.ts;
         xdg.configFile."t3code/model-policy.json".source = modelPolicy;
         home.activation.t3codeModelHides = lib.hm.dag.entryAfter [ "t3codeSettingsActivation" ] ''
           run ${modelCommand}
