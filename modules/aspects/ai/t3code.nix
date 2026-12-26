@@ -145,7 +145,10 @@
         modelCommand = "${lib.getExe pkgs.nodejs} ${./t3code-model-hides.mjs} ${modelPolicy} ${config.programs.t3code.package}/bin/t3";
       in
       {
-        home.file.".t3/workflows/model-role.ts".source = ./t3code-model-role.ts;
+        # A running T3 can retain the old target when a workflow symlink is replaced in place.
+        home.file.".t3/workflows/model-role-v2.ts".source = pkgs.replaceVars ./t3code-model-role.ts {
+          opencode = config.programs.t3code.userSettings.providerInstances.opencode.config.binaryPath;
+        };
         xdg.configFile."t3code/model-policy.json".source = modelPolicy;
         home.activation.t3codeModelHides = lib.hm.dag.entryAfter [ "t3codeSettingsActivation" ] ''
           run ${modelCommand}
