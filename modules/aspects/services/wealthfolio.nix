@@ -46,6 +46,8 @@
         containers.wealthfolio = servicesLib.mkContainer {
           inherit cfg;
           privateUsers = userBase;
+          # A fixed UID range leaves fresh container roots owned by host root by default.
+          extraFlags = [ "--private-users-ownership=chown" ];
           bindMounts = {
             "/var/lib/wealthfolio" = {
               hostPath = state;
