@@ -1,8 +1,10 @@
 """Synthetic upgrade receipts through the native T3 hook. No research or delivery."""
 
 from functools import partial
+import json
 from pathlib import Path
 import runpy
+from tempfile import TemporaryDirectory
 import time
 from unittest.mock import patch
 
@@ -27,6 +29,7 @@ def deploy(host="alpha", old="a", new="b", **versions):
             host=host,
             revision=rev * 40,
             profileRevision=rev * 40,
+            profilePath=f"/nix/store/{rev * 32}-nixos-system-{host}",
             profileActive=True,
             bootRevision=old * 40,
             bootActive=rev == old,
@@ -64,8 +67,56 @@ def evidence():
             raise AssertionError("accepted a non-commit revision")
 
 
+def boot_identity():
+    # Both builds report the same revision. Only the resolved profile path differs.
+    with (
+        TemporaryDirectory() as directory,
+        patch(
+            "subprocess.check_output",
+            return_value=json.dumps(
+                {"configurationRevision": "b" * 40, "kernelVersion": "6.13.0"}
+            ).encode(),
+        ),
+    ):
+        root = Path(directory)
+        staged, rebuilt = root / "staged", root / "rebuilt"
+        staged.mkdir()
+        rebuilt.mkdir()
+        links = [
+            root / path
+            for path in (
+                "run/current-system",
+                "run/booted-system",
+                "nix/var/nix/profiles/system",
+            )
+        ]
+        for link in links:
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(rebuilt)
+        other = helper["snapshot"](root)
+        profile = links[-1]
+        profile.unlink()
+        profile.symlink_to(staged)
+        before = receipt("before", env, other, None)
+        prior = json.loads(
+            json.dumps(receipt("success", env, helper["snapshot"](root), before))
+        )
+        for link in links[:2]:
+            link.unlink()
+            link.symlink_to(staged)
+        correct = helper["snapshot"](root)
+        assert receipt("confirm-boot", env, correct, prior)["after"] == correct
+        try:
+            receipt("confirm-boot", env, other, prior)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("confirmed a different build of the same revision")
+
+
 def exercise(name, post, cli):
     evidence()
+    boot_identity()
     assert name == "fleet-package-notes"
     change = dict(mesa=("25.0.1", "25.1.0"))
     one = deploy(**change)
@@ -81,7 +132,12 @@ def exercise(name, post, cli):
     post(deploy(mesa=("25", "26")), reject=True)
     staged = dict(
         one,
-        after=dict(one["before"], profileActive=False, profileRevision=one["target"]),
+        after=dict(
+            one["before"],
+            profileActive=False,
+            profileRevision=one["target"],
+            profilePath=one["after"]["profilePath"],
+        ),
     )
     skipped = {
         post(dict(one, result="failed")),
@@ -118,7 +174,10 @@ def exercise(name, post, cli):
     current = dict(
         one["after"], bootActive=True, bootRevision=one["target"], kernel="6.13.0"
     )
+    legacy = dict(staged["after"])
+    del legacy["profilePath"]
     for bad, prior in (
+        (current, dict(staged, after=legacy)),
         (dict(current, bootActive=False), staged),
         (dict(current, profileRevision="c" * 40), staged),
         (current, dict(staged, after=one["before"])),

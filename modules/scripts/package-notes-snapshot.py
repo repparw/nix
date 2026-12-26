@@ -69,6 +69,7 @@ def snapshot(root=Path("/")):
         "revision": system["configurationRevision"],
         "profileActive": profile == active,
         "profileRevision": target,
+        "profilePath": str(profile),
         "bootActive": booted == active,
         "bootRevision": boot["configurationRevision"],
         "kernel": boot["kernelVersion"],
@@ -104,6 +105,9 @@ def receipt(mode, env, current, prior):
         and prior["result"] == "success"
         and prior["after"]["host"] == current["host"]
         and prior["after"]["profileRevision"] == prior["target"]
+        # A rebuild can share the staged revision without being its closure.
+        and current.get("profilePath")
+        and current["profilePath"] == prior["after"].get("profilePath")
         and current["bootActive"]
         and current["profileActive"]
         and current["revision"]
