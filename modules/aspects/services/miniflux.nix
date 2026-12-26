@@ -16,26 +16,32 @@ let
     pkgs:
     pkgs.runCommand "miniflux-stylix.css"
       {
-        nativeBuildInputs = [
-          pkgs.yq-go
-          pkgs.gnugrep
-          pkgs.gettext
-        ];
+        nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ];
         fontFamily = style.sansFontName;
       }
       ''
-        scheme=${style.schemeYamlFor pkgs}
-        for name in base00 base01 base02 base03 base04 base05 base08 base09 base0A base0B base0C base0D base0E base0F; do
-          value=$(yq -r ".palette.$name" "$scheme")
-          if ! printf %s "$value" | grep -Eq '^#[0-9a-fA-F]{6}$'; then
-            echo "miniflux-stylix: invalid palette color $name: $value" >&2
-            exit 1
-          fi
-          export "$name=$value"
-        done
+        python3 - ${style.schemeYamlFor pkgs} ${./miniflux/stylix.css} "$out" <<'PY'
+        import os, re, string, sys, yaml
+        from pathlib import Path
 
-        envsubst '$fontFamily $base00 $base01 $base02 $base03 $base04 $base05 $base08 $base09 $base0A $base0B $base0C $base0D $base0E $base0F' \
-          < ${./miniflux/stylix.css} > "$out"
+        scheme_path, template_path, out_path = sys.argv[1:4]
+        template = string.Template(Path(template_path).read_text(encoding="utf-8"))
+        doc = yaml.safe_load(Path(scheme_path).read_text(encoding="utf-8"))
+        palette = doc.get("palette", {}) if isinstance(doc, dict) else {}
+        if not isinstance(palette, dict):
+            palette = {}
+
+        values = {"fontFamily": os.environ["fontFamily"]}
+        for name in template.get_identifiers():
+            if name in values:
+                continue
+            value = palette.get(name)
+            if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+                sys.exit(f"miniflux-stylix: invalid palette color {name}: {value}")
+            values[name] = value
+
+        Path(out_path).write_text(template.substitute(values), encoding="utf-8")
+        PY
       '';
 
   # Writes the generated stylesheet into users.stylesheet. Peer auth as the
