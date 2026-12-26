@@ -14,7 +14,7 @@ case "$PERSISTENCE_ENABLED" in
   false) test "$PERSISTENCE_RESULT" = skipped || exit 1 ;;
   *) exit 1 ;;
 esac
-case "${EXTRA_BUILDS:-}" in
-  ''|'[]') test "$EXTRA_RESULT" = skipped || exit 1 ;;
+case "${EXTRA_BUILDS:?EXTRA_BUILDS must be set}" in
+  '[]') test "$EXTRA_RESULT" = skipped || exit 1 ;;
   *) test "$EXTRA_RESULT" = success || exit 1 ;;
 esac
