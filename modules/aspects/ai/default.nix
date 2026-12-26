@@ -12,6 +12,7 @@
     ];
 
     provides.gui.includes = with den.aspects.ai._; [
+      agent-workspace
       hermes-desktop
       dictation
       speech

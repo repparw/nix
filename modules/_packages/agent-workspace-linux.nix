@@ -1,0 +1,89 @@
+{
+  lib,
+  stdenvNoCC,
+  autoPatchelfHook,
+  fetchurl,
+  makeWrapper,
+  at-spi2-core,
+  bash,
+  coreutils,
+  dbus,
+  imagemagick,
+  kdePackages,
+  libgcc,
+  libxcb,
+  libxkbcommon,
+  openbox,
+  util-linux,
+  wayland,
+  wl-clipboard,
+  xauth,
+  xclip,
+  xdotool,
+  xdpyinfo,
+  xorg-server,
+  xprop,
+  xwayland,
+  xwininfo,
+}:
+stdenvNoCC.mkDerivation (finalAttrs: {
+  pname = "agent-workspace-linux";
+  version = "0.8.3";
+
+  src = fetchurl {
+    url = "https://github.com/agent-sh/agent-workspace-linux/releases/download/v${finalAttrs.version}/agent-workspace-linux-x86_64-unknown-linux-gnu";
+    hash = "sha256-XKN8xtGUKtsdYGcY3WL5o8MHbYOg9AoxEdca1CGDk+c=";
+  };
+
+  dontUnpack = true;
+  nativeBuildInputs = [
+    autoPatchelfHook
+    makeWrapper
+  ];
+  buildInputs = [
+    libgcc
+    libxcb
+    libxkbcommon
+  ];
+
+  # The Wayland client is loaded dynamically by the workspace daemon.
+  runtimeDependencies = [ wayland ];
+
+  installPhase = ''
+    runHook preInstall
+    install -Dm755 "$src" "$out/bin/agent-workspace-linux"
+    wrapProgram "$out/bin/agent-workspace-linux" \
+      --set-default AGENT_WORKSPACE_ATSPI_REGISTRY ${at-spi2-core}/share/dbus-1/accessibility-services/org.a11y.atspi.Registry.service \
+      --suffix PATH : ${
+        lib.makeBinPath [
+          bash
+          coreutils
+          dbus
+          imagemagick
+          kdePackages.kwin
+          kdePackages.kservice
+          kdePackages.libkscreen
+          openbox
+          util-linux
+          wl-clipboard
+          xauth
+          xclip
+          xdotool
+          xdpyinfo
+          xorg-server
+          xprop
+          xwayland
+          xwininfo
+        ]
+      }
+    runHook postInstall
+  '';
+
+  meta = {
+    description = "Private Linux desktops for agents over MCP or the CLI";
+    homepage = "https://github.com/agent-sh/agent-workspace-linux";
+    license = lib.licenses.mit;
+    mainProgram = "agent-workspace-linux";
+    platforms = [ "x86_64-linux" ];
+  };
+})
