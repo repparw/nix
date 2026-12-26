@@ -33,6 +33,10 @@ Deno.test("packaged Tasks MCP with disposable Radicale identities", async (t) =>
   const keys = createRemoteJWKSet(new URL(url(jwks) + "/cdn-cgi/access/certs"))
   const gate = Deno.serve(loopback, handler(access, fixture.list, keys))
   const readonly = Deno.serve(loopback, handler(access, { ...fixture.list, disposable: false }, keys))
+  const writable = Deno.serve(
+    loopback,
+    handler(access, { ...fixture.list, disposable: false, allowWrites: true }, keys),
+  )
   let endpoint = url(gate) + "/tasks/mcp"
   const assertion = await sign()
   const opaque = "oauth:" + crypto.randomUUID()
@@ -87,6 +91,11 @@ Deno.test("packaged Tasks MCP with disposable Radicale identities", async (t) =>
   }
   function call(name: string, args: Record<string, unknown> = {}) {
     return rpc("tools/call", { name, arguments: args })
+  }
+  async function value(name: string, args: Record<string, unknown>) {
+    const reply = await call(name, args)
+    ok(reply.result && !reply.result.isError, name + " failed")
+    return JSON.parse(reply.result.content[0].text)
   }
   try {
     await t.step(
@@ -227,11 +236,6 @@ Deno.test("packaged Tasks MCP with disposable Radicale identities", async (t) =>
     await t.step(
       "create, edit, reject a stale etag, complete and read back a disposable task",
       async () => {
-        async function value(name: string, args: Record<string, unknown>) {
-          const reply = await call(name, args)
-          ok(reply.result && !reply.result.isError, name + " failed")
-          return JSON.parse(reply.result.content[0].text)
-        }
         const created = await value("create_todo", { summary: "DOT-FIXTURE-NEW" })
         const { url, etag } = created
         ok(url.startsWith("task:") && etag)
@@ -250,7 +254,7 @@ Deno.test("packaged Tasks MCP with disposable Radicale identities", async (t) =>
         equal(all.todos[0].status, "COMPLETED")
       },
     )
-    await t.step("personal mode fixes the owner path and exposes only readers", async () => {
+    await t.step("personal mode defaults to the owner path and only readers", async () => {
       const personal = personalList(access.owner, {
         origin: "https://dav.example.invalid",
         password: fixture.auth.password,
@@ -277,19 +281,88 @@ Deno.test("packaged Tasks MCP with disposable Radicale identities", async (t) =>
       ) {
         equal((await call(name)).error.code, -32602)
       }
+      for (const file of ["import@example.invalid.ics", "legacy%3D42%40example.invalid"]) {
+        const body = (await fixture.dav(fixture.auth, "GET", "tasks/sample.ics"))
+          .replace("UID:tasks", "UID:" + crypto.randomUUID())
+          .replace("PILOT-FIXTURE-TASK", "IMPORTED-TASK")
+        await fixture.dav(fixture.auth, "PUT", "tasks/" + file, body)
+        equal((await call("get_todo", { url: "task:" + file })).result.isError, true)
+      }
+      const imported = (await call("query_todos", { text: "IMPORTED-TASK" })).result.structuredContent
+      equal(imported.total, 2)
+      for (const task of imported.todos) {
+        ok(/^task:[a-f0-9-]{36}$/.test(task.url))
+        const read = await call("get_todo", { url: task.url })
+        equal(JSON.parse(read.result.content[0].text).url, task.url)
+      }
       const query = await call("query_todos", { text: "PILOT-FIXTURE-TASK" })
       const ref = query.result.structuredContent.todos[0].url
       const read = await call("get_todo", { url: ref })
       equal(JSON.parse(read.result.content[0].text).summary, "PILOT-FIXTURE-TASK")
     })
+    await t.step(
+      "opted-in personal mode supports guarded writes using opaque task URLs",
+      async () => {
+        endpoint = url(writable) + "/tasks/mcp"
+        const tools = (await rpc("tools/list")).result.tools
+        equal(tools.map((tool: { name: string }) => tool.name), [
+          "query_todos",
+          "get_todo",
+          "create_todo",
+          "update_todo",
+        ])
+        for (const tool of tools) {
+          equal(tool.annotations.destructiveHint, tool.name === "update_todo")
+        }
+        for (
+          const name of [
+            "delete_todo",
+            "query_events",
+            "get_event",
+            "create_event",
+            "list_calendars",
+          ]
+        ) {
+          equal((await call(name)).error.code, -32602)
+        }
+        const created = await value("create_todo", { summary: "WRITABLE-TASK" })
+        const ref = created.url
+        ok(/^task:[a-f0-9-]{36}$/.test(ref))
+        for (const [url, etag] of [["task:sample.ics", created.etag], [ref, "*"], [ref, ""]]) {
+          equal((await call("update_todo", { url, etag, summary: "denied" })).result.isError, true)
+        }
+        const edit = await value("update_todo", { url: ref, etag: created.etag, summary: "EDITED" })
+        equal(
+          (await call("update_todo", { url: ref, etag: created.etag, summary: "stale" })).result
+            .isError,
+          true,
+        )
+        await value("update_todo", { url: ref, etag: edit.etag, status: "COMPLETED" })
+        const read = await value("get_todo", { url: ref })
+        equal(read.status, "COMPLETED")
+        equal(read.summary, "EDITED")
+        const imported = await value("query_todos", { text: "IMPORTED-TASK" })
+        equal(imported.total, 2)
+        for (const task of imported.todos) {
+          await value("update_todo", { url: task.url, etag: task.etag, summary: "EDITED-IMPORT" })
+          equal((await value("get_todo", { url: task.url })).summary, "EDITED-IMPORT")
+        }
+      },
+    )
   } finally {
-    await Promise.all([gate.shutdown(), readonly.shutdown(), jwks.shutdown(), fixture.close()])
+    await Promise.all([
+      gate.shutdown(),
+      readonly.shutdown(),
+      writable.shutdown(),
+      jwks.shutdown(),
+      fixture.close(),
+    ])
   }
   await t.step(
-    "fixture is reaped, its private store removed and all four listeners closed",
+    "fixture is reaped, its private store removed and all five listeners closed",
     async () => {
       await fixture.status
-      for (const uri of [url(gate), url(readonly), url(jwks), fixture.serverUrl]) {
+      for (const uri of [url(gate), url(readonly), url(writable), url(jwks), fixture.serverUrl]) {
         const conn = await Deno.connect({ hostname: "127.0.0.1", port: Number(new URL(uri).port) })
           .catch(() => null)
         conn?.close()
