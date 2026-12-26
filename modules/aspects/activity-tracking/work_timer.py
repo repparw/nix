@@ -187,11 +187,20 @@ def session_locked():
     )
 
 
+def niri_outputs():
+    # Niri's IPC uses one JSON line per request and reply.
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(2)
+        client.connect(os.environ["NIRI_SOCKET"])
+        client.sendall(b'"Outputs"\n')
+        with client.makefile("rb") as reply:
+            return json.loads(reply.readline())["Ok"]["Outputs"]
+
+
 def all_outputs_off(raw_json=None):
-    raw = run(["niri", "msg", "-j", "outputs"]) if raw_json is None else raw_json
     try:
-        outputs = json.loads(raw) if raw else None
-    except ValueError:
+        outputs = niri_outputs() if raw_json is None else json.loads(raw_json)
+    except (OSError, KeyError, TypeError, ValueError):
         return False
     return (
         isinstance(outputs, dict)
@@ -206,27 +215,32 @@ def all_outputs_off(raw_json=None):
 
 def mic_active(sources_json=None, outputs_json=None):
     try:
-        sources = json.loads(
-            run(["pactl", "-f", "json", "list", "sources"])
-            if sources_json is None
-            else sources_json
-        )
         outputs = json.loads(
             run(["pactl", "-f", "json", "list", "source-outputs"])
             if outputs_json is None
             else outputs_json
+        )
+        captures = [
+            stream.get("source")
+            for stream in outputs
+            if isinstance(stream, dict)
+            and not stream.get("corked", False)
+            and stream.get("properties", {}).get("media.name") != "Peak detect"
+        ]
+        if not captures:
+            return False
+        sources = json.loads(
+            run(["pactl", "-f", "json", "list", "sources"])
+            if sources_json is None
+            else sources_json
         )
     except (ValueError, TypeError):
         return False
     source_names = {
         s.get("index"): s.get("name", "") for s in sources if isinstance(s, dict)
     }
-    for stream in outputs:
-        if not isinstance(stream, dict) or stream.get("corked", False):
-            continue
-        if stream.get("properties", {}).get("media.name") == "Peak detect":
-            continue
-        src_name = source_names.get(stream.get("source"), "")
+    for source in captures:
+        src_name = source_names.get(source, "")
         if src_name and not src_name.endswith(".monitor"):
             return True
     return False
