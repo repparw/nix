@@ -58,7 +58,7 @@ in
       name = "grafana-alert-triage";
       runtimeInputs = [ pkgs.python3 ];
       text = ''
-        exec python3 ${alertSource} "$@"
+        exec python3 -P ${alertSource} "$@"
       '';
     };
     check =

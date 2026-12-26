@@ -18,7 +18,7 @@ _: {
             pkgs.systemd
           ];
           text = ''
-            exec python3 ${./coredump-watch/collector.py}
+            exec python3 -P ${./coredump-watch/collector.py}
           '';
         };
       in
