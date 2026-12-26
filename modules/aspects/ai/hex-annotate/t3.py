@@ -67,13 +67,12 @@ class Bridge:
                 yield item
             cursor = page.get("nextCursor")
 
-    async def rows(self):
+    async def selectable_threads(self):
         projects = {
             p["id"]: p
             async for p in self.pages("t3_project_list", "projects")
             if not p.get("archivedAt") and not p.get("deletedAt")
         }
-        rows = {}
         async for t in self.pages(
             "t3_thread_list",
             "threads",
@@ -81,8 +80,13 @@ class Bridge:
             includeSubagents=False,
         ):
             project = projects.get(t["projectId"])
-            if not project or not selectable(t):
-                continue
+            if project and selectable(t):
+                yield t, project
+
+    async def targets(self, request):
+        self.authorize(request)
+        rows = {}
+        async for t, project in self.selectable_threads():
             key = t["threadId"]
             rows[key] = {
                 "id": key,
@@ -92,21 +96,19 @@ class Bridge:
                     datetime.fromisoformat(t["updatedAt"]).timestamp() * 1000
                 ),
             }
-        return list(rows.values())
-
-    async def targets(self, request):
-        self.authorize(request)
-        rows = await self.rows()
-        self.offered = {r["id"] for r in rows}
-        return web.json_response(rows)
+        self.offered = set(rows)
+        return web.json_response(list(rows.values()))
 
     async def capture(self, request):
         self.authorize(request)
         body = await request.json()
         target = body["target"]
-        if target not in self.offered or not any(
-            r["id"] == target for r in await self.rows()
-        ):
+        if target not in self.offered:
+            raise web.HTTPConflict()
+        async for thread, _ in self.selectable_threads():
+            if thread["threadId"] == target:
+                break
+        else:
             raise web.HTTPConflict()
         args = {
             "threadId": target,
