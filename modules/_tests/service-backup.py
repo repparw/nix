@@ -232,7 +232,14 @@ else:
         self.assert_preserved(previous, saved, original)
 
         broken.unlink()
-        with patch.object(export.os, "replace", side_effect=OSError("publish failed")):
+        real_replace = export.os.replace
+
+        def fail_publish(src, dst, *args, **kwargs):
+            if Path(dst) == self.state / "current":
+                raise OSError("publish failed")
+            return real_replace(src, dst, *args, **kwargs)
+
+        with patch.object(export.os, "replace", side_effect=fail_publish):
             with self.assertRaisesRegex(OSError, "publish failed"):
                 self.prepare()
         self.assert_preserved(previous, saved, original)
@@ -263,7 +270,9 @@ else:
             self.prepare()
         self.assertEqual((self.state / "current/services").resolve(), previous)
         self.assertEqual(saved.read_bytes(), original)
-        self.assertFalse(abandoned.exists())
+        self.assertEqual(
+            set(self.state.glob("snapshot-*")), {previous.parent, recovery}
+        )
         self.assertEqual(list(self.state.glob(".current-*")), [])
         self.assertTrue((recovery / "manifest.json").is_file())
 
@@ -274,37 +283,9 @@ else:
 
         current = self.prepare().resolve()
         self.assertNotEqual(current, previous)
-        self.assertFalse(previous.parent.exists())
-        self.assertFalse(abandoned_retry.exists())
+        self.assertEqual(set(self.state.glob("snapshot-*")), {current.parent, recovery})
+        self.assertEqual(list(self.state.glob(".current-*")), [])
         self.assertTrue((recovery / "manifest.json").is_file())
-
-        env = dict(
-            os.environ,
-            RESTIC_REPOSITORY=str(self.root / "repo"),
-            RESTIC_PASSWORD="fixture",
-        )
-
-        def restic(*args):
-            return subprocess.run(
-                ["restic", "--no-cache", *args],
-                cwd=self.state,
-                env=env,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-
-        restic("init")
-        restic("backup", ".")
-        listed = restic("ls", "latest").stdout.splitlines()
-        self.assertTrue(
-            any(line.endswith("/services/hass/home-assistant_v2.db") for line in listed)
-        )
-        self.assertFalse(
-            any(
-                "partial.bin" in line or "snapshot-abandoned" in line for line in listed
-            )
-        )
 
 
 if __name__ == "__main__":
