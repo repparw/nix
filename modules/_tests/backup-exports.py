@@ -75,8 +75,15 @@ class ExportsTest(unittest.TestCase):
             key, status = tags.read_text().strip().split("=")
             self.assertEqual(key, "BACKUP_EXPORT_STATUS")
             self.assertEqual(status, "incomplete" if failed else "complete")
+            env.update(
+                INVOCATION_ID=when.replace(" ", "-"), BACKUP_EXPORT_STATUS=status
+            )
             restic(
-                "backup", "--time", when, f"--tag=exports-{status}", self.report.name
+                "backup",
+                "--time",
+                when,
+                f"--tag=pending-{env['INVOCATION_ID']}",
+                self.report.name,
             )
             result = subprocess.run(
                 ["bash", "-e", env["postBackup"]], cwd=self.root, env=env

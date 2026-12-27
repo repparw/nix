@@ -62,8 +62,9 @@ and remove the rescue copy of the identity separately.
 ## Restore into an isolated directory
 
 Replace `pi` with the affected host. Choose a completed snapshot by host and
-date. Prefer `exports-complete` and verify the archived export report. The tag
-records the pre-upload export result only. Older snapshots may have no tag.
+date. Prefer `exports-complete` and verify the archived export report. Treat
+untagged or `pending-*` snapshots as unverified. A failed upload can leave
+a partial snapshot even when its export report says complete.
 
 ```sh
 export RESTIC_REPOSITORY=rclone:gd-crypt:restic/pi

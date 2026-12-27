@@ -82,6 +82,9 @@
               (lib.mkAfter "${resticCommand} unlock\n")
             ];
             postStart = lib.mkIf (exports != { }) ''
+              # Restic can save a partial snapshot on exit 3. Only classify successful uploads.
+              pending="pending-''${INVOCATION_ID:?}"
+              ${resticCommand} tag --tag "$pending" --remove "$pending" --add "exports-''${BACKUP_EXPORT_STATUS:?}"
               ${lib.getExe pkgs.python3} ${../scripts/prepare-backup-exports.py} --check ${exportReport}
               ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
                 ${resticCommand} unlock
@@ -285,7 +288,7 @@
               extraBackupArgs = [
                 "--one-file-system"
               ]
-              ++ lib.optional (bcfg.exports != { }) "--tag=exports-\${BACKUP_EXPORT_STATUS}";
+              ++ lib.optional (bcfg.exports != { }) "--tag=pending-\${INVOCATION_ID}";
               extraOptions = [
                 "rclone.program=${lib.getExe pkgs.rclone}"
                 "rclone.connections=2"
