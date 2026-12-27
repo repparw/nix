@@ -64,16 +64,9 @@
   perSystem =
     { pkgs, system, ... }:
     let
-      stripContext =
+      withoutContext =
         value:
-        if builtins.isString value then
-          builtins.unsafeDiscardStringContext value
-        else if builtins.isList value then
-          map stripContext value
-        else if builtins.isAttrs value && !lib.isDerivation value then
-          lib.mapAttrs (_: stripContext) value
-        else
-          value;
+        lib.mkForce (builtins.fromJSON (builtins.unsafeDiscardStringContext (builtins.toJSON value)));
       # Inspect the JSON Home Manager actually merges, without building a whole home.
       checkSettings =
         host:
@@ -85,13 +78,8 @@
               modules = [
                 {
                   home-manager.users.repparw.programs = {
-                    t3code.userSettings = lib.mkForce (stripContext user.programs.t3code.userSettings);
-                    mcp.servers = lib.mapAttrs (
-                      _: server:
-                      lib.optionalAttrs (builtins.isString (server.command or null)) {
-                        command = lib.mkForce (builtins.unsafeDiscardStringContext server.command);
-                      }
-                    ) user.programs.mcp.servers;
+                    t3code.userSettings = withoutContext user.programs.t3code.userSettings;
+                    mcp.servers = withoutContext user.programs.mcp.servers;
                   };
                 }
               ];
