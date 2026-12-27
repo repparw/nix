@@ -189,6 +189,17 @@ let
     == "${epsilon.containers.glance.hostAddress}:443"
     && builtins.elem "container@glance.service" epsilon.systemd.services.traefik.after;
 
+  # A freed slot must not shift the other live backends during cutover.
+  stableBackends =
+    map (name: epsilon.containers.${name}.localAddress) [
+      "miniflux"
+      "paperless"
+      "wealthfolio"
+    ] == map (octet: "${epsilon.modules.services.bridgePrefix}.${octet}") [
+      "5"
+      "6"
+      "7"
+    ];
 in
 assert acceptsRegistration jellyfin;
 assert !acceptsRegistration { name = "example"; };
@@ -200,6 +211,7 @@ assert
   };
 assert !acceptsDefinition { backupRelativePath = "a/../b"; };
 assert !acceptsDefinition { backup.path = "/srv/../outside"; };
+assert stableBackends;
 assert fleetRegistryMatches;
 assert validationMatches;
 assert ingressPolicyMatches;
