@@ -64,11 +64,38 @@
   perSystem =
     { pkgs, system, ... }:
     let
+      stripContext =
+        value:
+        if builtins.isString value then
+          builtins.unsafeDiscardStringContext value
+        else if builtins.isList value then
+          map stripContext value
+        else if builtins.isAttrs value && !lib.isDerivation value then
+          lib.mapAttrs (_: stripContext) value
+        else
+          value;
       # Inspect the JSON Home Manager actually merges, without building a whole home.
       checkSettings =
         host:
         let
-          home = inputs.self.nixosConfigurations.${host}.config.home-manager.users.repparw;
+          machine = inputs.self.nixosConfigurations.${host};
+          user = machine.config.home-manager.users.repparw;
+          home =
+            (machine.extendModules {
+              modules = [
+                {
+                  home-manager.users.repparw.programs = {
+                    t3code.userSettings = lib.mkForce (stripContext user.programs.t3code.userSettings);
+                    mcp.servers = lib.mapAttrs (
+                      _: server:
+                      lib.optionalAttrs (builtins.isString (server.command or null)) {
+                        command = lib.mkForce (builtins.unsafeDiscardStringContext server.command);
+                      }
+                    ) user.programs.mcp.servers;
+                  };
+                }
+              ];
+            }).config.home-manager.users.repparw;
           activation = home.home.activation.t3codeSettingsActivation.data;
           match = builtins.match ".*(${builtins.storeDir}/[a-z0-9]+-t3code-user-settings).*" activation;
           settings = lib.addContextFrom activation (builtins.head match);
