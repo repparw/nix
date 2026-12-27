@@ -260,6 +260,18 @@
         "type": "github"
       }
     },
+    "freepackages": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-D0U800jdZ8Dw7628gS5XtBwyUi5CEwN8yP+zsQ3VVYA=",
+        "type": "file",
+        "url": "https://github.com/Citrinate/FreePackages/releases/download/1.7.2.4/FreePackages.zip"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://github.com/Citrinate/FreePackages/releases/latest/download/FreePackages.zip"
+      }
+    },
     "fromYaml": {
       "flake": false,
       "locked": {
@@ -566,6 +578,7 @@
         "flake-parts": "flake-parts",
         "flake-utils": "flake-utils",
         "free-games-claimer": "free-games-claimer",
+        "freepackages": "freepackages",
         "fromYaml": [
           "stylix",
           "base16",

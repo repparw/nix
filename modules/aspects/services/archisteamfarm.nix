@@ -4,9 +4,18 @@
   ...
 }:
 {
-  perSystem = { pkgs, ... }: {
-    packages.freepackages = pkgs.callPackage ../../_packages/freepackages.nix { };
+  flake-file.inputs.freepackages = {
+    url = "file+https://github.com/Citrinate/FreePackages/releases/latest/download/FreePackages.zip";
+    flake = false;
   };
+
+  perSystem =
+    { pkgs, ... }:
+    {
+      packages.freepackages = pkgs.callPackage ../../_packages/freepackages.nix {
+        src = inputs.freepackages;
+      };
+    };
 
   den.aspects.nixos-services.provides.archisteamfarm = {
     service-registry = {

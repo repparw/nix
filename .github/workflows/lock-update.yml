@@ -65,15 +65,3 @@ jobs:
           gh api "repos/$GH_REPO/pulls/$PR/files" | jq -e '
             length == 1 and .[0].filename == "flake.lock" and .[0].status == "modified"'
           gh pr merge "$PR" --auto --squash --match-head-commit "$head"
-
-      - name: Check for FreePackages releases
-        run: nix run --inputs-from . nixpkgs#nix-update -- --flake freepackages
-      - name: Propose the plugin update separately for review
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
-        with:
-          token: ${{ steps.app-token.outputs.token }}
-          branch: automation/freepackages
-          add-paths: modules/_packages/freepackages.nix
-          title: "chore(archisteamfarm): update FreePackages"
-          commit-message: "chore(archisteamfarm): update FreePackages"
-          body: "Review the [release notes](https://github.com/Citrinate/FreePackages/releases) and the ARM plugin load check before merging."

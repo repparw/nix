@@ -1,19 +1,14 @@
 {
   lib,
   stdenvNoCC,
-  fetchurl,
+  src,
   unzip,
   archisteamfarm,
 }:
 
-stdenvNoCC.mkDerivation rec {
-  pname = "freepackages";
-  version = "1.7.2.4";
-
-  src = fetchurl {
-    url = "https://github.com/Citrinate/FreePackages/releases/download/${version}/FreePackages.zip";
-    hash = "sha256-qS4TNq6rYgjyMV5a+6e392otV1WsdBX6xDExwl8xIFk=";
-  };
+stdenvNoCC.mkDerivation {
+  name = "freepackages";
+  inherit src;
 
   dontUnpack = true;
   nativeBuildInputs = [ unzip ];
