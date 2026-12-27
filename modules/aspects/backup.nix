@@ -186,12 +186,6 @@
         state = "/var/lib/services-backup";
       in
       {
-        modules.persistence.directories = [
-          {
-            directory = state;
-            mode = "0700";
-          }
-        ];
         modules.backup = {
           paths = [ state ];
           exports.services = {

@@ -8,7 +8,6 @@ let
     case: condition: message:
     lib.assertMsg condition "${case}: ${message}";
   hosts = inputs.self.nixosConfigurations;
-  epsilon = hosts.epsilon.config;
   pi = hosts.pi.config;
   sameFs =
     (hosts.pi.extendModules {
@@ -82,23 +81,4 @@ assert require "epsilon" (rejects "/var/lib/./systemd/random-seed") "file paths 
 assert require "epsilon" (rejects "/var//lib/test") "directory paths must be canonical";
 assert require "epsilon" (rejects "/var/lib/systemd/random-seed")
   "a disabled seed cannot be added explicitly";
-assert require "services-backup hosts" (lib.all
-  (
-    host:
-    lib.any (
-      entry:
-      entry.directory == "/var/lib/services-backup"
-      && entry.mode == "0700"
-      && entry.user == "root"
-      && entry.group == "root"
-    ) host.environment.persistence."/persist".directories
-    && lib.any (
-      mount: mount.where == "/var/lib/services-backup" && mount.what == "/persist/var/lib/services-backup"
-    ) host.systemd.mounts
-  )
-  [
-    epsilon
-    pi
-  ]
-) "/var/lib/services-backup must be persisted off tmpfs with mode 0700";
 pkgs.runCommandLocal "check-host-persistence" { } "touch $out"

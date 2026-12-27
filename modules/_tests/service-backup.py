@@ -243,6 +243,69 @@ else:
         self.assertEqual(list(self.state.glob(".current-*")), [])
         self.assertEqual(saved.read_bytes(), original)
 
+    def test_retry_reclaims_abandoned_incomplete_staging(self):
+        previous = self.prepare().resolve()
+        saved = previous / "hass/home-assistant_v2.db"
+        original = saved.read_bytes()
+
+        abandoned = self.state / "snapshot-abandoned"
+        (abandoned / "services").mkdir(parents=True)
+        (abandoned / "services/partial.bin").write_bytes(b"partial-payload")
+        (self.state / ".current-snapshot-abandoned").symlink_to(abandoned.name)
+
+        recovery = self.state / "snapshot-recovery"
+        (recovery / "services").mkdir(parents=True)
+        (recovery / "manifest.json").write_text('{"sqlite": []}\n')
+
+        broken = self.source / "jobs.db"
+        broken.write_bytes(export.SQLITE_HEADER + b"invalid database" * 20)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.prepare()
+        self.assertEqual((self.state / "current/services").resolve(), previous)
+        self.assertEqual(saved.read_bytes(), original)
+        self.assertFalse(abandoned.exists())
+        self.assertEqual(list(self.state.glob(".current-*")), [])
+        self.assertTrue((recovery / "manifest.json").is_file())
+
+        broken.unlink()
+        abandoned_retry = self.state / "snapshot-abandoned-retry"
+        (abandoned_retry / "services").mkdir(parents=True)
+        (abandoned_retry / "services/partial.bin").write_bytes(b"partial-payload")
+
+        current = self.prepare().resolve()
+        self.assertNotEqual(current, previous)
+        self.assertFalse(previous.parent.exists())
+        self.assertFalse(abandoned_retry.exists())
+        self.assertTrue((recovery / "manifest.json").is_file())
+
+        env = dict(
+            os.environ,
+            RESTIC_REPOSITORY=str(self.root / "repo"),
+            RESTIC_PASSWORD="fixture",
+        )
+
+        def restic(*args):
+            return subprocess.run(
+                ["restic", "--no-cache", *args],
+                cwd=self.state,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+        restic("init")
+        restic("backup", ".")
+        listed = restic("ls", "latest").stdout.splitlines()
+        self.assertTrue(
+            any(line.endswith("/services/hass/home-assistant_v2.db") for line in listed)
+        )
+        self.assertFalse(
+            any(
+                "partial.bin" in line or "snapshot-abandoned" in line for line in listed
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
