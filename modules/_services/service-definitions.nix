@@ -26,7 +26,6 @@ let
           "bypass"
           "one_factor"
           "two_factor"
-          "external"
         ];
         default = "one_factor";
       };
@@ -103,11 +102,6 @@ let
 in
 {
   options.modules.services = {
-    rootDir = mkOption {
-      type = types.path;
-      default = "/home/containers";
-    };
-
     dataDir = mkOption {
       type = types.path;
       default = "/mnt/hdd/media";
@@ -120,12 +114,12 @@ in
 
     mediaPortalDir = mkOption {
       type = types.path;
-      default = "${cfg.rootDir}/media";
+      default = "/home/containers/media";
     };
 
     configDir = mkOption {
       type = types.path;
-      default = "${cfg.rootDir}/config";
+      default = "/home/containers/config";
     };
 
     domain = mkOption {

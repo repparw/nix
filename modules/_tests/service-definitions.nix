@@ -90,17 +90,6 @@ let
       };
     };
   };
-  unsupportedExternal = builtins.tryEval (
-    (mkIngressPolicy {
-      domain = "example.test";
-      inherit serviceUrl;
-      definitions.unsupported = {
-        hostname = "unsupported";
-        port = 1003;
-        auth = "external";
-      };
-    }).traefik
-  );
   sparsePolicy = mkIngressPolicy {
     domain = "example.test";
     inherit serviceUrl;
@@ -179,7 +168,6 @@ let
     && matrixPolicy.tunnel.services.bypass.auth == "bypass"
     && matrixPolicy.tunnel.services.one.auth == "one_factor"
     && matrixPolicy.tunnel.services.two.auth == "two_factor"
-    && !unsupportedExternal.success
     && !(sparsePolicy.tunnel.services ? paperless)
     && localHealthchecksMatch;
 

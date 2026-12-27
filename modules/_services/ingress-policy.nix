@@ -7,9 +7,6 @@
 let
   routableDefinitions = lib.filterAttrs (_: service: service.hostname != null) definitions;
   proxyableDefinitions = lib.filterAttrs (_: service: service.port != null) definitions;
-  unsupportedExternal = lib.attrNames (
-    lib.filterAttrs (_: service: service.auth == "external") definitions
-  );
   serviceHost = name: "${definitions.${name}.hostname}.${domain}";
   protected =
     service:
@@ -101,38 +98,35 @@ let
     loadBalancer.servers = [ { url = serviceUrl name; } ];
   };
 in
-if unsupportedExternal != [ ] then
-  throw "external ingress policy requires an explicit strategy: ${lib.concatStringsSep ", " unsupportedExternal}"
-else
-  {
-    tunnel = {
-      services = {
-        glance = publicTunnelRoute domain;
-        grafana = publicTunnelRoute "grafana.${domain}";
-        metrics = publicTunnelRoute "metrics.${domain}";
-      }
-      // lib.mapAttrs tunnelRoute (removeAttrs routableDefinitions [ "jellyfin" ]);
-    };
+{
+  tunnel = {
+    services = {
+      glance = publicTunnelRoute domain;
+      grafana = publicTunnelRoute "grafana.${domain}";
+      metrics = publicTunnelRoute "metrics.${domain}";
+    }
+    // lib.mapAttrs tunnelRoute (removeAttrs routableDefinitions [ "jellyfin" ]);
+  };
 
-    traefik = {
-      routers =
-        lib.mapAttrs mkRouter routableDefinitions
-        // healthcheckWebsecureRouters
-        // bypassRouters
-        // {
-          glance = {
-            rule = "Host(`${domain}`)";
-            service = "glance";
-          };
-        };
-      middlewares = {
-        miniflux-user.headers.customRequestHeaders."Remote-User" = "repparw";
-        strip-access-headers.headers.customRequestHeaders = {
-          "Cf-Access-Authenticated-User-Email" = "";
-          "Remote-User" = "";
-          "Cf-Access-Jwt-Assertion" = "";
+  traefik = {
+    routers =
+      lib.mapAttrs mkRouter routableDefinitions
+      // healthcheckWebsecureRouters
+      // bypassRouters
+      // {
+        glance = {
+          rule = "Host(`${domain}`)";
+          service = "glance";
         };
       };
-      services = lib.mapAttrs (name: _: mkBackend name) proxyableDefinitions;
+    middlewares = {
+      miniflux-user.headers.customRequestHeaders."Remote-User" = "repparw";
+      strip-access-headers.headers.customRequestHeaders = {
+        "Cf-Access-Authenticated-User-Email" = "";
+        "Remote-User" = "";
+        "Cf-Access-Jwt-Assertion" = "";
+      };
     };
-  }
+    services = lib.mapAttrs (name: _: mkBackend name) proxyableDefinitions;
+  };
+}
