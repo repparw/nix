@@ -26,7 +26,6 @@ test('the aggregate respects only classifier-authorized skips', () => {
   assert.equal(runGate(), true);
   assert.equal(runGate({ PERSISTENCE_ENABLED: 'false', PERSISTENCE_RESULT: 'skipped' }), true);
   assert.equal(runGate({ EXTRA_BUILDS: '[{"name":"x","runner":"ubuntu-24.04","command":"true"}]', EXTRA_RESULT: 'success' }), true);
-  assert.equal(runGate({ EXTRA_BUILDS: '', EXTRA_RESULT: 'skipped' }), true);
   for (const env of [
     { CHANGES_RESULT: 'failure' }, { CHECKS_RESULT: 'failure' },
     { PERSISTENCE_ENABLED: 'true', PERSISTENCE_RESULT: 'skipped' },
@@ -36,6 +35,7 @@ test('the aggregate respects only classifier-authorized skips', () => {
     { EXTRA_BUILDS: '[{"name":"x"}]', EXTRA_RESULT: 'failure' },
     { EXTRA_RESULT: 'failure' },
     { EXTRA_BUILDS: '[]', EXTRA_RESULT: 'success' },
+    { EXTRA_BUILDS: '', EXTRA_RESULT: 'skipped' },
     { EXTRA_BUILDS: '', EXTRA_RESULT: 'success' },
   ]) assert.equal(runGate(env), false, JSON.stringify(env));
 });
