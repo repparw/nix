@@ -90,6 +90,9 @@ export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged 
     });
     arm.push('.#nixosConfigurations.epsilon.config.containers.glance.config.services.glance.package');
   }
+  if (packagesChanged || inputChanged('freepackages') || paths.includes('modules/_packages/freepackages.nix') || paths.includes('modules/aspects/services/archisteamfarm.nix')) {
+    arm.push('.#packages.aarch64-linux.freepackages');
+  }
   if (packagesChanged || inputChanged('home-manager') || paths.some(path => path.startsWith('modules/aspects/ai/'))) {
     arm.push('.#checks.aarch64-linux.t3code-mcp');
   }
