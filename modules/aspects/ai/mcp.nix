@@ -34,22 +34,6 @@
       };
   };
 
-  den.aspects.ai.provides.agent-workspace.homeManager =
-    { pkgs, ... }:
-    let
-      workspace = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.agent-workspace-linux;
-    in
-    lib.mkIf pkgs.stdenv.hostPlatform.isx86_64 {
-      home.packages = [ workspace ];
-      programs.mcp.servers.agent-workspace = {
-        command = lib.getExe workspace;
-        args = [
-          "mcp"
-          "--headless"
-        ];
-      };
-    };
-
   den.aspects.ai.provides.browse-desktop.homeManager =
     { config, pkgs, ... }:
     let
@@ -99,15 +83,6 @@
             .type == "http" and .url == "https://api.instabox.sh/mcp" and
             any(.headers[]; .name == "X-API-Key" and .value == "''${INSTABOX_API_KEY}")
           ' ${settings}
-          ${lib.optionalString (host == "alpha") ''
-            ${lib.getExe pkgs.jq} -e --arg exe "${
-              lib.getExe inputs.self.packages.${system}.agent-workspace-linux
-            }" '
-              .mcpServers["agent-workspace"] |
-              .enabled and (.transport |
-                .type == "stdio" and .command == $exe and .args == ["mcp", "--headless"])
-            ' ${settings}
-          ''}
         '';
       hosts = {
         x86_64-linux = [ "alpha" ];
@@ -119,7 +94,6 @@
     in
     {
       packages = lib.optionalAttrs (system == "x86_64-linux") {
-        agent-workspace-linux = pkgs.callPackage ../../_packages/agent-workspace-linux.nix { };
         inherit (inputs.self.nixosConfigurations.alpha.pkgs) opencode-browse;
       };
       checks = {

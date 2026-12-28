@@ -9,12 +9,12 @@
   coreutils,
   dbus,
   imagemagick,
+  jq,
   kdePackages,
   libgcc,
   libxcb,
   libxkbcommon,
   openbox,
-  python3,
   util-linux,
   wayland,
   wl-clipboard,
@@ -52,9 +52,27 @@ stdenvNoCC.mkDerivation (finalAttrs: {
 
   installPhase = ''
     runHook preInstall
-    install -Dm755 "$src" "$out/libexec/agent-workspace-linux"
-    makeWrapper ${lib.getExe python3} "$out/bin/agent-workspace-linux" \
-      --add-flags "-I ${../scripts/agent-workspace.py} $out/libexec/agent-workspace-linux" \
+    install -Dm755 "$src" "$out/bin/agent-workspace-linux"
+    wrapProgram "$out/bin/agent-workspace-linux" \
+      --run '
+        # Preserve global permission options and any explicit session or profile.
+        needsKwin() {
+          while true; do
+            case "$1" in
+              --permissions) shift 2 || return 1 ;;
+              --permissions=*) shift ;;
+              *) break ;;
+            esac
+          done
+          [[ "$1" == workspace && "$2" == start ]] || return 1
+          for arg in "$@"; do
+            case "$arg" in --profile|--session) return 1 ;; esac
+          done
+        }
+        if needsKwin "$@"; then
+          set -- "$@" --session kwin
+        fi
+      ' \
       --set-default AGENT_WORKSPACE_ATSPI_REGISTRY ${at-spi2-core}/share/dbus-1/accessibility-services/org.a11y.atspi.Registry.service \
       --suffix PATH : ${
         lib.makeBinPath [
@@ -86,12 +104,21 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     runHook preInstallCheck
     export HOME="$TMPDIR/home" XDG_RUNTIME_DIR="$TMPDIR/runtime"
     mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
-    timeout 30 ${lib.getExe python3} -I ${../_tests/agent-workspace.py} "$out/bin/agent-workspace-linux"
+    checkSession() {
+      expected="$1"
+      shift
+      "$out/bin/agent-workspace-linux" workspace start --dry-run "$@" |
+        ${lib.getExe jq} -e --arg expected "$expected" '
+          .start_preview | .session.backend == $expected and .missing_hidden_workspace_ack
+        '
+    }
+    checkSession kwin
+    checkSession x11 --session x11
     runHook postInstallCheck
   '';
 
   meta = {
-    description = "Private Linux desktops for agents over MCP or the CLI";
+    description = "CLI for private Linux desktops for agents";
     homepage = "https://github.com/agent-sh/agent-workspace-linux";
     license = lib.licenses.mit;
     mainProgram = "agent-workspace-linux";
