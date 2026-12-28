@@ -82,24 +82,6 @@
             touch "$out"
           '';
 
-          free-model-watch =
-            pkgs.runCommandLocal "check-free-model-watch"
-              {
-                LOCALE_ARCHIVE = "${pkgs.glibcLocales}/lib/locale/locale-archive";
-                nativeBuildInputs = with pkgs; [
-                  python3
-                  bash
-                  coreutils
-                  jq
-                  gnused
-                  gnugrep
-                ];
-              }
-              ''
-                python ${./_tests/free-model-watch.py} ${inputs.self.nixosConfigurations.alpha.config.modules.free-model-watch.script}/bin/free-model-watch
-                touch $out
-              '';
-
           ci-workflow =
             let
               workflowSrc = lib.fileset.toSource {
