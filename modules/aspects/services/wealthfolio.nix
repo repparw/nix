@@ -32,15 +32,24 @@
         owner = toString (userBase + appUid);
         state = "/var/lib/private/wealthfolio";
         keyFile = config.sops.secrets.wealthfolioKey.path;
+        oidcSubject = config.sops.placeholder.wealthfolioOidcSubject;
         backupDir = service.backup.path;
       in
       {
-        sops.secrets = lib.genAttrs [ "wealthfolioKey" "wealthfolioOidcClientSecret" ] (_: {
-          sopsFile = ../../../secrets + "/${config.networking.hostName}/wealthfolio.sops.yaml";
+        sops.secrets =
+          lib.genAttrs [ "wealthfolioKey" "wealthfolioOidcClientSecret" "wealthfolioOidcSubject" ]
+            (_: {
+              sopsFile = ../../../secrets + "/${config.networking.hostName}/wealthfolio.sops.yaml";
+              uid = userBase;
+              mode = "0400";
+              restartUnits = [ "container@wealthfolio.service" ];
+            });
+
+        sops.templates."wealthfolio-oidc.env" = {
+          content = "WF_OIDC_ALLOWED_SUBS=${oidcSubject}";
           uid = userBase;
           mode = "0400";
-          restartUnits = [ "container@wealthfolio.service" ];
-        });
+        };
 
         systemd.tmpfiles.rules = [ "d ${state} 0700 ${owner} ${owner} -" ];
 
@@ -54,6 +63,10 @@
             };
             "/run/wealthfolio-key" = {
               hostPath = keyFile;
+              isReadOnly = true;
+            };
+            "/run/wealthfolio-oidc.env" = {
+              hostPath = config.sops.templates."wealthfolio-oidc.env".path;
               isReadOnly = true;
             };
             "/run/wealthfolio-oidc-secret" = {
@@ -73,7 +86,7 @@
               inherit clientId;
               clientSecretFile = "/run/wealthfolio-oidc-secret";
               redirectUrl = "https://${service.hostname}.${cfg.domain}/api/v1/auth/oidc/callback";
-              allowedEmails = [ "ubritos@gmail.com" ];
+              allowedSubs = [ oidcSubject ];
             };
             authTokenTtlMinutes = 1440;
             corsAllowOrigins = "https://${service.hostname}.${cfg.domain}";
@@ -93,6 +106,7 @@
                 WF_MCP_ENABLED = "true";
               };
               serviceConfig = {
+                EnvironmentFile = "/run/wealthfolio-oidc.env";
                 DynamicUser = lib.mkForce false;
                 User = "wealthfolio";
                 Group = "wealthfolio";
