@@ -4,6 +4,7 @@ The source-specific ingest modules own validation and namespace selection.
 This module owns the byte limit, unprivileged receipt storage, and exact-ID ACK.
 """
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -78,21 +79,30 @@ def ingest_event(home, raw, namespace, decode):
             stream.write(canonical)
             stream.flush()
             os.fsync(stream.fileno())
-        already_received = False
-        try:
-            os.link(temporary, receipt)
-        except FileExistsError:
-            if receipt.is_symlink() or receipt.read_bytes() != canonical:
-                raise ValueError("event identity collision")
-            already_received = True
-        if not already_received:
-            try:
-                os.link(receipt, destination)
-            except FileExistsError:
-                if destination.is_symlink() or destination.read_bytes() != canonical:
+        # Share the consumer's lock. A receipt is a commit marker: after
+        # consumption it can be the only remaining copy. Publish it last.
+        lock_fd = os.open(
+            queue / "state.lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600
+        )
+        with os.fdopen(lock_fd, "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if receipt.is_symlink() or receipt.exists():
+                if receipt.is_symlink() or receipt.read_bytes() != canonical:
                     raise ValueError("event identity collision")
+            else:
+                try:
+                    os.link(temporary, destination)
+                except FileExistsError:
+                    # A retry after the inbox link but before the receipt.
+                    if (
+                        destination.is_symlink()
+                        or destination.read_bytes() != canonical
+                    ):
+                        raise ValueError("event identity collision")
+                _fsync_dir(inbox)
+                os.link(temporary, receipt)
+            # The previous attempt may have failed during this sync.
             _fsync_dir(receipts)
-            _fsync_dir(inbox)
     finally:
         os.unlink(temporary)
     return {"event_id": event["event_id"]}

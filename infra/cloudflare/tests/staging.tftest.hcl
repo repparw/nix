@@ -40,7 +40,7 @@ run "stage1_policies_and_ha_oidc" {
   }
 
   assert {
-    condition     = length(cloudflare_zero_trust_access_application.service) == 0 && length(cloudflare_zero_trust_access_application.bypass) == 0
+    condition     = length(cloudflare_zero_trust_access_application.tasks_mcp) == 0 && length(cloudflare_zero_trust_access_application.service) == 0 && length(cloudflare_zero_trust_access_application.bypass) == 0
     error_message = "Stage 1 must not create self-hosted service or bypass Access applications."
   }
 
@@ -60,12 +60,34 @@ run "stage2_default_one_factor_and_tight_bypasses" {
   assert {
     condition = toset(keys(cloudflare_zero_trust_access_application.service)) == toset([
       "market-desk",
+      "mcp",
       "miniflux",
       "paperless",
       "prowlarr",
       "wealthfolio",
     ])
     error_message = "Protected Access apps must match only protected services and exclude jellyfin and bypass routes."
+  }
+
+  assert {
+    condition = alltrue([
+      for name, app in cloudflare_zero_trust_access_application.service :
+      name == "mcp" ? (
+        app.oauth_configuration.enabled &&
+        !app.oauth_configuration.dynamic_client_registration.enabled &&
+        length(var.services[name].bypass_paths) == 0
+      ) : app.oauth_configuration == null
+    ])
+    error_message = "Shared MCP discovery must not allow registration or bypasses."
+  }
+
+  assert {
+    condition = (
+      cloudflare_zero_trust_access_application.tasks_mcp[0].domain == "mcp.repparw.com/tasks/mcp" &&
+      cloudflare_zero_trust_access_application.tasks_mcp[0].oauth_configuration.enabled &&
+      !cloudflare_zero_trust_access_application.tasks_mcp[0].oauth_configuration.dynamic_client_registration.enabled
+    )
+    error_message = "Tasks must default to discovery without client registration."
   }
 
   assert {
@@ -102,6 +124,12 @@ run "stage2_default_one_factor_and_tight_bypasses" {
 run "stage2_tunnel_ingress_order_and_audiences" {
   command = apply
 
+  # The mock provider otherwise reuses a computed audience across applications.
+  override_resource {
+    target = cloudflare_zero_trust_access_application.tasks_mcp[0]
+    values = { aud = "tasks-only-fixture" }
+  }
+
   variables {
     enable_service_access = true
   }
@@ -126,7 +154,12 @@ run "stage2_tunnel_ingress_order_and_audiences" {
         rule.hostname == service.hostname &&
         try(rule.origin_request.access.required, false) == true &&
         try(rule.origin_request.access.team_name, "") == var.cf_team_name &&
-        try(rule.origin_request.access.aud_tag, []) == [cloudflare_zero_trust_access_application.service[name].aud]
+        (name == "mcp" ? (
+          rule.path == "^/tasks/mcp$" &&
+          cloudflare_zero_trust_access_application.tasks_mcp[0].aud != cloudflare_zero_trust_access_application.service[name].aud &&
+          rule.origin_request.access.aud_tag == [cloudflare_zero_trust_access_application.tasks_mcp[0].aud] &&
+          cloudflare_zero_trust_access_application.tasks_mcp[0].policies[0].id == cloudflare_zero_trust_access_policy.admin.id
+        ) : (rule.path == null && rule.origin_request.access.aud_tag == [cloudflare_zero_trust_access_application.service[name].aud]))
       ])
     ])
     error_message = "Every protected service ingress rule must enforce its own Access application AUD tag."
@@ -188,7 +221,7 @@ run "stage2_rollback_disables_service_apps" {
   }
 
   assert {
-    condition     = length(cloudflare_zero_trust_access_application.service) == 0 && length(cloudflare_zero_trust_access_application.bypass) == 0 && length(cloudflare_zero_trust_tunnel_cloudflared_config.edge) == 0
+    condition     = length(cloudflare_zero_trust_access_application.tasks_mcp) == 0 && length(cloudflare_zero_trust_access_application.service) == 0 && length(cloudflare_zero_trust_access_application.bypass) == 0 && length(cloudflare_zero_trust_tunnel_cloudflared_config.edge) == 0
     error_message = "Rollback via enable_service_access = false must remove service/bypass apps while leaving tunnel config untouched."
   }
 }
@@ -221,4 +254,33 @@ run "reject_tunnel_without_access" {
   expect_failures = [
     cloudflare_zero_trust_tunnel_cloudflared_config.edge,
   ]
+}
+
+run "tasks_verified_callbacks" {
+  command = plan
+  variables {
+    enable_service_access = true
+    tasks_mcp_redirect_uris = [
+      "https://chatgpt.com/connector/oauth/fixture",
+      "https://oauth-redirect.googleusercontent.com/r/fixture",
+    ]
+  }
+  assert {
+    condition = (
+      cloudflare_zero_trust_access_application.tasks_mcp[0].oauth_configuration.dynamic_client_registration.enabled &&
+      !cloudflare_zero_trust_access_application.tasks_mcp[0].oauth_configuration.dynamic_client_registration.allow_any_on_localhost &&
+      !cloudflare_zero_trust_access_application.tasks_mcp[0].oauth_configuration.dynamic_client_registration.allow_any_on_loopback &&
+      toset(cloudflare_zero_trust_access_application.tasks_mcp[0].oauth_configuration.dynamic_client_registration.allowed_uris) == toset(var.tasks_mcp_redirect_uris) &&
+      !cloudflare_zero_trust_access_application.service["mcp"].oauth_configuration.dynamic_client_registration.enabled
+    )
+    error_message = "Allow only exact client callbacks for Tasks."
+  }
+}
+
+run "reject_wildcard_callback" {
+  command = plan
+  variables {
+    tasks_mcp_redirect_uris = ["https://chatgpt.com/connector/oauth/*"]
+  }
+  expect_failures = [var.tasks_mcp_redirect_uris]
 }

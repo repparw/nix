@@ -18,24 +18,16 @@
       { pkgs, ... }:
       {
         home.packages = [
-          pkgs.mcp-nixos
           pkgs.google-cloud-sdk
           pkgs.gws
         ];
 
         programs.mcp = {
           enable = true;
-          servers = {
-            nixos = {
-              command = lib.getExe pkgs.mcp-nixos;
-              args = [ ];
-            };
-
-            instabox = {
-              url = "https://api.instabox.sh/mcp";
-              headers = {
-                "X-API-Key" = "\${INSTABOX_API_KEY}";
-              };
+          servers.instabox = {
+            url = "https://api.instabox.sh/mcp";
+            headers = {
+              "X-API-Key" = "\${INSTABOX_API_KEY}";
             };
           };
         };
@@ -53,8 +45,9 @@
           --password-store=basic \
           "$@"
       '';
+      # Skip the script directory so Python doesn't index /nix/store for imports.
       browseMcp = pkgs.writeShellScript "browse-mcp" ''
-        exec ${lib.getExe pkgs.python3} ${../../scripts/browse-mcp-lazy.py} \
+        exec ${lib.getExe pkgs.python3} -P ${../../scripts/browse-mcp-lazy.py} \
           ${lib.getExe pkgs.opencode-browse} \
           ${heliumBrowse} \
           ${lib.escapeShellArg profileDir} \
@@ -100,6 +93,9 @@
       };
     in
     {
+      packages = lib.optionalAttrs (system == "x86_64-linux") {
+        inherit (inputs.self.nixosConfigurations.alpha.pkgs) opencode-browse;
+      };
       checks = {
         t3code-mcp = pkgs.runCommandLocal "check-t3code-mcp" { } ''
           ${lib.concatMapStringsSep "\n" checkSettings hosts.${system}}
