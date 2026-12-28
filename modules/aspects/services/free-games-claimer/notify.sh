@@ -6,169 +6,80 @@ state="${FGC_STATE_DIR:-/var/lib/free-games-claimer}"
 notify_state="${FGC_NOTIFY_STATE_DIR:-$state}"
 data="$state/data"
 logs="$state/logs"
-read_skipped=3
 
-run_as_fgc() {
-  if [ "$EUID" -eq 0 ]; then
-    setpriv --reuid=fgc --regid=fgc --clear-groups --no-new-privs -- "$@"
-  else
-    "$@"
+read_input() {
+  local -a as_user=()
+  # Only the old root-owned notification history requires privileged access.
+  if [[ "$2" != notify-state.json && "$EUID" -eq 0 ]]; then
+    as_user=(setpriv --reuid=fgc --regid=fgc --clear-groups --no-new-privs --)
   fi
-}
-
-# Verify privilege drop before reading untrusted files or touching state.
-run_as_fgc true
-
-# Read an fgc-owned regular, non-empty, non-symlink file into FGC_FILE_CONTENT.
-# Returns 0 if read, 1 if deliberately skipped (missing, empty, non-regular, or
-# symlinked). Exits non-zero immediately on privilege-drop or unexpected read errors.
-FGC_FILE_CONTENT=""
-read_fgc_file() {
-  local path="$1"
-  local content rc=0
-  FGC_FILE_CONTENT=""
-  # shellcheck disable=SC2016
-  content=$(run_as_fgc "$BASH" -c '
-    path="$1"
-    skip="$2"
-    dir=$(dirname -- "$path")
-    if [ -L "$dir" ] || [ ! -e "$dir" ] || [ ! -d "$dir" ]; then
-      exit "$skip"
-    fi
-    if [ ! -x "$dir" ]; then
-      printf "Cannot traverse %s\n" "$dir" >&2
-      exit 1
-    fi
-    if [ -L "$path" ] || [ ! -e "$path" ] || [ ! -f "$path" ] || [ ! -s "$path" ]; then
-      exit "$skip"
-    fi
-    cat -- "$path"
-  ' _ "$path" "$read_skipped") || rc=$?
-  if [ "$rc" -eq 0 ]; then
-    FGC_FILE_CONTENT="$content"
-    return 0
-  fi
-  if [ "$rc" -eq "$read_skipped" ]; then
-    return 1
-  fi
-  exit "$rc"
-}
-
-# Safely import legacy notify-state.json from the fgc-controlled state directory
-# without following symlinks or blocking on special files. Legacy files created
-# by privileged ExecStopPost are root-owned 0600, so they cannot be read as fgc.
-# Returns 0 if a valid legacy state object was read into FGC_FILE_CONTENT,
-# 1 if skipped (missing, empty, symlinked, non-regular, or not owned by EUID).
-# Exits non-zero on unexpected open/read or invalid JSON errors.
-read_legacy_notify_state() {
-  local dir="$1"
-  local content rc=0
-  FGC_FILE_CONTENT=""
-  content=$(python3 - "$dir" "$read_skipped" <<'PY'
+  "${as_user[@]}" python3 -IS - "$@" <<'PY'
 import errno
-import json
 import os
 import stat
 import sys
 
-state_dir = sys.argv[1]
-skip = int(sys.argv[2])
-expected_uid = os.geteuid()
+directory, name, fallback = sys.argv[1:]
+fallback = fallback.encode()
 
-try:
-    dir_fd = os.open(state_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-except OSError as exc:
-    if exc.errno in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR):
-        sys.exit(skip)
-    print(f"Cannot open legacy state directory {state_dir}: {exc.strerror}", file=sys.stderr)
-    sys.exit(1)
 
-try:
+def read():
+    parent = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        fd = os.open(
-            "notify-state.json",
-            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-            dir_fd=dir_fd,
-        )
-    except OSError as exc:
-        if exc.errno in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR, errno.ENXIO):
-            sys.exit(skip)
-        print(f"Cannot open legacy notify-state.json: {exc.strerror}", file=sys.stderr)
-        sys.exit(1)
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_size == 0:
-            sys.exit(skip)
-        if st.st_uid != expected_uid or st.st_nlink != 1:
-            sys.exit(skip)
-        with os.fdopen(fd, "rb") as fh:
-            fd = -1
-            raw = fh.read()
+        fd = os.open(name, os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
     finally:
-        if fd >= 0:
-            os.close(fd)
-finally:
-    os.close(dir_fd)
+        os.close(parent)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or not info.st_size:
+        os.close(fd)
+        return fallback
+    with os.fdopen(fd, "rb") as stream:
+        if name == "gog.status":
+            status = stream.read().rstrip(b"\n")
+            return status if status.isdigit() or status == b"pending" else b"invalid"
+        if name == "notify-state.json":
+            import json
+            if info.st_uid != os.geteuid() or info.st_nlink != 1:
+                return fallback
+            try:
+                obj = json.loads(stream.read().decode("utf-8"))
+            except ValueError as exc:
+                sys.exit(f"Invalid legacy notify-state.json: {exc}")
+            if not isinstance(obj, dict) or not all(isinstance(v, str) for v in obj.values()):
+                sys.exit("Invalid legacy notify-state.json: expected string values")
+            return json.dumps(obj).encode()
+        return stream.read()
+
 
 try:
-    data = json.loads(raw.decode("utf-8"))
-except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-    print(f"Invalid legacy notify-state.json: {exc}", file=sys.stderr)
-    sys.exit(1)
-
-if not isinstance(data, dict) or not all(
-    isinstance(k, str) and isinstance(v, str) for k, v in data.items()
-):
-    print(
-        "Invalid legacy notify-state.json: expected JSON object with string values",
-        file=sys.stderr,
-    )
-    sys.exit(1)
-
-sys.stdout.write(json.dumps(data))
+    sys.stdout.buffer.write(read())
+except OSError as exc:
+    if exc.errno not in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR, errno.ENXIO):
+        raise
+    sys.stdout.buffer.write(fallback)
 PY
-  ) || rc=$?
-  if [ "$rc" -eq 0 ]; then
-    FGC_FILE_CONTENT="$content"
-    return 0
-  fi
-  if [ "$rc" -eq "$read_skipped" ]; then
-    return 1
-  fi
-  exit "$rc"
 }
 
+gog=$(read_input "$data" gog.json '{}')
 previous='{}'
-gog='{}'
-if [ ! -L "$notify_state/notify-state.json" ] && [ -f "$notify_state/notify-state.json" ] && [ -s "$notify_state/notify-state.json" ]; then
+if [ ! -L "$notify_state/notify-state.json" ] && [ -s "$notify_state/notify-state.json" ] && [ -f "$notify_state/notify-state.json" ]; then
   previous=$(cat -- "$notify_state/notify-state.json")
 elif [ "$notify_state" != "$state" ]; then
-  if read_legacy_notify_state "$state"; then
-    previous="$FGC_FILE_CONTENT"
-  fi
-fi
-if read_fgc_file "$data/gog.json"; then
-  gog="$FGC_FILE_CONTENT"
+  previous=$(read_input "$state" notify-state.json '{}')
 fi
 
 diffout=$(jq -n --argjson previous "$previous" --argjson gog "$gog" -f "$FGC_CLAIM_DIFF")
 mapfile -t lines < <(jq -r '.lines[]' <<<"$diffout")
-status="not started"
-if read_fgc_file "$logs/gog.status"; then
-  if [[ "$FGC_FILE_CONTENT" =~ ^([0-9]+|pending)$ ]]; then
-    status="$FGC_FILE_CONTENT"
-  else
-    status="invalid"
-  fi
-fi
+status=$(read_input "$logs" gog.status 'not started')
 if [ "$status" != 0 ]; then
   lines+=("Store gog run failed (status $status). Check the free-games-claimer service journal and gog.log.")
-  if read_fgc_file "$logs/gog.log"; then
+  log=$(read_input "$logs" gog.log "")
+  if [[ -n "$log" ]]; then
     recovery="rerun with FGC_ENABLE_VNC=1 and SHOW=1, tunnel ssh -N -L 5900:127.0.0.1:5900 pi, and connect a VNC viewer."
-    if grep -Eq 'Not signed in anymore|headed login required' <<<"$FGC_FILE_CONTENT"; then
+    if grep -Eq 'Not signed in anymore|headed login required' <<<"$log"; then
       lines+=("gog needs login: $recovery")
     fi
-    if grep -qi "captcha" <<<"$FGC_FILE_CONTENT"; then
+    if grep -qi "captcha" <<<"$log"; then
       lines+=("gog encountered a captcha: $recovery")
     fi
   fi
