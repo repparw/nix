@@ -114,15 +114,20 @@ let
   epsilonPolicy = mkIngressPolicy {
     inherit definitions domain serviceUrl;
   };
-  healthcheckBypassMatches = lib.all (
+  localHealthchecksMatch = lib.all (
     name:
     let
       service = definitions.${name};
+      router = http.routers."${name}-healthcheck";
     in
     service.healthcheck == null
     || service.auth == "bypass"
     || service.hostname == null
-    || builtins.elem service.healthcheck epsilonPolicy.tunnel.services.${name}.bypass_paths
+    || (
+      router.entryPoints == [ "websecure" ]
+      && router.middlewares == [ "strip-access-headers" ]
+      && !(builtins.elem service.healthcheck epsilonPolicy.tunnel.services.${name}.bypass_paths)
+    )
   ) (lib.attrNames definitions);
 
   validationMatches =
@@ -176,19 +181,29 @@ let
     && matrixPolicy.tunnel.services.two.auth == "two_factor"
     && !unsupportedExternal.success
     && !(sparsePolicy.tunnel.services ? paperless)
-    && healthcheckBypassMatches;
+    && localHealthchecksMatch;
+
+  glanceListenerMatches =
+    epsilon.services.traefik.staticConfigOptions.entryPoints.websecure.address
+    == "${epsilon.containers.glance.hostAddress}:443"
+    && builtins.elem "container@glance.service" epsilon.systemd.services.traefik.after;
 
   expected =
-    fleetRegistryMatches && validationMatches && ingressPolicyMatches && headerContractMatches;
+    fleetRegistryMatches
+    && validationMatches
+    && ingressPolicyMatches
+    && headerContractMatches
+    && glanceListenerMatches;
   matcherReport = builtins.toJSON {
     r = fleetRegistryMatches;
     v = validationMatches;
     i = ingressPolicyMatches;
     h = headerContractMatches;
+    g = glanceListenerMatches;
   };
 in
 assert expected || throw matcherReport;
-pkgs.runCommand "check-service-definitions" { } ''
+pkgs.runCommandLocal "check-service-definitions" { } ''
   echo "service definitions: valid derivation and invalid combination verified" > $out
   echo "matchers: ${matcherReport}" >> $out
 ''

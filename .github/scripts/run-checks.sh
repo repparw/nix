@@ -6,37 +6,49 @@ set -euo pipefail
 if [[ "$CI_CHECKS" == '@rest' || "$CI_CHECKS" == @rest\ * ]]; then
   excluded=" ${CI_CHECKS#@rest} "
   all_checks=$(nix eval --no-update-lock-file --raw '.#checks.x86_64-linux' --apply 'c: builtins.concatStringsSep "\n" (builtins.attrNames c)')
-  discovered=()
+  checks=()
   while IFS= read -r name; do
-    [[ -z "$name" ]] && continue
-    if [[ "$excluded" != *" !$name "* ]]; then
-      discovered+=("$name")
-    fi
+    [[ -z "$name" || "$excluded" == *" !$name "* ]] && continue
+    checks+=("$name")
   done <<< "$all_checks"
-  if [[ ${#discovered[@]} -eq 0 ]]; then
-    echo 'No checks discovered for @rest' >&2
-    exit 1
-  fi
-  CI_CHECKS="${discovered[*]}"
-elif [[ ! "$CI_CHECKS" =~ [a-z0-9] ]]; then
-  echo 'CI_CHECKS must name at least one check' >&2
+else
+  read -r -a checks <<< "${CI_CHECKS//$'\n'/ }"
+fi
+
+if (( ${#checks[@]} == 0 )); then
+  echo 'No checks selected' >&2
   exit 1
 fi
 
-mkdir -p ci-logs
-run_check() {
-  nix build ".#checks.x86_64-linux.$1" --no-update-lock-file --no-link --print-build-logs
-}
-
-failed=0
-for check in $CI_CHECKS; do
+targets=()
+for check in "${checks[@]}"; do
   if [[ ! "$check" =~ ^[a-z0-9-]+$ ]]; then
     echo 'Invalid CI check name' >&2
     exit 1
   fi
+  targets+=(".#checks.x86_64-linux.$check")
+done
+
+mkdir -p ci-logs
+build=(nix build --no-update-lock-file --no-link --print-build-logs)
+failed=0
+if (( ${#checks[@]} > 1 )); then
+  batch_started=$SECONDS
+  if "${build[@]}" --keep-going "${targets[@]}" 2>&1 | tee ci-logs/batch.log; then
+    printf '%s: success\n' "${checks[@]}" >> "$GITHUB_STEP_SUMMARY"
+    printf 'batch: success (%ss)\n' "$((SECONDS - batch_started))" >> "$GITHUB_STEP_SUMMARY"
+    exit 0
+  fi
+  printf 'batch: failure (%ss)\n' "$((SECONDS - batch_started))" >> "$GITHUB_STEP_SUMMARY"
+  # Individual builds diagnose the failure. A successful retry cannot clear it.
+  echo "::error title=batch build failed::See batch.log in this job's artifacts"
+  failed=1
+fi
+
+for check in "${checks[@]}"; do
   echo "::group::$check"
   started=$SECONDS
-  if run_check "$check" 2>&1 | tee "ci-logs/$check.log"; then
+  if "${build[@]}" ".#checks.x86_64-linux.$check" 2>&1 | tee "ci-logs/$check.log"; then
     result=success
   else
     result=failure

@@ -11,12 +11,12 @@ import {
 }
 
 import {
-  to = oci_core_instance.mu
+  to = oci_core_instance.micro["mu"]
   id = "ocid1.instance.oc1.sa-santiago-1.anzwgljrrfvlrqqcscz53ae642fcuk2angb7j6uzqwoz3athsdzul4x4dqwq"
 }
 
 import {
-  to = oci_core_instance.iota
+  to = oci_core_instance.micro["iota"]
   id = "ocid1.instance.oc1.sa-santiago-1.anzwgljrrfvlrqqc2ehm74uyugcn3byguemdt25laqpqckin6lm5r6s3f2ca"
 }
 

@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
     "triage", Path(__file__).with_name("triage.py")
@@ -106,6 +107,42 @@ class IngestTests(unittest.TestCase):
         self.assertTrue(inbox.exists())
         self.assertTrue(receipt.exists())
         self.assertEqual(json.loads(inbox.read_text())["host"], "alpha")
+
+    def test_interrupted_publication_retries_without_a_false_ack(self):
+        raw = json.dumps(event()).encode()
+        queue = self.home / "package-updates"
+        name = "a" * 64 + ".json"
+        link = os.link
+
+        def interrupt(src, dst):
+            if dst.parent.name == "inbox":
+                raise OSError("inbox unavailable")
+            link(src, dst)
+
+        with patch("os.link", side_effect=interrupt), self.assertRaises(OSError):
+            triage.ingest(self.home, raw)
+        self.assertEqual(triage.ingest(self.home, raw), {"event_id": "a" * 64})
+        self.assertEqual(json.loads((queue / "inbox" / name).read_bytes()), event())
+
+    def test_interrupted_receipt_keeps_original_inbox_identity(self):
+        raw = json.dumps(event()).encode()
+        queue = self.home / "package-updates"
+        name = "a" * 64 + ".json"
+        link = os.link
+
+        def interrupt(src, dst):
+            if dst.parent.name == "receipts":
+                raise OSError("receipt unavailable")
+            link(src, dst)
+
+        with patch("os.link", side_effect=interrupt), self.assertRaises(OSError):
+            triage.ingest(self.home, raw)
+        self.assertFalse((queue / "receipts" / name).exists())
+        with self.assertRaises(ValueError):
+            triage.ingest(self.home, json.dumps(event(revision="other")).encode())
+        self.assertEqual(triage.ingest(self.home, raw), {"event_id": "a" * 64})
+        self.assertEqual(json.loads((queue / "inbox" / name).read_bytes()), event())
+        self.assertEqual(json.loads((queue / "receipts" / name).read_bytes()), event())
 
     def test_reingest_identical_is_idempotent(self):
         raw = json.dumps(event()).encode()

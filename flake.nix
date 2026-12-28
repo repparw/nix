@@ -5,18 +5,7 @@
 
   inputs = {
     anomaly-hex = {
-      url = "github:anomalyco/hex";
-      inputs = {
-        home-manager.follows = "home-manager";
-        nixpkgs.follows = "nixpkgs";
-      };
-    };
-    ardia = {
-      url = "github:ardia-browser/ardia";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    ardia-hm = {
-      url = "github:DnzzL/ardia-flake";
+      url = "github:repparw/hex/feat/annotate-local-destination";
       inputs = {
         home-manager.follows = "home-manager";
         nixpkgs.follows = "nixpkgs";
@@ -41,6 +30,10 @@
     };
     free-games-claimer = {
       url = "github:repparw/free-games-claimer/fleet";
+      flake = false;
+    };
+    freepackages = {
+      url = "file+https://github.com/Citrinate/FreePackages/releases/latest/download/FreePackages.zip";
       flake = false;
     };
     fromYaml.follows = "stylix/base16/fromYaml";
