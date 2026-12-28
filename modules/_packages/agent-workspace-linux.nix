@@ -14,6 +14,7 @@
   libxcb,
   libxkbcommon,
   openbox,
+  python3,
   util-linux,
   wayland,
   wl-clipboard,
@@ -51,8 +52,9 @@ stdenvNoCC.mkDerivation (finalAttrs: {
 
   installPhase = ''
     runHook preInstall
-    install -Dm755 "$src" "$out/bin/agent-workspace-linux"
-    wrapProgram "$out/bin/agent-workspace-linux" \
+    install -Dm755 "$src" "$out/libexec/agent-workspace-linux"
+    makeWrapper ${lib.getExe python3} "$out/bin/agent-workspace-linux" \
+      --add-flags "-I ${../scripts/agent-workspace.py} $out/libexec/agent-workspace-linux" \
       --set-default AGENT_WORKSPACE_ATSPI_REGISTRY ${at-spi2-core}/share/dbus-1/accessibility-services/org.a11y.atspi.Registry.service \
       --suffix PATH : ${
         lib.makeBinPath [
@@ -77,6 +79,15 @@ stdenvNoCC.mkDerivation (finalAttrs: {
         ]
       }
     runHook postInstall
+  '';
+
+  doInstallCheck = true;
+  installCheckPhase = ''
+    runHook preInstallCheck
+    export HOME="$TMPDIR/home" XDG_RUNTIME_DIR="$TMPDIR/runtime"
+    mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
+    timeout 30 ${lib.getExe python3} -I ${../_tests/agent-workspace.py} "$out/bin/agent-workspace-linux"
+    runHook postInstallCheck
   '';
 
   meta = {
