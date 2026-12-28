@@ -12,9 +12,9 @@
     ];
 
     provides.gui.homeManager =
-      { pkgs, lib, ... }:
+      { pkgs, ... }:
       {
-        home.packages = lib.optional pkgs.stdenv.hostPlatform.isx86_64 pkgs.agent-workspace-linux;
+        home.packages = [ pkgs.agent-workspace-linux ];
       };
 
     provides.gui.includes = with den.aspects.ai._; [
