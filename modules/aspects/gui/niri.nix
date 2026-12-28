@@ -56,6 +56,9 @@
             send-notification = false;
           };
         };
+        screenshotArea = screenshotAction "Screenshot Area" "screenshot" {
+          show-pointer = false;
+        };
         titledSpawn = title: command: {
           _props.hotkey-overlay-title = title;
           spawn = command;
@@ -315,10 +318,10 @@
 
               Print = screenshotAction "Screenshot Screen" "screenshot-screen" { };
               "Mod+Print" = screenshotAction "Screenshot Window" "screenshot-window" { };
-              "Mod+Shift+Print" = screenshotAction "Screenshot Area" "screenshot" {
-                show-pointer = false;
-              };
-              "Ctrl+Print" = noRepeat (titledSpawn "Annotate" [ "hex-annotate-toggle" ]);
+              "Mod+Shift+Print" = screenshotArea;
+              # The MX Vertical sends Ctrl+Shift+Print. Hold Mod to draw instead.
+              "Ctrl+Shift+Print" = screenshotArea;
+              "Mod+Ctrl+Shift+Print" = noRepeat (titledSpawn "Annotate with Pen" [ "hex-annotate-toggle" ]);
 
               XF86AudioPlay = lockedPlayerctl "Play/Pause" "play-pause";
               XF86AudioPause = lockedPlayerctl "Play/Pause" "play-pause";

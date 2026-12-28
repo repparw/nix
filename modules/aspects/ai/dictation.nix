@@ -52,6 +52,7 @@ in
           name = "hex-annotate-toggle";
           runtimeInputs = [
             hex
+            pkgs.jq
             pkgs.systemd
           ];
           text = ''
@@ -60,7 +61,13 @@ in
             fi
             # Keep recording and stopping independent of OAuth approval.
             systemctl --user start --no-block hex-annotate-t3.service || echo "T3 picker unavailable" >&2
-            hex annotate toggle
+            # During a capture, draw would toggle the pen instead of stopping.
+            state=$(hex annotate status --json | jq -er '.state')
+            case "$state" in
+              idle) exec hex annotate draw ;;
+              recording) exec hex annotate stop ;;
+              *) echo "Unexpected Hex Annotate state" >&2; exit 1 ;;
+            esac
           '';
         };
       in
