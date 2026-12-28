@@ -47,7 +47,7 @@
               pkgs.systemd
             ];
             text = ''
-              exec python3 ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name}
+              exec python3 -P ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name}
             '';
           };
         mkBackupHooks =
@@ -77,7 +77,7 @@
               (lib.mkAfter "${resticCommand} unlock\n")
             ];
             postStart = lib.mkIf (exports != { }) ''
-              ${lib.getExe pkgs.python3} ${../scripts/prepare-backup-exports.py} --check ${exportReport}
+              ${lib.getExe pkgs.python3} -P ${../scripts/prepare-backup-exports.py} --check ${exportReport}
               ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
                 ${resticCommand} unlock
                 ${resticCommand} forget --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
