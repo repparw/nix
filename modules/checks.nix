@@ -24,18 +24,8 @@
             '';
         in
         {
-          hermes-crash-triage = hermesPackages.crash.check;
           hermes-package-triage = hermesPackages.package.check;
           grafana-alert-triage = hermesPackages.alert.check;
-          coredump-collector =
-            pkgs.runCommandLocal "check-coredump-collector" { nativeBuildInputs = [ pkgs.python3 ]; }
-              ''
-                cp -r ${./aspects/services/coredump-watch} source
-                chmod -R u+w source
-                python3 -m unittest discover -s source -v
-                touch $out
-              '';
-
           btrfs-health =
             let
               script = pkgs.writeText "btrfs-health-root.sh" inputs.self.nixosConfigurations.alpha.config.systemd.services.btrfs-health-root.script;
@@ -87,23 +77,10 @@
 
           fleet-failed-units = import ./_tests/fleet-failed-units.nix { inherit inputs lib pkgs; };
 
-          free-model-watch =
-            pkgs.runCommandLocal "check-free-model-watch"
-              {
-                LOCALE_ARCHIVE = "${pkgs.glibcLocales}/lib/locale/locale-archive";
-                nativeBuildInputs = with pkgs; [
-                  python3
-                  bash
-                  coreutils
-                  jq
-                  gnused
-                  gnugrep
-                ];
-              }
-              ''
-                python ${./_tests/free-model-watch.py} ${inputs.self.nixosConfigurations.alpha.config.modules.free-model-watch.script}/bin/free-model-watch
-                touch $out
-              '';
+          package-notes-snapshot = pkgs.runCommandLocal "check-package-notes-snapshot" { } ''
+            ${pkgs.python3}/bin/python3 -B ${./_tests/package-notes-snapshot.py} ${./scripts/package-notes-snapshot.py}
+            touch "$out"
+          '';
 
           ci-workflow =
             let

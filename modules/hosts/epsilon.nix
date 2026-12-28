@@ -82,7 +82,11 @@
           let
             monitored = lib.attrValues (
               lib.filterAttrs (
-                _: service: service.monitor && service.hostname != null && service.port != null
+                _: service:
+                service.monitor
+                && service.hostname != null
+                && service.port != null
+                && (service.healthcheck != null || !service.monitorThroughIngress)
               ) config.modules.services.definitions
             );
             fqdnsFor =

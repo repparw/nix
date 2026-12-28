@@ -1,10 +1,10 @@
 """Validated host-side package-update ingress for Hermes research.
 
-Mirrors the Hermes crash intake: the host command `hermes-package-ingest`
-accepts one protocol-v1 JSON event on standard input, validates it, drops
-privileges to the Hermes home owner, and durably stores receipts and inbox
-entries before acknowledging. Receipts reject a reused event ID with different
-content, including after the inbox has been consumed.
+The host command `hermes-package-ingest` accepts one protocol-v1 JSON
+event on standard input, validates it, drops privileges to the Hermes home
+owner, and durably stores receipts and inbox entries before acknowledging.
+Receipts reject a reused event ID with different content, including after
+the inbox has been consumed.
 """
 
 import argparse
