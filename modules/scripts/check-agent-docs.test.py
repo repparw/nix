@@ -60,7 +60,8 @@ class ValidatorFixtures(unittest.TestCase):
         self.write("docs/runbooks/example.md", VALID_PAGE)
         self.write(
             "docs/guide.md",
-            "---\ntype: Agent Guide\ntitle: Example\ndescription: d\nwhen: w\ntags: [test]\n---\n",
+            '---\ntype: Agent Guide\ntitle: "Issue Tracker: GitHub"\n'
+            "description: d\nwhen: w\ntags: [test]\n---\n",
         )
         self.write(".agents/skills/example/SKILL.md", VALID_SKILL)
         self.write(".agents/skills/example/notes.md", "# Notes\n")
@@ -69,6 +70,7 @@ class ValidatorFixtures(unittest.TestCase):
     def test_skill_metadata(self):
         for text, error in [
             ("# Example", "skill entrypoint is missing YAML frontmatter"),
+            ("---\nname: [unclosed\n---\n", "not valid YAML"),
             (VALID_SKILL.replace("name: example\n", ""), "`name`"),
             (
                 VALID_SKILL.replace("description: Example agent skill.", ""),

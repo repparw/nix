@@ -145,6 +145,7 @@ pkgs.testers.runNixOSTest {
         machine.crash()
         machine.start()
         machine.wait_for_unit("multi-user.target")
+        machine.succeed("test -s /run/secrets-for-users/bootstrap")
         machine.succeed("getent shadow repparw | cut -d: -f2 > /run/actual-password; cmp -s /persist/expected-password /run/actual-password")
         machine.fail("test -e /should-disappear")
         machine.succeed("grep -qx standalone /var/lib/persistence-schema-test")
@@ -157,6 +158,7 @@ pkgs.testers.runNixOSTest {
     with subtest("The restored /etc can unlock the bootstrap secret"):
         machine.succeed(restic + "restore --verify latest --target /restored")
         machine.succeed("cmp -s /etc/shadow /restored/etc/shadow")
+        machine.succeed("test $(stat -c %a /restored/etc/shadow) = $(stat -c %a /etc/shadow)")
         machine.succeed("cmp -s /persist/expected-ssh-key /restored/etc/ssh/ssh_host_mldsa44_ed25519_key")
         machine.succeed("SOPS_AGE_KEY_FILE=/restored/etc/sops/age/keys.txt sops --decrypt ${fixture}/secret.yaml > /dev/null")
 

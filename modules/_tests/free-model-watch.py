@@ -215,29 +215,37 @@ class FreeModelWatch(unittest.TestCase):
         )
 
     def test_ambient_host_locale_cannot_break_the_diff(self):
-        for var in ("LC_ALL", "LC_COLLATE", "LANGUAGE"):
-            self.env.pop(var, None)
-        self.env["LANG"] = "en_IE.UTF-8"
-        self.env["LC_MONETARY"] = "es_AR.UTF-8"
-        self.fixture(
-            instance(("opencode/Z-free", "opencode/a-free", "opencode/b-free"))
-        )
-        baseline = self.run_watch()
-        self.assertEqual(baseline.returncode, 0, baseline.stderr)
-        self.fixture(
-            instance(("opencode/Z-free", "opencode/b-free", "opencode/c-free"))
-        )
-        result = self.run_watch()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("not in sorted order", result.stderr)
-        posts = [line for line in self.actions() if line.startswith("post ")]
-        self.assertEqual(len(posts), 1)
-        self.assertIn("new: opencode/c-free; gone: opencode/a-free", posts[0])
-        self.assertNotIn("Z-free", posts[0])
-        self.assertEqual(
-            (Path(self.env["STATE_DIRECTORY"]) / "instance-free.list").read_text(),
-            "opencode/Z-free\nopencode/b-free\nopencode/c-free\n",
-        )
+        for name, locale in (
+            ("lang", {"LANG": "en_IE.UTF-8", "LC_MONETARY": "es_AR.UTF-8"}),
+            ("lc_all", {"LC_ALL": "en_US.UTF-8"}),
+        ):
+            with self.subTest(locale=name):
+                for var in ("LC_ALL", "LC_COLLATE", "LANGUAGE", "LANG", "LC_MONETARY"):
+                    self.env.pop(var, None)
+                self.env.update(locale)
+                self.env["STATE_DIRECTORY"] = str(self.root / f"state-{name}")
+                self.calls.write_text("")
+                self.fixture(
+                    instance(("opencode/Z-free", "opencode/a-free", "opencode/b-free"))
+                )
+                baseline = self.run_watch()
+                self.assertEqual(baseline.returncode, 0, baseline.stderr)
+                self.fixture(
+                    instance(("opencode/Z-free", "opencode/b-free", "opencode/c-free"))
+                )
+                result = self.run_watch()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("not in sorted order", result.stderr)
+                posts = [line for line in self.actions() if line.startswith("post ")]
+                self.assertEqual(len(posts), 1)
+                self.assertIn("new: opencode/c-free; gone: opencode/a-free", posts[0])
+                self.assertNotIn("Z-free", posts[0])
+                self.assertEqual(
+                    (
+                        Path(self.env["STATE_DIRECTORY"]) / "instance-free.list"
+                    ).read_text(),
+                    "opencode/Z-free\nopencode/b-free\nopencode/c-free\n",
+                )
 
     def test_large_catalog_change_keeps_the_notification_bounded(self):
         self.fixture(INSTANCE)

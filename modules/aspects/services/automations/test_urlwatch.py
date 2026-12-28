@@ -61,7 +61,7 @@ class ServiceTest(unittest.TestCase):
         )
         # urlwatch orders cached versions by whole seconds.
         if (self.state / "cache.db").exists():
-            time.sleep(1 - time.time() % 1)
+            time.sleep(1.02 - time.time() % 1)
         result = subprocess.run(
             ["urlwatch-automations", self.state, self.discord],
             cwd=self.state,

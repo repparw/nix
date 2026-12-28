@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -35,7 +35,9 @@ test('snapshot sorts live failures and failed backups preserve the last success'
     assert.ok(success > 0 && success <= Math.floor(Date.now() / 1000));
     writeFileSync(stamp, '123\n');
     r = f.run(join(source, 'record.sh'), ['backup.service'], { SERVICE_RESULT: 'exit-code' }); assert.equal(r.status, 0, r.stderr);
+    assert.equal(existsSync(join(f.evidence, 'backup.service')), false);
     assert.equal(readFileSync(stamp, 'utf8'), '123\n');
+    writeFileSync(join(f.evidence, 'retired.service'), '2026-01-01T00:00:00Z exit-code\n');
     r = f.run(join(source, 'snapshot.sh')); assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, '');
   } finally { f.cleanup(); }
 });
