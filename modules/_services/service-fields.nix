@@ -1,6 +1,11 @@
 { lib }:
 let
   inherit (lib) types mkOption;
+  backupPath =
+    types.addCheck (types.strMatching "/[^\r\n]+") (path: builtins.match "/[ \t]*" path == null)
+    // {
+      description = "a nonempty absolute path without line breaks";
+    };
 in
 {
   hostname = mkOption {
@@ -29,7 +34,7 @@ in
     type = types.nullOr (
       types.submodule {
         options = {
-          path = mkOption { type = types.str; };
+          path = mkOption { type = backupPath; };
         };
       }
     );

@@ -34,23 +34,42 @@ let
       backupRelativePath = "paper/export";
     };
   };
+  validExternalBackupRegistration = {
+    name = "example";
+    definition = {
+      port = 8000;
+      backup.path = "/var/lib/example";
+    };
+  };
   unexpectedRegistrations = builtins.filter acceptsRegistration (
     map (lib.recursiveUpdate validRegistration) [
       { name = ""; }
       { monitr = true; }
       { definition.host = "mu"; }
       { definition.port = "8000"; }
+      { definition.backup.path = "/var/lib/example"; }
+      {
+        definition = {
+          backup.path = "relative/path";
+          backupRelativePath = null;
+        };
+      }
       { definition.backupRelativePath = "../other"; }
       { definition.backupRelativePath = "/other"; }
       { definition.backupRelativePath = "."; }
+      { definition.backupRelativePath = "./paper/export"; }
+      { definition.backupRelativePath = "paper/export/"; }
+      { definition.backupRelativePath = "paper//export"; }
+      { definition.backupRelativePath = "   "; }
       { definition.backupRelativePath = "paper\nexport"; }
     ]
+    ++ [ { name = "example"; } ]
   );
 
   evalDefinitions =
     services:
-    builtins.tryEval (
-      (lib.evalModules {
+    let
+      evaluated = lib.evalModules {
         modules = [
           ../_services/service-definitions.nix
           {
@@ -58,8 +77,9 @@ let
             modules.services.definitions = lib.mapAttrs (_: service: { host = "example"; } // service) services;
           }
         ];
-      }).config.modules.services.definitions
-    );
+      };
+    in
+    builtins.tryEval (builtins.deepSeq evaluated.config.modules.services.definitions true);
   invalidDefinitions = map (invalid: evalDefinitions { inherit invalid; }) [
     { host = "unknown"; }
     {
@@ -234,6 +254,7 @@ let
   };
 in
 assert acceptsRegistration validRegistration;
+assert acceptsRegistration validExternalBackupRegistration;
 assert
   unexpectedRegistrations == [ ]
   || throw "accepted invalid service registrations: ${builtins.toJSON unexpectedRegistrations}";

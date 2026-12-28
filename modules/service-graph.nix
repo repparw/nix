@@ -4,10 +4,14 @@ let
   inherit (lib) types mkOption;
   relativePath =
     types.addCheck (types.strMatching "[^\r\n]+") (
-      path: lib.path.subpath.isValid path && lib.path.subpath.components path != [ ]
+      path:
+      builtins.match "[ \t]+" path == null
+      && lib.path.subpath.isValid path
+      && lib.path.subpath.components path != [ ]
+      && lib.path.subpath.normalise path == "./${path}"
     )
     // {
-      description = "a nonempty relative path without '..' components or line breaks";
+      description = "a normalized nonempty relative path without '..' components or line breaks";
     };
 in
 {
@@ -25,6 +29,12 @@ in
             };
           };
         };
+        apply =
+          definition:
+          if definition.backup != null && definition.backupRelativePath != null then
+            throw "service registration definition cannot set both backup and backupRelativePath"
+          else
+            definition;
       };
     };
   };
