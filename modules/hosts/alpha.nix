@@ -14,7 +14,6 @@
       den.aspects.notifications
       den.aspects.workstation
       den.aspects.nixos-services._.firmware
-      den.aspects.nixos-services._.free-model-watch
       den.aspects.nixos-services._.vanta
     ];
 
@@ -173,8 +172,6 @@
           "/home/containers/media/hdd"
           "/home/containers/media/seagate"
         ];
-
-        modules.free-model-watch.enable = true;
 
         boot = {
           kernelPackages = pkgs.linuxPackages_latest;
