@@ -7,7 +7,7 @@ let
   };
 in
 {
-  den.aspects.ai.provides.agent-workspace.nixos.nixpkgs.overlays = [
+  den.aspects.ai.provides.gui.nixos.nixpkgs.overlays = [
     (
       final: prev:
       prev.lib.optionalAttrs (!(prev ? agent-workspace-linux)) {
