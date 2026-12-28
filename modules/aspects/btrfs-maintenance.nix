@@ -50,20 +50,8 @@
               if ! parsed="$(
                 btrfs filesystem usage -b ${root} | awk '
                   /^[[:space:]]*Device unallocated:/ { unallocated = $3; next }
-                  /^Metadata,DUP:/ {
-                    val = $0
-                    sub(/^.*\(/, "", val)
-                    sub(/%\).*$/, "", val)
-                    metadata = val
-                    next
-                  }
-                  /Global reserve:/ {
-                    val = $0
-                    sub(/^.*\(used: /, "", val)
-                    sub(/\).*$/, "", val)
-                    reserve = val
-                    next
-                  }
+                  /^Metadata,DUP:/ { metadata = gensub(/^.*\(([^()]*)%\).*$/, "\\1", 1); next }
+                  /Global reserve:/ { reserve = gensub(/^.*\(used: ([^()]*)\).*$/, "\\1", 1); next }
                   /Free \(estimated\):/ { estimated = $3; next }
                   END {
                     if (unallocated !~ /^[0-9]+$/ ||
