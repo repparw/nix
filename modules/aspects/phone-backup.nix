@@ -50,10 +50,13 @@ let
           group = "phone-backup";
           shell = "${pkgs.shadow}/bin/nologin";
           home = "/incoming";
+          # StrictModes rejects a direct key path under the group-writable Nix
+          # store. NixOS installs this as a root-owned regular file under /etc.
+          openssh.authorizedKeys.keyFiles = [ key ];
         };
         services.openssh.extraConfig = ''
           Match User phone-backup
-            AuthorizedKeysFile ${key}
+            AuthorizedKeysFile /etc/ssh/authorized_keys.d/%u
             AuthenticationMethods publickey
             ChrootDirectory ${jail}
             ForceCommand internal-sftp -d /incoming -u 0077 -P symlink,hardlink
