@@ -48,7 +48,7 @@
               pkgs.systemd
             ];
             text = ''
-              exec python3 ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name} "$RUNTIME_DIRECTORY/exports.env"
+              exec python3 -P ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name} "$RUNTIME_DIRECTORY/exports.env"
             '';
           };
         mkBackupHooks =
@@ -85,7 +85,7 @@
               # Restic can save a partial snapshot on exit 3. Only classify successful uploads.
               pending="pending-''${INVOCATION_ID:?}"
               ${resticCommand} tag --tag "$pending" --remove "$pending" --add "exports-''${BACKUP_EXPORT_STATUS:?}"
-              ${lib.getExe pkgs.python3} ${../scripts/prepare-backup-exports.py} --check ${exportReport}
+              ${lib.getExe pkgs.python3} -P ${../scripts/prepare-backup-exports.py} --check ${exportReport}
               ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
                 ${resticCommand} unlock
                 ${resticCommand} forget --prune --tag exports-complete --tag exports-incomplete ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
