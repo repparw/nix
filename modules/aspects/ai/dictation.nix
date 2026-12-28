@@ -24,6 +24,13 @@ in
     homeManager =
       { pkgs, lib, ... }:
       let
+        # Link individual files so existing installs don't leave a second
+        # discoverable skill in a hex.hm-backup directory.
+        hexSkill = {
+          source = builtins.path { path = "${inputs.anomaly-hex}/skills/hex"; };
+          recursive = true;
+        };
+
         # Hex can already be running when a capture starts. Give every entry
         # point the same registration path, independent of the adapter lifetime.
         hex = pkgs.symlinkJoin {
@@ -65,6 +72,11 @@ in
         };
       in
       {
+        # Codex and Pi share .agents, also exposed to Antigravity by the skills aspect.
+        home.file.".agents/skills/hex" = hexSkill;
+        xdg.configFile."opencode/skills/hex" = hexSkill;
+        xdg.configFile."claude/skills/hex" = hexSkill;
+
         systemd.user.services.hex-annotate-t3 = {
           Unit = {
             Description = "Hex Annotate destinations for T3 Code";
