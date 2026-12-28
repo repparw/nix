@@ -63,7 +63,7 @@ export function classifyChanges(paths, eventName = 'pull_request') {
     return {
       runPersistenceVm: false,
       runTofu: true,
-      checkMatrix: { include: [{ group: 'lightweight', checks: lightweight }] },
+      checkMatrix: { include: [{ group: 'lightweight', checks: `${lightweight} cloudflare-ingress-drift` }] },
       reason: 'infrastructure and documentation only',
     };
   }
