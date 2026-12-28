@@ -20,18 +20,24 @@ in
     type = types.submodule {
       options.name = mkOption { type = types.nonEmptyStr; };
       options.definition = mkOption {
-        type = types.submodule {
-          options = import ./_services/service-fields.nix { inherit lib; } // {
-            backupRelativePath = mkOption {
-              type = types.nullOr relativePath;
-              default = null;
-              description = "Backup path relative to the service configuration directory.";
+        # A bare submodule fills in its defaults even when the entire definition is missing.
+        type = types.nullOr (
+          types.submodule {
+            options = import ./_services/service-fields.nix { inherit lib; } // {
+              backupRelativePath = mkOption {
+                type = types.nullOr relativePath;
+                default = null;
+                description = "Backup path relative to the service configuration directory.";
+              };
             };
-          };
-        };
+          }
+        );
+        default = null;
         apply =
           definition:
-          if definition.backup != null && definition.backupRelativePath != null then
+          if definition == null then
+            throw "service registration requires a definition"
+          else if definition.backup != null && definition.backupRelativePath != null then
             throw "service registration definition cannot set both backup and backupRelativePath"
           else
             definition;
