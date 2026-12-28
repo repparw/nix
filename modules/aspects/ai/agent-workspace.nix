@@ -12,10 +12,12 @@
     };
 
   perSystem =
-    { pkgs, system, ... }:
+    { system, ... }:
     {
       packages = lib.optionalAttrs (system == "x86_64-linux") {
-        agent-workspace-linux = pkgs.callPackage ../../_packages/agent-workspace-linux.nix { };
+        agent-workspace-linux =
+          inputs.self.nixosConfigurations.alpha.pkgs.callPackage ../../_packages/agent-workspace-linux.nix
+            { };
       };
     };
 }

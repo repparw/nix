@@ -1,59 +1,19 @@
 {
   lib,
   stdenvNoCC,
-  autoPatchelfHook,
-  fetchurl,
   makeWrapper,
-  at-spi2-core,
-  bash,
-  coreutils,
-  dbus,
-  imagemagick,
   jq,
-  kdePackages,
-  libgcc,
-  libxcb,
-  libxkbcommon,
-  openbox,
-  util-linux,
-  wayland,
-  wl-clipboard,
-  xauth,
-  xclip,
-  xdotool,
-  xdpyinfo,
-  xorg-server,
-  xprop,
-  xwayland,
-  xwininfo,
+  agent-workspace-linux,
 }:
-stdenvNoCC.mkDerivation (finalAttrs: {
-  pname = "agent-workspace-linux";
-  version = "0.8.3";
-
-  src = fetchurl {
-    url = "https://github.com/agent-sh/agent-workspace-linux/releases/download/v${finalAttrs.version}/agent-workspace-linux-x86_64-unknown-linux-gnu";
-    hash = "sha256-XKN8xtGUKtsdYGcY3WL5o8MHbYOg9AoxEdca1CGDk+c=";
-  };
-
+stdenvNoCC.mkDerivation {
+  inherit (agent-workspace-linux) pname version meta;
   dontUnpack = true;
-  nativeBuildInputs = [
-    autoPatchelfHook
-    makeWrapper
-  ];
-  buildInputs = [
-    libgcc
-    libxcb
-    libxkbcommon
-  ];
-
-  # The Wayland client is loaded dynamically by the workspace daemon.
-  runtimeDependencies = [ wayland ];
+  nativeBuildInputs = [ makeWrapper ];
+  nativeInstallCheckInputs = [ jq ];
 
   installPhase = ''
     runHook preInstall
-    install -Dm755 "$src" "$out/bin/agent-workspace-linux"
-    wrapProgram "$out/bin/agent-workspace-linux" \
+    makeWrapper ${lib.getExe agent-workspace-linux} "$out/bin/agent-workspace-linux" \
       --run '
         # Preserve global permission options and any explicit session or profile.
         needsKwin() {
@@ -72,30 +32,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
         if needsKwin "$@"; then
           set -- "$@" --session kwin
         fi
-      ' \
-      --set-default AGENT_WORKSPACE_ATSPI_REGISTRY ${at-spi2-core}/share/dbus-1/accessibility-services/org.a11y.atspi.Registry.service \
-      --suffix PATH : ${
-        lib.makeBinPath [
-          bash
-          coreutils
-          dbus
-          imagemagick
-          kdePackages.kwin
-          kdePackages.kservice
-          kdePackages.libkscreen
-          openbox
-          util-linux
-          wl-clipboard
-          xauth
-          xclip
-          xdotool
-          xdpyinfo
-          xorg-server
-          xprop
-          xwayland
-          xwininfo
-        ]
-      }
+      '
     runHook postInstall
   '';
 
@@ -108,7 +45,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       expected="$1"
       shift
       "$out/bin/agent-workspace-linux" workspace start --dry-run "$@" |
-        ${lib.getExe jq} -e --arg expected "$expected" '
+        jq -e --arg expected "$expected" '
           .start_preview | .session.backend == $expected and .missing_hidden_workspace_ack
         '
     }
@@ -116,12 +53,4 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     checkSession x11 --session x11
     runHook postInstallCheck
   '';
-
-  meta = {
-    description = "CLI for private Linux desktops for agents";
-    homepage = "https://github.com/agent-sh/agent-workspace-linux";
-    license = lib.licenses.mit;
-    mainProgram = "agent-workspace-linux";
-    platforms = [ "x86_64-linux" ];
-  };
-})
+}
