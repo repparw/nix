@@ -7,7 +7,7 @@ import test from 'node:test';
 
 const root = resolve(import.meta.dirname, '../..');
 
-function publish({ failure = '', malformed = false, manifest = true, paths } = {}) {
+function publish({ failure = '', omit = '', malformed = false, manifest = true, paths } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'main-packages-test-'));
   try {
     mkdirSync(join(dir, 'bin'));
@@ -26,6 +26,7 @@ query=$2
 shift 2
 echo "$query $*" >> queries
 for path in "$@"; do
+  [[ "$query:$path" != "$OMIT" ]] || continue
   echo "$path"
   case "$query:$path" in
     --requisites:/nix/store/system) echo /nix/store/vault.sops.yaml ;;
@@ -47,7 +48,7 @@ echo "$*" >> calls
 [[ "$FAILURE" != upload ]]
 `, { mode: 0o755 });
     const run = spawnSync('bash', [join(root, '.github/scripts/publish-main-packages.sh')], {
-      cwd: dir, encoding: 'utf8', env: { ...process.env, FAILURE: failure,
+      cwd: dir, encoding: 'utf8', env: { ...process.env, FAILURE: failure, OMIT: omit,
         CACHIX_AUTH_TOKEN: 'test-token', PATH: `${join(dir, 'bin')}:${process.env.PATH}` },
     });
     const read = name => { try { return readFileSync(join(dir, name), 'utf8'); } catch { return ''; } };
@@ -70,6 +71,23 @@ test('invalid results, failed closure inspection and upload errors fail publishi
     assert.equal(run.shells, '');
   }
   assert.notEqual(publish({ failure: 'upload' }).status, 0);
+});
+
+test('successful closure queries must account for every requested root', () => {
+  const clean = '/nix/store/safe';
+  const vault = '/nix/store/vault.sops.yaml';
+  for (const [omit, paths] of [
+    [`--requisites:${vault}`, [vault]],
+    [`--requisites:${vault}`, [clean, vault]],
+    [`--referrers-closure:${vault}`, [clean, '/nix/store/system']],
+    [`--referrers-closure:${vault}`, [clean, '/nix/store/system', '/nix/store/short']],
+  ]) {
+    const run = publish({ omit, paths });
+    assert.notEqual(run.status, 0, omit);
+    assert.match(run.stderr, /incomplete closure/i);
+    assert.equal(run.shells, '');
+    assert.equal(run.calls, '');
+  }
 });
 
 test('a missing manifest fails rather than silently skipping publication', () => {

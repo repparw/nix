@@ -14,14 +14,33 @@ jq -r '.results[] |
 mapfile -t outputs < ci-logs/package-outputs
 (( ${#outputs[@]} )) || exit 0
 
+# Some Nix versions silently omit missing query roots even on success.
+# Both closure directions include their roots. Track only those while streaming.
+require_roots() {
+  awk '
+    FILENAME != "-" { missing[$0] = 1; next }
+    { delete missing[$0]; print }
+    END {
+      if (length(missing)) {
+        print "Incomplete closure: missing query roots" > "/dev/stderr"
+        exit 1
+      }
+    }
+  ' "$1" -
+}
+
 # Exclude every output that transitively references a vault. Keep the store's
 # reverse closure out of the uploaded build logs.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-nix-store --query --requisites "${outputs[@]}" | awk '/\.sops\.ya?ml$/' > "$tmp/vaults"
+nix-store --query --requisites "${outputs[@]}" |
+  require_roots ci-logs/package-outputs |
+  awk '/\.sops\.ya?ml$/' > "$tmp/vaults"
 if [[ -s "$tmp/vaults" ]]; then
   mapfile -t vaults < "$tmp/vaults"
-  nix-store --query --referrers-closure "${vaults[@]}" | sort -u > "$tmp/blocked"
+  nix-store --query --referrers-closure "${vaults[@]}" |
+    require_roots "$tmp/vaults" |
+    sort -u > "$tmp/blocked"
   comm -12 ci-logs/package-outputs "$tmp/blocked" | sed 's|^|Skipping vault-containing package closure: |' >&2
   comm -23 ci-logs/package-outputs "$tmp/blocked" > "$tmp/safe"
   mapfile -t outputs < "$tmp/safe"
