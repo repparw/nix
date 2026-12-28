@@ -258,14 +258,6 @@
       launcher = pkgs.writeShellScriptBin "t3code-desktop-connect" ''
         export CODEX_HOME=${lib.escapeShellArg config.home.sessionVariables.CODEX_HOME}
         export T3CODE_DESKTOP_LAUNCHER_PATH="$0"
-        # Electron delivers the link to the running instance, but Niri can leave Firefox focused.
-        if [[ -n "''${NIRI_SOCKET:-}" && $1 =~ ^t3code://threads/[A-Za-z0-9_-]+/([A-Za-z0-9_.-]|%[[:xdigit:]]{2})+$ ]]; then
-          window=$(${pkgs.niri}/bin/niri msg --json windows |
-            ${pkgs.jq}/bin/jq -r 'map(select(.app_id == "com.t3tools.T3Code")) | select(length == 1) | .[0].id')
-          if [[ -n "$window" ]]; then
-            ${pkgs.niri}/bin/niri msg action focus-window --id "$window"
-          fi
-        fi
         exec ${lib.getExe' config.programs.t3code.package "t3code-desktop"} "$@"
       '';
     in
@@ -288,6 +280,8 @@
         name = "T3 Code (Alpha)";
         exec = "t3code-desktop-connect %U";
         icon = "t3code";
+        # Firefox needs startup notification to pass a Wayland activation token to Electron.
+        startupNotify = true;
         settings.StartupWMClass = "t3code";
         categories = [ "Development" ];
         mimeType = [ "x-scheme-handler/t3code" ];
