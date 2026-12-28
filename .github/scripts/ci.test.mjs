@@ -26,7 +26,6 @@ test('the aggregate respects only classifier-authorized skips', () => {
   assert.equal(runGate(), true);
   assert.equal(runGate({ PERSISTENCE_ENABLED: 'false', PERSISTENCE_RESULT: 'skipped' }), true);
   assert.equal(runGate({ EXTRA_BUILDS: '[{"name":"x","runner":"ubuntu-24.04","command":"true"}]', EXTRA_RESULT: 'success' }), true);
-  assert.equal(runGate({ EXTRA_BUILDS: '', EXTRA_RESULT: 'skipped' }), true);
   for (const env of [
     { CHANGES_RESULT: 'failure' }, { CHECKS_RESULT: 'failure' },
     { PERSISTENCE_ENABLED: 'true', PERSISTENCE_RESULT: 'skipped' },
@@ -36,6 +35,7 @@ test('the aggregate respects only classifier-authorized skips', () => {
     { EXTRA_BUILDS: '[{"name":"x"}]', EXTRA_RESULT: 'failure' },
     { EXTRA_RESULT: 'failure' },
     { EXTRA_BUILDS: '[]', EXTRA_RESULT: 'success' },
+    { EXTRA_BUILDS: '', EXTRA_RESULT: 'skipped' },
     { EXTRA_BUILDS: '', EXTRA_RESULT: 'success' },
   ]) assert.equal(runGate(env), false, JSON.stringify(env));
 });
@@ -68,12 +68,16 @@ echo "build output $*"
 
 test('the full matrix builds each check once and leaves the VM to its own job', () => {
   const { checkMatrix } = classifyChanges(null);
-  const checks = [...checkMatrix.include[0].checks.split(' '), 'alpha', 'pi', 'epsilon', 'new-check'];
+  const hostChecks = ['alpha', 'pi', 'epsilon', 'cloudflare-ingress-drift', 'home-state-backup'];
+  const checks = [...checkMatrix.include[0].checks.split(' '), ...hostChecks, 'new-check'];
   const built = checkMatrix.include.flatMap(group => {
     const result = runChecks(group.checks, [...checks, 'host-persistence-vm']);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.calls.trim().split('\n').length, 1);
     const names = [...result.calls.matchAll(/\.#checks\.x86_64-linux\.([a-z0-9-]+)/g)].map(m => m[1]);
+    if (group.group === 'configuration') {
+      for (const name of hostChecks) assert.ok(names.includes(name), name);
+    }
     const summary = result.summary.trim().split('\n');
     assert.deepEqual(summary.slice(0, -1), names.map(name => name + ': success'));
     assert.match(summary.at(-1), /^batch: success \(\d+s\)$/);
@@ -128,6 +132,15 @@ test('nixpkgs updates and workaround deletions build the selected packages nativ
   assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/removed.nix'] }), builds);
 });
 
+test('Tasks MCP packaging, service and fixture changes each run the native ARM stack', () => {
+  for (const path of ['modules/_packages/caldav-mcp.nix', 'modules/aspects/services/tasks-mcp.nix',
+    'modules/aspects/services/tasks-mcp/gate.ts', 'modules/aspects/services/tasks-mcp/test/stack_test.ts']) {
+    const builds = extraBuildsForEvent({ eventName: 'pull_request', paths: [path] });
+    assert.deepEqual(builds.map(b => b.runner), ['ubuntu-24.04-arm']);
+    assert.match(builds[0].command, /checks\.aarch64-linux\.tasks-mcp/);
+  }
+});
+
 test('Home Manager and AI changes still check ARM MCP settings independently', () => {
   const event = { eventName: 'pull_request' };
   const builds = extraBuildsForEvent({ ...event, inputChanged: name => name === 'home-manager' });
@@ -137,7 +150,7 @@ test('Home Manager and AI changes still check ARM MCP settings independently', (
   assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/ai/mcp.nix'] }), builds);
 });
 
-test('Hermes input changes select native ARM and x86 builds on PRs', () => {
+test('Hermes input or recipe changes select native ARM and x86 builds once on PRs', () => {
   const event = { eventName: 'pull_request', headRef: 'automation/flake-lock', inputChanged: name => name === 'hermes-agent' };
   const builds = extraBuildsForEvent(event);
   assert.deepEqual(builds.map(build => [build.name, build.runner]), [
@@ -146,6 +159,9 @@ test('Hermes input changes select native ARM and x86 builds on PRs', () => {
   ]);
   assert.match(builds[0].command, /\.epsilon\.config\.containers\.hermes\.config\.services\.hermes-agent\.package/);
   assert.match(builds[1].command, /\.alpha\.config\.home-manager\.users\.repparw\.modules\.hermes-desktop\.package/);
+  const recipe = { eventName: 'pull_request', paths: ['modules/_packages/hermes-agent.nix'] };
+  assert.deepEqual(extraBuildsForEvent(recipe), builds);
+  assert.deepEqual(extraBuildsForEvent({ ...event, ...recipe }), builds);
   assert.deepEqual(extraBuildsForEvent({ ...event, headRef: 'feat/example' }), builds);
   assert.deepEqual(extraBuildsForEvent({ ...event, eventName: 'push' }), []);
 });

@@ -50,6 +50,15 @@
           _props.hotkey-overlay-title = title;
           ${action} = { };
         };
+        screenshotAction = title: action: props: {
+          _props.hotkey-overlay-title = title;
+          ${action}._props = props // {
+            send-notification = false;
+          };
+        };
+        screenshotArea = screenshotAction "Screenshot Area" "screenshot" {
+          show-pointer = false;
+        };
         titledSpawn = title: command: {
           _props.hotkey-overlay-title = title;
           spawn = command;
@@ -307,13 +316,12 @@
                 "pkill wshowkeys || wshowkeys -a bottom -m 108 -b 000000BB"
               ];
 
-              Print = titledAction "Screenshot Screen" "screenshot-screen";
-              "Mod+Print" = titledAction "Screenshot Window" "screenshot-window";
-              "Mod+Shift+Print" = {
-                _props.hotkey-overlay-title = "Screenshot Area";
-                screenshot._props.show-pointer = false;
-              };
-              "Ctrl+Print" = noRepeat (titledSpawn "Annotate" [ "hex-annotate-toggle" ]);
+              Print = screenshotAction "Screenshot Screen" "screenshot-screen" { };
+              "Mod+Print" = screenshotAction "Screenshot Window" "screenshot-window" { };
+              "Mod+Shift+Print" = screenshotArea;
+              # The MX Vertical sends Ctrl+Shift+Print. Hold Mod to draw instead.
+              "Ctrl+Shift+Print" = screenshotArea;
+              "Mod+Ctrl+Shift+Print" = noRepeat (titledSpawn "Annotate with Pen" [ "hex-annotate-toggle" ]);
 
               XF86AudioPlay = lockedPlayerctl "Play/Pause" "play-pause";
               XF86AudioPause = lockedPlayerctl "Play/Pause" "play-pause";

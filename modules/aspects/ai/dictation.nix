@@ -9,7 +9,7 @@ let
 in
 {
   flake-file.inputs.anomaly-hex = {
-    url = "github:anomalyco/hex";
+    url = "github:repparw/hex/feat/annotate-local-destination";
     inputs.nixpkgs.follows = "nixpkgs";
     inputs.home-manager.follows = "home-manager";
   };
@@ -17,22 +17,18 @@ in
   den.aspects.ai.provides.dictation = {
     nixos.nixpkgs.overlays = [
       (final: _: {
-        # anomalyco/hex#1401 needs a native picker hook. Keep the release and its Cargo pins.
-        anomaly-hex =
-          inputs.anomaly-hex.packages.${final.stdenv.hostPlatform.system}.hex.overrideAttrs
-            (old: {
-              patches = (old.patches or [ ]) ++ [
-                ./hex-annotate/destination.patch
-                # Linux search focus and scrolling (anomalyco/hex#4339 and #4340).
-                ./hex-annotate/picker.patch
-              ];
-            });
+        anomaly-hex = inputs.anomaly-hex.packages.${final.stdenv.hostPlatform.system}.hex;
       })
     ];
 
     homeManager =
       { pkgs, lib, ... }:
       let
+        hexSkill = {
+          source = builtins.path { path = "${inputs.anomaly-hex}/skills/hex"; };
+          recursive = true;
+        };
+
         # Hex can already be running when a capture starts. Give every entry
         # point the same registration path, independent of the adapter lifetime.
         hex = pkgs.symlinkJoin {
@@ -61,6 +57,7 @@ in
           name = "hex-annotate-toggle";
           runtimeInputs = [
             hex
+            pkgs.jq
             pkgs.systemd
           ];
           text = ''
@@ -69,11 +66,21 @@ in
             fi
             # Keep recording and stopping independent of OAuth approval.
             systemctl --user start --no-block hex-annotate-t3.service || echo "T3 picker unavailable" >&2
-            hex annotate toggle
+            # During a capture, draw would toggle the pen instead of stopping.
+            state=$(hex annotate status --json | jq -er '.state')
+            case "$state" in
+              idle) exec hex annotate draw ;;
+              recording) exec hex annotate stop ;;
+              *) echo "Unexpected Hex Annotate state" >&2; exit 1 ;;
+            esac
           '';
         };
       in
       {
+        home.file.".agents/skills/hex" = hexSkill;
+        xdg.configFile."opencode/skills/hex" = hexSkill;
+        xdg.configFile."claude/skills/hex" = hexSkill;
+
         systemd.user.services.hex-annotate-t3 = {
           Unit = {
             Description = "Hex Annotate destinations for T3 Code";
@@ -82,7 +89,7 @@ in
             PartOf = [ "graphical-session.target" ];
           };
           Service = {
-            ExecStart = "${pythonFor pkgs}/bin/python ${./hex-annotate/t3.py}";
+            ExecStart = "${pythonFor pkgs}/bin/python -P ${./hex-annotate/t3.py}";
             Environment = "PATH=${
               lib.makeBinPath [
                 pkgs.systemd

@@ -27,7 +27,7 @@
                     type = "Keypress";
                     keys = [
                       "KEY_LEFTSHIFT"
-                      "KEY_LEFTMETA"
+                      "KEY_LEFTCTRL"
                       "KEY_PRINT"
                     ];
                   };

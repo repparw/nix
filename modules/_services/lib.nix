@@ -73,25 +73,25 @@ let
         ;;
     esac
   '';
-  serviceUrl =
+  serviceAddress =
     cfg: hostConfig: name:
     let
       service = cfg.definitions.${name};
-      target =
-        if service.host != cfg.hostName then
-          "${cfg.hostAddresses.${service.host}}:${toString service.port}"
-        else if
-          lib.hasAttr name hostConfig.containers && hostConfig.containers.${name}.localAddress != null
-        then
-          "${hostConfig.containers.${name}.localAddress}:${toString service.port}"
-        else
-          "127.0.0.1:${toString service.port}";
+      localAddress = hostConfig.containers.${name}.localAddress or null;
     in
-    "http://${target}";
+    if service.host != cfg.hostName then
+      cfg.hostAddresses.${service.host}
+    else if localAddress != null then
+      localAddress
+    else
+      "127.0.0.1";
+  serviceUrl =
+    cfg: hostConfig: name:
+    "http://${serviceAddress cfg hostConfig name}:${toString cfg.definitions.${name}.port}";
 
 in
 {
-  inherit serviceUrl;
+  inherit serviceAddress serviceUrl;
 
   mkDiscordNotify =
     channel:

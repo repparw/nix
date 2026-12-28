@@ -65,7 +65,7 @@
           config.modules.fleet-reboot.predicate
         ];
         text = ''
-          exec python3 ${../scripts/fleet-health-metrics.py} ${settings} "$@"
+          exec python3 -P ${../scripts/fleet-health-metrics.py} ${settings} "$@"
         '';
       };
       unit = disks: {
