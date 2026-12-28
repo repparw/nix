@@ -23,6 +23,7 @@
       den.aspects.nixos-services._.market-desk
       den.aspects.nixos-services._.hermes
       den.aspects.nixos-services._.grafana-alert-triage
+      den.aspects.nixos-services._.tasks-mcp
       den.aspects.nixos-services._.automations
       den.aspects.nixos-services._.archisteamfarm
       den.aspects.nixos-services._.paperless
@@ -81,7 +82,11 @@
           let
             monitored = lib.attrValues (
               lib.filterAttrs (
-                _: service: service.monitor && service.hostname != null && service.port != null
+                _: service:
+                service.monitor
+                && service.hostname != null
+                && service.port != null
+                && (service.healthcheck != null || !service.monitorThroughIngress)
               ) config.modules.services.definitions
             );
             fqdnsFor =
@@ -124,6 +129,12 @@
           requires = [ "sysroot-nix.mount" ];
           after = [ "sysroot-nix.mount" ];
         };
+        assertions = [
+          {
+            assertion = !(config.fileSystems ? "/nix");
+            message = "epsilon: the initrd owns the /nix bind mount; declaring fileSystems.\"/nix\" breaks GRUB path resolution.";
+          }
+        ];
 
         fileSystems = {
           "/" = {

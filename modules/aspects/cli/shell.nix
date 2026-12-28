@@ -136,10 +136,6 @@ in
             fi
 
             set -o vi
-
-            if command -v kitty >/dev/null 2>&1; then
-              alias ssh="kitten ssh"
-            fi
           '';
         };
 

@@ -1,20 +1,10 @@
 # Router infrastructure (OpenTofu)
 
-This is a **separate OpenTofu root** adopting the TP-Link Archer AX23 v2's
-DHCP reservations and port-forwarding rules into declarative management. It
-is deliberately split from the OCI stack in the parent directory:
-
-- **Separate state file** — a router mistake can never plan or destroy OCI
-  resources, and an OCI apply can never touch the router.
-- **Separate apply boundary** — `tofu plan`/`apply` here reads and manages
-  only `192.168.0.1`.
-- Different risk profile: the OCI stack manages cloud resources; this root
-  manages the device that provides the LAN everyone else lives on.
-
-Provider: [`repparw/terraform-provider-tplink`](https://github.com/repparw/terraform-provider-tplink)
-(released Python/Pyvider implementation of the SG-hardened TP-Link API). Protocol
-information and hardware verification are maintained with the provider in
-[its protocol reference](https://github.com/repparw/terraform-provider-tplink/blob/main/PROTOCOL.md).
+Use the [authoritative state](../AGENTS.md) and a trusted wired connection.
+Even a read can evict the only admin session. Coordinate access first.
+If authentication fails, stop. Repeated attempts can lock out the operator,
+especially after a firmware change. Check [provider compatibility](https://github.com/repparw/terraform-provider-tplink/blob/main/PROTOCOL.md)
+before retrying.
 
 ## What is managed
 
@@ -35,73 +25,47 @@ every plan before approval.
 
 ## Inventory
 
-The commands below that use `python -m tplink_py.inventory` must be run from the
-pinned provider checkout described in **Setup**, not from this OpenTofu root.
-
 `inventory.auto.tfvars` and `imports.tf` are **generated** from the live
 router by the provider's Python inventory tool and are gitignored — they
 contain the LAN device inventory (MACs, hostnames). Only the `.example`
 files are committed.
 
-Keep the existing private inventory and state during a provider change.
-An existing, already-adopted state needs a read-only plan, not regenerated
-imports or inventory.
-
-For a deliberate inventory reconciliation, set `TPLINK_PASSWORD` locally
-through the approved credential source on a trusted LAN connection, using the
-source checkout and environment described in **Setup** (the inventory utility
-uses `TPLINK_*` names, not `TF_VAR_*`).
-
-Generate into a _private staging directory_, never directly over the live
-`inventory.auto.tfvars` or `imports.tf`:
+Preserve state and inventory on provider changes. Missing files require
+[recovery](#state) before any adoption. For an approved reconciliation,
+use the provider checkout from [Setup](#setup) and supply `TPLINK_PASSWORD`
+privately. Even a dry run authenticates. Compare generated files in a private
+directory and copy only reviewed changes. Stop on login errors.
 
 ```sh
 umask 077
-stage="$(mktemp -d)"
-python -m tplink_py.inventory --dry-run --dir "$stage"
-python -m tplink_py.inventory --dir "$stage"
-diff -u ~/Projects/nix/infra/router/inventory.auto.tfvars "$stage/inventory.auto.tfvars" || true
-diff -u ~/Projects/nix/infra/router/imports.tf "$stage/imports.tf" || true
+if stage="$(mktemp -d)" && python -m tplink_py.inventory --dir "$stage"; then
+  diff -u ~/Projects/nix/infra/router/inventory.auto.tfvars "$stage/inventory.auto.tfvars"
+  diff -u ~/Projects/nix/infra/router/imports.tf "$stage/imports.tf"
+fi
 # Inspect every change; copy approved files manually, then remove the stage.
 ```
 
-Inventory generation logs into the router for read operations. A `--dry-run`
-prevents file writes but still requires authentication.
-Do not treat missing private files as permission for implicit initial
-adoption. Stage and separately review any desired-configuration change,
-including out-of-band edits.
-
 ## Setup
 
-The provider is pinned to release `0.1.0` from the
+The provider is pinned to release `0.2.0` from the
 [OpenTofu registry](https://search.opentofu.org/provider/repparw/tplink/latest).
 Run `tofu init` to download it and verify its signed checksums using the
 committed `.terraform.lock.hcl`. No local plugin build is needed.
 
-The release supports Linux amd64, macOS arm64, and Windows amd64;
-Linux arm64 is not supported. On NixOS the frozen Linux executable needs
+The release supports Linux amd64 and arm64, macOS arm64, and Windows amd64. On NixOS the frozen Linux executable needs
 `programs.nix-ld.enable = true`.
 
-Existing state uses the same provider address, so no `state replace-provider`
-is needed. The old Go build was also labelled `0.1.0`, but predates the
-released Python implementation. Remove custom CLI `dev_overrides` or filesystem
-mirrors for this provider and the old root-local `.terraform/` cache. Replace
-any old local-build lockfile with the committed release lockfile, then run
-`tofu init`. Review `tofu plan` before applying the implementation change.
-
-Supply `TF_VAR_router_password` through local secret inputs; never commit its
-value. Static RSA key pinning (`password_key_pin` / `auth_key_pin`) is
-deliberately not used here: the Archer AX23 v2 regenerates both pre-auth RSA
-keys on every reboot or power cycle, so they are boot-ephemeral transport keys
-rather than a persistent router identity. Run OpenTofu only from a trusted
-wired LAN connection.
+Remove development overrides and check the selected provider against the
+committed lockfile. Supply `TF_VAR_router_password` from a private source.
+The AX23 v2 regenerates both pre-authentication keys after reboot, so a key
+pin cannot establish a persistent device identity.
 
 Only inventory generation requires a source checkout and Python environment:
 
 ```sh
 git clone https://github.com/repparw/terraform-provider-tplink
 cd terraform-provider-tplink
-git checkout v0.1.0
+git checkout v0.2.0
 python -m venv .venv
 . .venv/bin/activate
 pip install ./python
@@ -109,33 +73,27 @@ pip install ./python
 
 ## Read-only validation and future imports
 
-For an existing, already-adopted state, take a local backup of
-`terraform.tfstate` and `inventory.auto.tfvars` using Alpha's documented
-procedure. Remove any obsolete local Go provider override or cache, then
-initialize the released provider and require a zero-change plan:
+Before validating a provider change, [back up the private files](#state).
+Require a clean plan. Start with a single firmware read and stop on error
+before allowing the full graph to authenticate.
 
 ```sh
-cd ~/Projects/nix/infra/router
-# Supply TF_VAR_router_password through local secret inputs.
-tofu init
-tofu providers schema -json > /dev/null
-tofu plan -detailed-exitcode
+cd ~/Projects/nix/infra/router &&
+  tofu init -lockfile=readonly &&
+  tofu plan -input=false -target=data.tplink_firmware.current &&
+  tofu plan -detailed-exitcode
 ```
 
-Exit code 0 means no changes; 1 means an error; 2 means proposed changes.
-Do not apply a nonzero plan, replace state addresses, or regenerate the
-private inventory as part of provider validation. Confirm the signed registry
-provider is selected, not an old local Go executable.
-
-A _separate, explicitly approved_ import of new router entries may follow
-later. Stage and inspect inventory first, then create and inspect a saved
-plan rather than running an unreviewed `tofu apply`:
+Exit 1 indicates an error and 2 indicates proposed changes. Investigate
+either before proceeding. For a separately approved import, review the saved
+plan privately. It can contain the router password.
 
 ```sh
-cd ~/Projects/nix/infra/router
-tofu plan -out=import-review.tfplan
-tofu show import-review.tfplan
-tofu show -json import-review.tfplan | jq -e '
+cd ~/Projects/nix/infra/router &&
+  tofu plan -out=import-review.tfplan &&
+  tofu show import-review.tfplan &&
+  tofu show -json import-review.tfplan | jq -e '
+  any(.resource_changes[]?; .change.importing != null) and
   all(.resource_changes[]?;
     .mode != "managed" or
     (.change.actions == ["no-op"] and .previous_address == null)
@@ -146,16 +104,12 @@ tofu show -json import-review.tfplan | jq -e '
 # tofu apply import-review.tfplan
 ```
 
-The machine-readable check rejects creates, updates, deletes, replacements,
-and moves of managed resources. It is a guard, not authorization: inspect
-the import identities and the entire plan. An approved import reads router
-configuration and updates local OpenTofu state. It must not create or
-modify router rows. Apply the exact reviewed plan, not a new implicit plan.
-Saved plans can contain sensitive data and are gitignored (`*.tfplan`).
+Verify each import identity manually. The check rules out managed writes
+and moves but cannot tell whether the intended devices were selected.
 
 ## Destructive-operation audit
 
-What a plan/apply here can and cannot do:
+Review every proposed change against [the declared resources](router.tf).
 
 - **Cannot normally** delete an existing reservation or port forward
   while its `prevent_destroy` resource block remains configured.
@@ -165,73 +119,29 @@ What a plan/apply here can and cannot do:
   no resource in this root references them.
 - **Can** evict an interactive web-UI session when logging in (the router
   allows exactly one admin login).
-  Roughly 12 failed logins trigger a ~2 h lockout — the provider never
-  retries failed logins.
-- **Can** update a reservation or forward in place (IP, ports, protocol,
-  enabled, hostname — see the device-name caveat below). Updates are
-  verified by read-back after the write.
-- **Cannot** replace a row while `prevent_destroy` is in force: changing a
-  reservation MAC or a forward's name requires a replacement with a destroy
-  step, so the plan fails. To authorize such a replacement, explicitly remove
-  the safeguard and review the full plan. Once protection is removed, the old
-  mapping may be deleted before its replacement succeeds; a failed apply could
-  leave the device without its reserved IP or the forward unavailable.
+  Stop on the first login error, including during read-only operations.
 
-Deliberate removal or identity replacement is an explicit three-step process:
-
-1. Remove the entry from `inventory.auto.tfvars`, then run `tofu plan` —
-   it must fail with `prevent_destroy`.
-2. Only for the specifically approved operation, temporarily remove the
-   applicable `prevent_destroy` safeguard from `router.tf`. Save a plan
-   with `tofu plan -out=reviewed.tfplan` and inspect the full output with
-   `tofu show reviewed.tfplan`. Verify the exact rows and all actions.
-3. Only after separate explicit authorization, run
-   `tofu apply reviewed.tfplan`, then restore `prevent_destroy` at once.
-   Do not replan with a plain `tofu apply` after reviewing a saved plan.
+Changing a reservation MAC or a forward name can delete the old mapping
+before its replacement succeeds. For an intentional removal, first confirm
+that the plan fails with `prevent_destroy`. Only with approval for those
+specific rows, temporarily lift the guard in [router.tf](router.tf).
+Save the plan with `tofu plan -out=reviewed.tfplan` and inspect every action
+with `tofu show reviewed.tfplan`. Get separate approval to apply that exact
+plan with `tofu apply reviewed.tfplan`. Restore the guard immediately.
 
 ## State
-
-Local state (`terraform.tfstate`, gitignored, 0600 via umask of the tool)
-contains MACs, hostnames, and LAN IP addresses — device inventory, no
-credentials (the password lives only in `TF_VAR_router_password`).
 
 After an apply, import, or inventory edit, follow the
 [Alpha state backup procedure](../../docs/runbooks/host-recovery.md#restore-the-opentofu-state).
 Check the Restic archive for `infra/router/terraform.tfstate` and, when present,
 `infra/router/inventory.auto.tfvars`. The inventory can contain unapplied edits
 that neither Git nor the router can recover.
-Re-running the Python inventory generator and imports is a recovery fallback,
-not an automatic migration step. It can silently adopt out-of-band drift, so
-stage and compare results against the last trusted inventory first.
+Only regenerate inventory if recovery fails. Compare it with the last trusted
+copy before accepting changes made outside OpenTofu.
 
 ## Reservation device names are client-controlled
 
-The AX23 v2 derives a reservation's device-name fields (`hostname` and
-`comment`) from the connected client's DHCP hostname. For an online device,
-both insert and update read back with the device-reported name, so a custom
-label in `inventory.auto.tfvars` never reaches the router: the apply fails
-with the provider's "inconsistent result after apply" guard (the MAC→IP
-mapping itself is written and stays correct; the failed resource may need
-`tofu untaint`). To rename a device, change the DHCP hostname the device
-itself reports and let it reconnect — the router row, tofu state, and a
-subsequent plan converge without a write. Rows created for offline or
-unknown devices keep the name they were created with.
-
-## Reviewing drift
-
-`tofu plan` re-reads the router. Because the inventory was generated from
-the live rows, any diff means someone changed the router out of band (web
-UI, Tether app, firmware upgrade) or the provider changed behavior.
-Investigate before adopting: approved console edits should first be
-regenerated into a private staging directory, reviewed against
-`inventory.auto.tfvars`, and copied manually; mistaken console edits should
-be reverted on the router.
-
-## Firmware upgrades
-
-TP-Link has changed the router API's auth scheme between firmware
-generations before (classic → SG-hardened → simplified). After any firmware
-upgrade, run `tofu plan` and expect possible provider breakage; the
-provider fails with a clear authentication error rather than retrying
-(lockout safety). Update `terraform-provider-tplink` first, plan, and only
-then consider apply.
+For connected clients, the router reads back the DHCP hostname. A custom
+label can produce an inconsistent result even after the MAC-to-IP mapping
+was written. Inspect the mapping and state before retrying. Change the
+hostname on the client, reconnect and check the next plan.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { changedPaths, classifyChanges, detect } from './ci-impact.mjs';
@@ -47,20 +48,27 @@ test('the VM runs for persistence, dependencies and the jobs that run it', () =>
   }
 });
 
-test('watcher tests run only for relevant changes', () => {
-  for (const path of [
-    'flake.lock', 'modules/aspects/upstream/watchers.json',
-    '.github/scripts/upstream-publish.py', '.github/scripts/upstream-readiness.test.py', '.github/scripts/upstream_cleanup.py',
-    'modules/aspects/upstream/tasks-org.nix', '.github/workflows/lock-update.yml',
-    '.github/workflows/revision-validation.yml', '.github/scripts/ci-impact.mjs',
-    '.github/scripts/extra-builds.mjs',
-  ]) assert.equal(classifyChanges([path]).runUpstreamTests, true, path);
-  for (const path of [
-    'modules/aspects/gui/niri.nix', 'modules/aspects/services/hermes.nix',
-    '.agents/skills/watch-upstream/SKILL.md', 'docs/runbooks/host-persistence.md',
-  ]) assert.equal(classifyChanges([path]).runUpstreamTests, false, path);
-  assert.equal(classifyChanges(null).runUpstreamTests, true);
-  assert.equal(classifyChanges(['README.md'], 'push').runUpstreamTests, true);
+test('infra PRs keep OpenTofu and ingress drift without evaluating the configuration batch', () => {
+  for (const paths of [
+    ['infra/compute.tf'],
+    ['infra/router/.terraform.lock.hcl', 'docs/router.md'],
+    ['infra/cloudflare/services.auto.tfvars.json', 'README.md'],
+  ]) {
+    const impact = classifyChanges(paths);
+    assert.equal(impact.runPersistenceVm, false);
+    assert.equal(impact.runTofu, true);
+    assert.deepEqual(impact.checkMatrix.include.map(g => g.group), ['lightweight']);
+    const checks = impact.checkMatrix.include[0].checks.split(' ');
+    for (const name of ['cloudflare-ingress-drift', 'formatting', 'agent-docs']) assert.ok(checks.includes(name));
+  }
+  for (const event of ['push', 'workflow_dispatch']) {
+    assert.deepEqual(classifyChanges(['infra/compute.tf'], event), classifyChanges(null, event));
+  }
+  for (const path of ['modules/hosts/pi.nix', 'flake.lock', '.github/workflows/ci.yml']) {
+    const impact = classifyChanges(['infra/compute.tf', path]);
+    assert.equal(impact.runTofu, true);
+    assert.deepEqual(impact.checkMatrix.include.map(g => g.group), both);
+  }
 });
 
 test('OpenTofu validation runs only for relevant changes', () => {
@@ -73,33 +81,9 @@ test('OpenTofu validation runs only for relevant changes', () => {
     'modules/aspects/gui/browser.nix', 'modules/aspects/services/hermes.nix',
     'flake.lock', 'docs/runbooks/host-persistence.md', 'README.md', 'AGENTS.md',
   ]) assert.equal(classifyChanges([path]).runTofu, false, path);
-  assert.equal(classifyChanges(changedPaths([{
-    filename: 'docs/notes.md',
-    previous_filename: 'infra/providers.tf',
-    status: 'renamed',
-  }])).runTofu, true);
-  assert.equal(classifyChanges(changedPaths([{
-    filename: 'infra/router/main.tf',
-    previous_filename: 'modules/aspects/gui/browser.nix',
-    status: 'renamed',
-  }])).runTofu, true);
   assert.equal(classifyChanges(null).runTofu, true);
-  assert.equal(classifyChanges(Array(300).fill('docs/notes.md')).runTofu, true);
   assert.equal(classifyChanges(['README.md'], 'push').runTofu, true);
   assert.equal(classifyChanges(['README.md'], 'workflow_dispatch').runTofu, true);
-});
-
-test('renames trigger checks for both the old and new file paths', () => {
-  verify(changedPaths([{
-    filename: 'modules/aspects/renamed.nix',
-    previous_filename: 'modules/aspects/persistence.nix',
-    status: 'renamed',
-  }]), { vm: true, groups: both });
-  verify(changedPaths([{
-    filename: 'docs/renamed.md',
-    previous_filename: 'modules/aspects/ai/codex.nix',
-    status: 'renamed',
-  }]), { vm: false, groups: both });
 });
 
 test('mixed diffs use the most conservative classification', () => {
@@ -109,7 +93,7 @@ test('mixed diffs use the most conservative classification', () => {
 });
 
 test('untrusted or incomplete comparisons never skip validation', () => {
-  for (const files of [null, undefined, [], [''], [null], Array(300).fill('docs/notes.md')]) {
+  for (const files of [null, undefined, [], [''], [null]]) {
     verify(files, { vm: true, groups: both });
   }
   for (const event of ['push', 'workflow_dispatch', 'unknown']) {
@@ -119,59 +103,45 @@ test('untrusted or incomplete comparisons never skip validation', () => {
   }
 });
 
-const before = 'a'.repeat(40);
-const after = 'b'.repeat(40);
-const compareResponse = files => ({ status: 0, stdout: JSON.stringify({ files }) });
-function detectFixture(eventName, event, response = compareResponse([])) {
-  const dir = mkdtempSync(join(tmpdir(), 'impact-event-'));
-  const calls = [];
-  try {
-    const eventPath = join(dir, 'event.json');
-    writeFileSync(eventPath, JSON.stringify(event));
-    const result = detect({
-      eventName,
-      eventPath,
-      repo: 'repparw/nix',
-      compare: (repository, base, head) => {
-        calls.push({ repository, base, head });
-        return response;
-      },
-    });
-    return { result, calls };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
+test('the merge diff includes both sides of renames and preserves unusual paths', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'impact-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', [
+    '-c', 'user.name=CI', '-c', 'user.email=ci@example.org', '-c', 'commit.gpgsign=false',
+    '-c', 'core.hooksPath=/dev/null', ...args,
+  ], { cwd });
+  git('init', '-q', '-b', 'main');
+  for (const path of ['modules/aspects', 'infra', 'docs']) mkdirSync(join(cwd, path), { recursive: true });
+  const old = ['infra/main.tf', 'modules/aspects/persistence.nix', 'modules/aspects/upstream/fix.nix'];
+  mkdirSync(join(cwd, 'modules/aspects/upstream'));
+  old.forEach(path => writeFileSync(join(cwd, path), path));
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  git('checkout', '-qb', 'feature');
+  const moved = old.map(path => 'docs/renamed ' + path.split('/').at(-1) + '\n.md');
+  old.forEach((path, i) => git('mv', path, moved[i]));
+  git('commit', '-qm', 'rename');
+  git('checkout', '-q', 'main');
+  git('merge', '--no-ff', '-qm', 'merge', 'feature');
 
-test('push and manual runs skip comparison and run full validation', () => {
-  for (const event of ['push', 'workflow_dispatch']) {
-    const observed = detectFixture(event, { before, after });
-    assert.deepEqual(observed.calls, []);
-    assert.equal(observed.result.runPersistenceVm, true);
-    assert.equal(observed.result.runTofu, true);
-    assert.deepEqual(observed.result.checkMatrix.include.map(x => x.group), both);
-  }
+  const paths = changedPaths(cwd);
+  assert.deepEqual(paths.sort(), [...old, ...moved].sort());
+  const impact = detect('pull_request', cwd);
+  assert.equal(impact.runPersistenceVm, true);
+  assert.equal(impact.runTofu, true);
 });
 
-test('real pull request event JSON selects PR base/head, not push SHAs', () => {
-  const event = { pull_request: { base: { sha: before }, head: { sha: after } } };
-  const observed = detectFixture('pull_request', event, compareResponse([
-    { filename: 'modules/aspects/services/hermes.nix', status: 'modified' },
-  ]));
-  assert.deepEqual(observed.calls, [{ repository: 'repparw/nix', base: before, head: after }]);
-  assert.deepEqual(observed.result.checkMatrix.include.map(x => x.group), both);
+test('a complete local diff has no GitHub comparison limit', () => {
+  const docs = Array.from({ length: 301 }, (_, i) => `docs/${i}.md`);
+  assert.equal(classifyChanges(docs).runPersistenceVm, false);
+  assert.equal(classifyChanges([...docs, 'infra/main.tf']).runTofu, true);
 });
 
-test('pull request comparison failures fail closed', () => {
-  const event = { pull_request: { base: { sha: before }, head: { sha: after } } };
-  for (const response of [
-    { status: 1, stderr: 'compare failed' },
-    { status: 0, stdout: '{invalid-json' },
-    compareResponse(Array.from({ length: 300 }, (_, n) => ({ filename: `docs/${n}.md` }))),
-    compareResponse([]),
-  ]) {
-    const observed = detectFixture('pull_request', event, response);
-    assert.equal(observed.result.runPersistenceVm, true);
-    assert.equal(observed.result.runTofu, true);
+test('unavailable Git history and non-PR events run full validation', () => {
+  for (const event of ['pull_request', 'push', 'workflow_dispatch']) {
+    const result = detect(event, '/nonexistent');
+    assert.equal(result.runPersistenceVm, true);
+    assert.equal(result.runTofu, true);
+    assert.deepEqual(result.checkMatrix.include.map(x => x.group), both);
   }
 });

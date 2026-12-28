@@ -9,64 +9,27 @@ tags: [runbook, recovery, backups, deployments, pi, alpha, epsilon]
 
 # Fleet failure and recovery constraints
 
-Normal operations belong in the [fleet-operations skill](../../.agents/skills/fleet-operations/SKILL.md).
-Implementation belongs in [auto-upgrade.nix](../../modules/aspects/auto-upgrade.nix)
-and the owning Nix modules. This page records failure semantics that cannot
-safely be inferred from a successful exit code or a Nix generation.
-
-## Failed units and health
-
-Failed units are reported from live systemd state (`systemctl list-units --state=failed`);
-historical failure tracking across reboots lives in Grafana. A missing backup
-success stamp (`/var/lib/fleet-unit-state/.success/restic-backups-offsite.service`)
-means the job has never been observed succeeding, not that it is healthy.
-
-Missing telemetry and unreachable hosts are _unknown_, not green. Consult
-[monitoring](monitoring.md) before deciding an alert has been resolved.
+Use the [fleet operations skill](../../.agents/skills/fleet-operations/SKILL.md)
+for routine commands. Treat missing or stale [telemetry](monitoring.md) as unknown.
 
 ## Offsite backup coverage and consistency
 
-A successful Restic upload does not guarantee a complete application restore.
-Failed or degraded exports must not allow retention pruning. Earlier complete
-Restic snapshots remain available even when an export fails.
-
-Alpha uses a read-only Btrfs snapshot so SQLite databases and their WAL files
-come from the same point in time. See [host recovery](host-recovery.md) for
-archive paths and SQLite recovery. Helium coverage includes bookmarks and
-sessions. Expect to sign in to websites again after restoring Helium.
-
-The Nix configuration and export scripts define backup selection and behavior.
-Use [host recovery](host-recovery.md) and
-[service restoration](restore-service-backups.md) to recover data.
+A successful upload can contain an incomplete export. Check the export report
+for the same run before pruning. If it is missing, stale or degraded on a host
+with exports, preserve the last complete snapshot. Verify the affected
+[service data](restore-service-backups.md) in isolation before replacing anything.
 
 ## Host auto-upgrade
 
-Hosts trust the `deploy` branch. Only CI should advance it to a validated
-commit on `main`. Promotion does not wait for Cachix because `main-packages`
-runs asynchronously on path-filtered pushes to `main`. A cache miss can make
-a host build locally.
-
-A failed activation or `sshd`/`tailscaled` health check triggers live-switch
-rollback. Investigate application failures separately.
-
-Inspect a host's upgrade log after a failure:
-
-```sh
-journalctl -u nixos-upgrade -b --no-pager
-```
-
-The [verification skill](../../.agents/skills/verify-fleet-change/SKILL.md)
-does not change live hosts.
+Only CI should advance `deploy` to a validated revision. A host can build
+locally while [prebuilds](main-package-prebuilds.md) are still running.
+After a failed switch, check `journalctl -u nixos-upgrade -b` and the active
+revision. [Rollback](../../modules/aspects/auto-upgrade.nix) protects remote
+access. Verify application health separately, even if activation succeeded.
 
 ## Storage and firmware safeguards
 
-Pi's generation cleanup protects active, selected and controller-rooted
-rollback systems. Use `pi-generation-retention plan` before an authorized
-cleanup, not `nix-collect-garbage -d`, which bypasses that policy.
-An interrupted Btrfs balance can continue in the kernel; inspect the device
-before retrying.
-
-Firmware updates and storage repartitioning are separate maintenance
-operations. A NixOS generation rollback cannot repair a missing filesystem
-or an unbootable initrd. Preserve a tested console/rescue path and follow
-[host persistence](host-persistence.md) before modifying storage.
+Preserve known bootable generations before cleanup. An interrupted Btrfs
+balance can continue in the kernel. Check `btrfs balance status` on the
+affected filesystem before retrying. Arrange [rescue access](host-persistence.md)
+before changing storage or firmware. Generation rollback cannot fix either.

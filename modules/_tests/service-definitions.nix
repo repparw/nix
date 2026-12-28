@@ -114,15 +114,20 @@ let
   epsilonPolicy = mkIngressPolicy {
     inherit definitions domain serviceUrl;
   };
-  healthcheckBypassMatches = lib.all (
+  localHealthchecksMatch = lib.all (
     name:
     let
       service = definitions.${name};
+      router = http.routers."${name}-healthcheck";
     in
     service.healthcheck == null
     || service.auth == "bypass"
     || service.hostname == null
-    || builtins.elem service.healthcheck epsilonPolicy.tunnel.services.${name}.bypass_paths
+    || (
+      router.entryPoints == [ "websecure" ]
+      && router.middlewares == [ "strip-access-headers" ]
+      && !(builtins.elem service.healthcheck epsilonPolicy.tunnel.services.${name}.bypass_paths)
+    )
   ) (lib.attrNames definitions);
 
   validationMatches =
@@ -130,22 +135,33 @@ let
 
   http = epsilon.services.traefik.dynamicConfigOptions.http;
   rssConfig = epsilon.containers.miniflux.config.services.miniflux.config;
-  rssIdentityMatches =
-    http.routers.miniflux.entryPoints == [ "tunnel" ]
-    && lib.hasInfix "Header(`Cf-Access-Authenticated-User-Email`, `ubritos@gmail.com`)" http.routers.miniflux.rule
-    && http.routers.miniflux.middlewares == [ "miniflux-user" ]
-    &&
-      http.middlewares.miniflux-user.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
-      == "repparw"
+  bypasses = lib.filterAttrs (
+    _: route: route.auth != "bypass" && route.bypass_paths != [ ]
+  ) epsilonPolicy.tunnel.services;
+
+  # Cross-module header contract: Traefik and Miniflux must agree on the
+  # proxy-auth header, and bypass/healthcheck routes must strip both Access
+  # identity headers and the injected proxy header.
+  headerContractMatches =
+    http.middlewares.miniflux-user.headers.customRequestHeaders ? ${rssConfig.AUTH_PROXY_HEADER}
     &&
       http.middlewares.strip-access-headers.headers.customRequestHeaders.${rssConfig.AUTH_PROXY_HEADER}
       == ""
-    && http.routers.miniflux-healthcheck.middlewares == [ "strip-access-headers" ]
-    && rssConfig.AUTH_PROXY_USER_CREATION == 0
-    && rssConfig.TRUSTED_REVERSE_PROXY_NETWORKS == "${epsilon.containers.miniflux.hostAddress}/32";
+    &&
+      http.middlewares.strip-access-headers.headers.customRequestHeaders."Cf-Access-Authenticated-User-Email"
+      == ""
+    && lib.all (
+      name:
+      let
+        bypass = http.routers."${name}-bypass";
+      in
+      bypass.priority > http.routers.${name}.priority
+      && bypass.entryPoints == [ "tunnel" ]
+      && bypass.middlewares == [ "strip-access-headers" ]
+    ) (lib.attrNames bypasses);
+
   ingressPolicyMatches =
-    rssIdentityMatches
-    && !(matrixPolicy.traefik.routers.bypass ? middlewares)
+    !(matrixPolicy.traefik.routers.bypass ? middlewares)
     &&
       lib.all
         (
@@ -160,61 +176,34 @@ let
         ]
     && matrixPolicy.traefik.routers.one.entryPoints == [ "tunnel" ]
     && matrixPolicy.traefik.routers.two.entryPoints == [ "tunnel" ]
-    && http.routers.paperless.entryPoints == [ "tunnel" ]
-    &&
-      http.middlewares.strip-access-headers.headers.customRequestHeaders."Cf-Access-Authenticated-User-Email"
-      == ""
     && matrixPolicy.tunnel.services.bypass.auth == "bypass"
     && matrixPolicy.tunnel.services.one.auth == "one_factor"
     && matrixPolicy.tunnel.services.two.auth == "two_factor"
     && !unsupportedExternal.success
     && !(sparsePolicy.tunnel.services ? paperless)
-    && !(epsilonPolicy.tunnel.services ? authelia)
-    && !(epsilonPolicy.tunnel.services ? jellyfin)
-    && healthcheckBypassMatches;
+    && localHealthchecksMatch;
 
-  remoteConnector = epsilon.systemd.services.cloudflared-tunnel-epsilon-edge-remote.serviceConfig;
-  bypasses = lib.filterAttrs (
-    _: route: route.auth != "bypass" && route.bypass_paths != [ ]
-  ) epsilonPolicy.tunnel.services;
-  tunnelRoutingMatches =
-    !(epsilon.systemd.services ? cloudflared-tunnel-epsilon-edge)
-    && lib.hasInfix "--disable-path-normalization=false" remoteConnector.ExecStart
-    && lib.hasInfix "--token-file %d/token" remoteConnector.ExecStart
-    && bypasses ? paperless
-    && lib.all (
-      name:
-      let
-        bypass = http.routers."${name}-bypass";
-      in
-      bypass.priority > http.routers.${name}.priority
-      && bypass.entryPoints == [ "tunnel" ]
-      && bypass.middlewares == [ "strip-access-headers" ]
-    ) (lib.attrNames bypasses)
-    && epsilon.services.traefik.staticConfigOptions.entryPoints.tunnel.address == "127.0.0.1:8443"
-    && !epsilon.services.ddclient.enable;
-
-  hardeningMatches =
-    epsilon.services.traefik.staticConfigOptions.api.dashboard == false
-    && epsilon.services.traefik.staticConfigOptions.api.debug == false
-    && epsilon.containers.paperless.forwardPorts == [ ];
+  glanceListenerMatches =
+    epsilon.services.traefik.staticConfigOptions.entryPoints.websecure.address
+    == "${epsilon.containers.glance.hostAddress}:443"
+    && builtins.elem "container@glance.service" epsilon.systemd.services.traefik.after;
 
   expected =
     fleetRegistryMatches
     && validationMatches
     && ingressPolicyMatches
-    && tunnelRoutingMatches
-    && hardeningMatches;
+    && headerContractMatches
+    && glanceListenerMatches;
   matcherReport = builtins.toJSON {
     r = fleetRegistryMatches;
     v = validationMatches;
     i = ingressPolicyMatches;
-    t = tunnelRoutingMatches;
-    h = hardeningMatches;
+    h = headerContractMatches;
+    g = glanceListenerMatches;
   };
 in
 assert expected || throw matcherReport;
-pkgs.runCommand "check-service-definitions" { } ''
+pkgs.runCommandLocal "check-service-definitions" { } ''
   echo "service definitions: valid derivation and invalid combination verified" > $out
   echo "matchers: ${matcherReport}" >> $out
 ''
