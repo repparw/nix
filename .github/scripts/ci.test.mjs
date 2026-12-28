@@ -68,12 +68,16 @@ echo "build output $*"
 
 test('the full matrix builds each check once and leaves the VM to its own job', () => {
   const { checkMatrix } = classifyChanges(null);
-  const checks = [...checkMatrix.include[0].checks.split(' '), 'alpha', 'pi', 'epsilon', 'new-check'];
+  const hostChecks = ['alpha', 'pi', 'epsilon', 'cloudflare-ingress-drift', 'home-state-backup'];
+  const checks = [...checkMatrix.include[0].checks.split(' '), ...hostChecks, 'new-check'];
   const built = checkMatrix.include.flatMap(group => {
     const result = runChecks(group.checks, [...checks, 'host-persistence-vm']);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.calls.trim().split('\n').length, 1);
     const names = [...result.calls.matchAll(/\.#checks\.x86_64-linux\.([a-z0-9-]+)/g)].map(m => m[1]);
+    if (group.group === 'configuration') {
+      for (const name of hostChecks) assert.ok(names.includes(name), name);
+    }
     const summary = result.summary.trim().split('\n');
     assert.deepEqual(summary.slice(0, -1), names.map(name => name + ': success'));
     assert.match(summary.at(-1), /^batch: success \(\d+s\)$/);
