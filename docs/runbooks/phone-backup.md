@@ -1,7 +1,7 @@
 ---
 type: Runbook
 title: Rehearse and recover an encrypted S23 export
-description: Test the Pi inbox, enroll a synthetic sender after approval and recover without the phone.
+description: Test the Pi inbox, enroll a restricted sender after approval and recover without the phone.
 when: Before enabling the pilot or recovering an S23 export.
 resource: modules/aspects/phone-backup.nix
 tags: [runbook, recovery, backups, pi]
@@ -10,9 +10,12 @@ tags: [runbook, recovery, backups, pi]
 # Rehearse and recover an encrypted S23 export
 
 The [Pi aspect](../../modules/aspects/phone-backup.nix) defaults to disabled.
-The pilot covers synthetic exports only. Keep real app data, signing keys,
-usage history, photos and media out of it. It cannot read private Android
-storage or establish AWS, Google or Samsung restore coverage.
+Pi opts in with a dedicated public key. Start with a synthetic canary.
+The first real export is a list of installed package IDs, without app data.
+Use a separate empty directory and add only individually approved native
+exports after testing their import. Never copy a parent backup directory,
+signing keys, usage history, photos or media. This cannot read private
+Android storage or establish AWS, Google or Samsung restore coverage.
 
 ## Rehearse locally
 
@@ -61,10 +64,23 @@ snapshots from the same day. The drill makes no provider or Android calls.
    the Nix store, logs and shared storage. Only `phone-profile/upload.pub`
    goes to Pi. Use a fresh key and crypt profile for each enrollment. Keep old
    recovery profiles while their snapshots exist.
+
+   For this enrollment, recover the dated `recovery.conf.age` from Alpha's
+   `Documents/PhoneBackup-Recovery` or its [host backup](host-recovery.md).
+   Use the rescue identity from that procedure on private temporary storage.
+   The separate sender archive is unnecessary for recovery.
+
+   ```sh
+   umask 077
+   age -d -i "$identity" -o "$PWD/recovery.conf" "$recovery_envelope"
+   export RECOVERY_CONFIG="$PWD/recovery.conf"
+   ```
+
 4. After approval, set `modules.phoneBackup.publicKeyFile` in Pi's NixOS config
    to a Nix path containing **only** that dedicated public key. Review and deploy
-   through the fleet procedure. No extra SSH port is needed. Verify tailnet access
-   and DNS from the intended client. Expect the mount to be unavailable until
+   through the fleet procedure. Require a successful build of the promoted
+   Pi revision before switching. No extra SSH port is needed. Verify the
+   pinned tailnet address from the intended client. Expect no mount until
    provisioning. In a root shell on Pi run the following once.
 
    ```sh
@@ -128,12 +144,14 @@ import rehearsal. Do not reset the phone.
 
 ## Android acceptance and rollback
 
-Before enrolling any device, verify an existing client's key pinning, private
+Before scheduling any device, verify an existing client's key pinning, private
 key storage, scoped source access, copy mode, unmetered network behavior,
 charging constraint, reboot scheduling and offline retries with synthetic
 files. Round Sync's scheduled copy alone does not establish these guarantees.
-If any fail, keep the pilot manual. Inventory native exports and test each
-import separately before considering personal data.
+If any fail, keep the pilot manual. Record the capture time and digest
+outside the inbox. For each offsite snapshot, compare both the updated
+canary and the package list against those records. A new canary cannot prove
+a particular app generated a new export.
 
 For rollback, pause the sender. End any existing upload session and stop
 `srv-phone.mount`. The chroot is now absent. Before rebooting, revoke access
