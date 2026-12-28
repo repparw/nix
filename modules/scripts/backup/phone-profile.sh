@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Generate new, independent synthetic pilot credentials on a trusted machine.
+# Generate new, independent upload and recovery credentials on a trusted machine.
 set -euo pipefail
 set -C
 umask 077
