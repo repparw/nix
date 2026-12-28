@@ -169,7 +169,7 @@ async def serve(bridge, path):
 async def authorize(origin, link):
     if not link.startswith(origin + "/"):
         raise ValueError("Expected local T3 sign-in")
-    # Don't switch windows or record a sign-in page when Ctrl+Print starts a capture.
+    # Don't switch windows or record a sign-in page when a shortcut starts a capture.
     notice = await asyncio.create_subprocess_exec(
         "notify-send",
         "--app-name=Hex",
