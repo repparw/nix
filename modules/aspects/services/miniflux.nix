@@ -216,7 +216,7 @@ in
     { pkgs, ... }:
     {
       checks.miniflux-stylix-theme =
-        pkgs.runCommand "check-miniflux-stylix-theme"
+        pkgs.runCommandLocal "check-miniflux-stylix-theme"
           {
             nativeBuildInputs = [
               pkgs.gnugrep

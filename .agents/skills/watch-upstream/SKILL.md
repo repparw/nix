@@ -1,27 +1,26 @@
 ---
 name: watch-upstream
-description: "Add, track or retire a temporary workaround for a fix missing from a pinned Nix flake input."
+description: "Add, audit or retire temporary workarounds for fixes missing from pinned Nix flake inputs."
 ---
 
-# Track an upstream fix
+# Maintain upstream workarounds
 
-Confirm the gap at the locked revision. When possible, let Nix select the fallback
-by checking packages on `prev` or probing upstream options without the backport.
+Check the exact locked input. For packaged fixes, inspect the source selected
+by the pinned package. A merged PR or an inactive fallback alone cannot
+establish that the fix shipped.
 
-Register only fixes safe to remove automatically. Each [watcher](../../../modules/aspects/upstream/watchers.json)
-authorizes deletion of `modules/aspects/upstream/<watcher>.nix`. Keep the workaround
-and its rationale there. Keep permanent behavior in the owning aspect.
+Keep each workaround in one [upstream module](../../../modules/aspects/upstream/)
+with its rationale and upstream reference. Keep permanent behavior and
+regression checks in the owning aspect.
 
-Record `input`. For a PR against that input, add `repo` and `pr`. Use a
-[custom detector](../../../.github/scripts/upstream-readiness.py) only when
-PR ancestry cannot establish readiness. Leave cleanup pending until
-the pinned source contains the fix.
+Let Nix select the fallback when possible. Check packages on `prev`, probe
+upstream options without the backport, or compare against the first release
+known to contain the fix. Recheck version-specific patches when the pin moves.
 
 [Verify](../verify-fleet-change/SKILL.md) the affected behavior with the workaround.
-In a disposable checkout remove only its module and repeat the probe. If the fixed
-pin is unavailable, report what still needs testing. A clean evaluation alone
-cannot establish equivalent behavior.
+In a disposable checkout, remove only that module and repeat the probe.
+A successful build alone cannot prove a runtime fix.
 
-For a [cleanup PR](../../../.github/scripts/upstream-publish.py), check the exact
-deletion and CI on the current head. Preserve reviewer edits and leave unexpected
-diffs for manual review.
+For a cleanup audit, start from current main and check each module independently.
+Keep uncertain cases and report the missing evidence. Limit cleanup PRs to
+verified deletions, preserve reviewer edits and check CI on the current head.

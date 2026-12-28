@@ -6,7 +6,7 @@
   den.aspects.obsidian = {
     includes = [ den.aspects.rclone ];
 
-    provides.to-hosts.nixos =
+    nixos =
       { config, ... }:
       {
         sops.secrets.rcloneObsidianCrypt = {

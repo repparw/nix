@@ -28,7 +28,7 @@
               "--select-1"
               "--reverse"
               "--height 50%"
-              "--inline-info"
+              "--info=inline"
               "--scheme=history"
             ];
             defaultCommand = "fd --type f --hidden --follow --exclude .git";
@@ -81,6 +81,7 @@
                 prune = true;
                 pruneTags = true;
                 all = true;
+                parallel = 0;
               };
 
               rerere = {

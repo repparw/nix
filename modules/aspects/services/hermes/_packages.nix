@@ -23,7 +23,7 @@ let
         '';
       };
       check =
-        pkgs.runCommand "check-hermes-${name}-triage"
+        pkgs.runCommandLocal "check-hermes-${name}-triage"
           {
             nativeBuildInputs = [ pkgs.python3 ];
           }
@@ -40,11 +40,6 @@ let
   alertSource = pkgs.writeText "grafana-alert-triage.py" (builtins.readFile ./alert/triage.py);
 in
 {
-  crash = mkEventIngest {
-    name = "crash";
-    dir = ./crash;
-  };
-
   package = mkEventIngest {
     name = "package";
     dir = ./package;
@@ -58,11 +53,11 @@ in
       name = "grafana-alert-triage";
       runtimeInputs = [ pkgs.python3 ];
       text = ''
-        exec python3 ${alertSource} "$@"
+        exec python3 -P ${alertSource} "$@"
       '';
     };
     check =
-      pkgs.runCommand "check-grafana-alert-triage"
+      pkgs.runCommandLocal "check-grafana-alert-triage"
         {
           nativeBuildInputs = [ pkgs.python3 ];
         }
