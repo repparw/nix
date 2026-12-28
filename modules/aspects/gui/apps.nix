@@ -1,5 +1,4 @@
 {
-  lib,
   ...
 }:
 {
@@ -16,10 +15,16 @@
     homeManager =
       {
         config,
+        lib,
         pkgs,
         ...
       }:
       let
+        tools = {
+          "@mosh@" = lib.getExe' pkgs.mosh "mosh";
+          "@nvim@" = lib.getExe config.programs.neovim.finalPackage;
+          "@terminalExec@" = lib.getExe pkgs.xdg-terminal-exec;
+        };
         vscodeOpen =
           pkgs.writers.writePython3Bin "vscode-open"
             {
@@ -30,18 +35,9 @@
               ];
             }
             (
-              builtins.replaceStrings
-                [
-                  "@mosh@"
-                  "@nvim@"
-                  "@terminalExec@"
-                ]
-                [
-                  (lib.getExe' pkgs.mosh "mosh")
-                  (lib.getExe config.programs.neovim.finalPackage)
-                  (lib.getExe pkgs.xdg-terminal-exec)
-                ]
-                (builtins.readFile ./vscode_open.py)
+              builtins.replaceStrings (builtins.attrNames tools) (builtins.attrValues tools) (
+                builtins.readFile ./vscode_open.py
+              )
             );
       in
       {
@@ -50,15 +46,13 @@
           ".config/discord/settings.json"
         ];
 
-        home.packages =
-          with pkgs;
-          [
-            discord
-            godot
-            tasks-org
-            zapfast
-          ]
-          ++ [ vscodeOpen ];
+        home.packages = with pkgs; [
+          discord
+          godot
+          tasks-org
+          zapfast
+          vscodeOpen
+        ];
 
         gtk.enable = true;
 
