@@ -24,6 +24,11 @@ in
     homeManager =
       { pkgs, lib, ... }:
       let
+        hexSkill = {
+          source = builtins.path { path = "${inputs.anomaly-hex}/skills/hex"; };
+          recursive = true;
+        };
+
         # Hex can already be running when a capture starts. Give every entry
         # point the same registration path, independent of the adapter lifetime.
         hex = pkgs.symlinkJoin {
@@ -72,6 +77,10 @@ in
         };
       in
       {
+        home.file.".agents/skills/hex" = hexSkill;
+        xdg.configFile."opencode/skills/hex" = hexSkill;
+        xdg.configFile."claude/skills/hex" = hexSkill;
+
         systemd.user.services.hex-annotate-t3 = {
           Unit = {
             Description = "Hex Annotate destinations for T3 Code";
