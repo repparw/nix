@@ -42,9 +42,9 @@
     [[ "$(head -c 15 -- "$source")" == "SQLite format 3" ]] || exit 1
     target="''${RUNTIME_DIRECTORY:?}/home/$relative"
     install -d -m 0700 "''${target%/*}"
-    (cd "''${target%/*}" && ${lib.getExe pkgs.sqlite} -readonly -nofollow -noinit -batch -bail "$source" '.timeout 30000' '.backup snapshot.tmp')
+    (cd "''${target%/*}" && sqlite3 -readonly -nofollow -noinit -batch -bail "$source" '.timeout 30000' '.backup snapshot.tmp')
     mv "''${target%/*}/snapshot.tmp" "$target"
-    [[ "$(${lib.getExe pkgs.sqlite} -readonly -noinit "$target" 'PRAGMA quick_check')" == ok ]] || exit 1
+    [[ "$(sqlite3 -readonly -noinit "$target" 'PRAGMA quick_check')" == ok ]] || exit 1
     printf '%s\n' "$target"
     found=1
   done
