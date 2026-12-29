@@ -24,10 +24,7 @@ let
         printf 'password: "%s"\n' "$hash" > secret.yaml
         sops --encrypt --age "$recipient" --input-type yaml --output-type yaml secret.yaml > "$out/secret.yaml"
       '';
-in
-pkgs.testers.runNixOSTest {
-  name = "host-persistence-boot-and-recovery";
-  nodes.machine = { config, ... }: {
+  machine = { config, ... }: {
     imports = [
       persistence
       inputs.sops-nix.nixosModules.sops
@@ -116,10 +113,7 @@ pkgs.testers.runNixOSTest {
       '';
     };
   };
-  testScript = ''
-    import os
-    import subprocess
-
+  setup = ''
     machine.start()
     machine.wait_for_unit("multi-user.target")
     machine.succeed("test $(findmnt -n -o FSTYPE /) = tmpfs")
@@ -132,11 +126,14 @@ pkgs.testers.runNixOSTest {
     machine.succeed("touch /var/lib/systemd/timers/stamp-test.timer; echo ephemeral > /should-disappear")
     machine.succeed("echo standalone > /var/lib/persistence-schema-test")
 
+    machine.succeed("printf 'Changed-Test-Only-9876!\\nChanged-Test-Only-9876!\\n' | passwd repparw")
+    machine.succeed("getent shadow repparw | cut -d: -f2 > /persist/expected-password")
+    machine.succeed("/run/current-system/activate")
+    machine.succeed("getent shadow repparw | cut -d: -f2 > /run/actual-password; cmp -s /persist/expected-password /run/actual-password")
+  '';
+
+  boot = ''
     with subtest("A passwd update survives activation and loss of the temporary root"):
-        machine.succeed("printf 'Changed-Test-Only-9876!\\nChanged-Test-Only-9876!\\n' | passwd repparw")
-        machine.succeed("getent shadow repparw | cut -d: -f2 > /persist/expected-password")
-        machine.succeed("/run/current-system/activate")
-        machine.succeed("getent shadow repparw | cut -d: -f2 > /run/actual-password; cmp -s /persist/expected-password /run/actual-password")
         # Offsite backups read the mounted /etc.
         restic = "RESTIC_PASSWORD=fixture restic -r /persist/test-repository "
         machine.succeed(restic + "init")
@@ -161,6 +158,11 @@ pkgs.testers.runNixOSTest {
         machine.succeed("test $(stat -c %a /restored/etc/shadow) = $(stat -c %a /etc/shadow)")
         machine.succeed("cmp -s /persist/expected-ssh-key /restored/etc/ssh/ssh_host_mldsa44_ed25519_key")
         machine.succeed("SOPS_AGE_KEY_FILE=/restored/etc/sops/age/keys.txt sops --decrypt ${fixture}/secret.yaml > /dev/null")
+  '';
+
+  recovery = ''
+    import os
+    import subprocess
 
     def check_offline_recovery(path: str, message: str) -> None:
         machine.succeed(f"mv /persist{path} /persist{path}.saved; sync")
@@ -189,4 +191,16 @@ pkgs.testers.runNixOSTest {
     with subtest("An unprepared volume fails before activation and can be rescued offline"):
         check_offline_recovery("/.host-persistence-ready", "Persistence state is not prepared for this host")
   '';
+
+  run =
+    name: script:
+    pkgs.testers.runNixOSTest {
+      name = "host-persistence-${name}";
+      nodes = { inherit machine; };
+      testScript = setup + script;
+    };
+in
+pkgs.linkFarm "host-persistence-vm" {
+  boot = run "boot" boot;
+  recovery = run "recovery" recovery;
 }
