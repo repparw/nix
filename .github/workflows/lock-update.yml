@@ -1,6 +1,8 @@
 name: lock-update
 on:
   schedule:
+    - cron: '17 20 * * *'
+    - cron: '37 21 * * *'
     - cron: '15 4 * * *'
   workflow_dispatch:
 
@@ -12,8 +14,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  freshness:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      fresh: ${{ steps.history.outputs.fresh }}
+    steps:
+      - id: history
+        continue-on-error: true
+        shell: bash
+        run: |
+          # One window from 20:00 UTC through the following morning, even for late runs.
+          since=$(date -u -d '20 hours ago' +%FT20:00:00Z)
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions"
+          runs=$(curl -fsSG --max-time 10 "$api/workflows/lock-update.yml/runs" \
+            -d branch=main -d status=success --data-urlencode "created=>=$since" |
+            jq -r '.workflow_runs | reverse[] | .id')
+          for run in $runs; do
+            [[ "$run" != "$GITHUB_RUN_ID" ]] || continue
+            # A skipped update also produces a green workflow.
+            jobs=$(curl -fsS --max-time 10 "$api/runs/$run/jobs")
+            if jq -e 'any(.jobs[]; .name == "update" and .conclusion == "success")' <<< "$jobs" >/dev/null; then
+              echo "fresh=true" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
+
   update:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    needs: freshness
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || needs.freshness.outputs.fresh != 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
