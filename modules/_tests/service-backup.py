@@ -199,18 +199,26 @@ else:
             db.execute("CREATE TABLE cache(id)")
         with self.assertRaisesRegex(ValueError, "missing required SQLite"):
             export.prepare(self.source, self.root / "required", [cache])
-        with closing(sqlite3.connect(self.source / "jobs.db")) as jobs:
+
+        # Retired services have no registration but still need a usable restore.
+        home = self.source / "hermes/.hermes"
+        home.mkdir(mode=0o700, parents=True)
+        workspace = self.source / "hermes/workspace"
+        workspace.mkdir()
+        (workspace / "note").write_text("retained")
+        with closing(sqlite3.connect(home / "kanban.db")) as jobs:
             jobs.execute("PRAGMA journal_mode=WAL")
             jobs.execute("CREATE TABLE jobs(id INTEGER PRIMARY KEY)")
             jobs.execute("INSERT INTO jobs VALUES (42)")
             jobs.commit()
-            self.assertGreater((self.source / "jobs.db-wal").stat().st_size, 0)
+            self.assertGreater((home / "kanban.db-wal").stat().st_size, 0)
             current = self.prepare()
 
         self.assertFalse((current / cache).exists())
         databases = json.loads((current.parent / "manifest.json").read_text())["sqlite"]
         self.assertCountEqual(
-            databases, ["services/hass/home-assistant_v2.db", "services/jobs.db"]
+            databases,
+            ["services/hass/home-assistant_v2.db", "services/hermes/.hermes/kanban.db"],
         )
         restore = self.root / "restore"
         env = dict(
@@ -227,8 +235,10 @@ else:
         restic("init")
         restic("backup", "--exclude-file", os.environ["RESTIC_EXCLUDES"], ".")
         restic("restore", "--verify", "latest", "--target", restore)
+        self.assertEqual((restore / "hermes/.hermes").stat().st_mode & 0o777, 0o700)
+        self.assertEqual((restore / "hermes/workspace/note").read_text(), "retained")
         for name, query, expected in [
-            ("jobs.db", "SELECT id FROM jobs", 42),
+            ("hermes/.hermes/kanban.db", "SELECT id FROM jobs", 42),
             (
                 "hass/home-assistant_v2.db",
                 "SELECT value FROM messages",
@@ -237,6 +247,7 @@ else:
         ]:
             for suffix in ("-wal", "-shm"):
                 self.assertFalse((current / (name + suffix)).exists())
+                self.assertFalse((restore / (name + suffix)).exists())
             with closing(sqlite3.connect(restore / name)) as db:
                 self.assertEqual(
                     db.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
