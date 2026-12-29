@@ -2,9 +2,11 @@
 let
   inherit (lib) types mkOption;
   backupPath =
-    types.addCheck (types.strMatching "/[^\r\n]+") (path: builtins.match "/[ \t]*" path == null)
+    types.addCheck (types.strMatching "/[^\r\n]+") (
+      path: builtins.match "/[ \t]*" path == null && toString (/. + path) == path
+    )
     // {
-      description = "a nonempty absolute path without line breaks";
+      description = "a normalized non-root absolute path without line breaks";
     };
 in
 {

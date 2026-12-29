@@ -63,7 +63,12 @@ let
       { definition.backupRelativePath = "   "; }
       { definition.backupRelativePath = "paper\nexport"; }
     ]
-    ++ [ { name = "example"; } ]
+    ++ [
+      { name = "example"; }
+      (lib.recursiveUpdate validExternalBackupRegistration {
+        definition.backup.path = "/srv/../outside";
+      })
+    ]
   );
 
   accepts =
