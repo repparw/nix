@@ -1,4 +1,5 @@
 {
+  den,
   ...
 }:
 {
@@ -16,11 +17,17 @@
       {
         config,
         lib,
+        osConfig,
         pkgs,
         ...
       }:
       let
+        fleet = lib.concatMapAttrs (_: hosts: hosts) den.hosts;
+        pinned = lib.intersectAttrs fleet osConfig.programs.ssh.knownHosts;
+        sshHosts = lib.concatMap (host: host.hostNames) (lib.attrValues pinned);
         tools = {
+          "@sshHosts@" = lib.concatStringsSep " " sshHosts;
+          "@sshUserPrefix@" = "${config.home.username}@";
           "@mosh@" = lib.getExe' pkgs.mosh "mosh";
           "@nvim@" = lib.getExe config.programs.neovim.finalPackage;
           "@terminalExec@" = lib.getExe pkgs.xdg-terminal-exec;

@@ -22,8 +22,8 @@ elif u.netloc.lower() == "vscode-remote" and (
     m := re.fullmatch(r"/+ssh-remote\+([^/]+)/(.*)", u.path)
 ):
     host = unquote(m[1])
-    if not host or host.startswith("-") or re.search(r"[\s\x00-\x1f\x7f]", host):
-        sys.exit(f"invalid SSH target: {host!r}")
+    if host.removeprefix("@sshUserPrefix@") not in "@sshHosts@".split():
+        sys.exit("unsupported SSH target")
     raw = "/" + m[2]
 else:
     sys.exit(f"unsupported vscode:// URI: {sys.argv[1]!r}")
