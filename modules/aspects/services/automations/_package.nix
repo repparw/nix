@@ -6,7 +6,7 @@ let
         slug = "8bitdo-ultimate-2c-firmware";
         label = "8BitDo Ultimate 2C firmware";
         url = "https://support.8bitdo.com/#ultimate-2c-wireless";
-        fetchUrl = "https://support.8bitdo.com/";
+        fetchUrl = "http://dl.8bitdo.com:8080/firmware/select";
         mode = "extractor";
         extractor = "eightBitdoUltimate2cFirmware";
       }

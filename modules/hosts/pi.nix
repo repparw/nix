@@ -13,6 +13,7 @@
       den.aspects.repparw._.interactive
       den.aspects.backup
       den.aspects.backup._.services
+      den.aspects.phone-backup
       den.aspects.nixos-services._.free-games-claimer
       den.aspects.nixos-services._.homeassistant
       den.aspects.nixos-services._.reddit-proxy
@@ -27,7 +28,7 @@
         ...
       }:
       {
-        modules.reddit-proxy.enable = true;
+        modules.phoneBackup.publicKeyFile = ./phone-backup.pub;
         modules.monitoring.health.disks = [
           {
             mount = "/persist";
@@ -91,9 +92,10 @@
           serviceConfig = {
             Type = "oneshot";
             RuntimeDirectory = "eth0-rp1-recovery";
+            RuntimeDirectoryPreserve = "yes";
             ExecStart = pkgs.writeShellScript "eth0-rp1-recovery" ''
               set -eu
-              stamp=/run/eth0-rp1-recovery/last-bounce
+              stamp="$RUNTIME_DIRECTORY/last-bounce"
               if [ -e "$stamp" ]; then
                 last=$(cat "$stamp" 2>/dev/null || echo 0)
                 now=$(date +%s)
@@ -124,7 +126,6 @@
         };
 
         modules.backup.paths = [
-          "/var/lib/auto-update"
           "/var/lib/bluetooth"
           "/var/lib/systemd/rfkill"
         ];
@@ -132,10 +133,6 @@
         modules.persistence.directories = [
           "/home/containers/config"
           "/var/lib/systemd/rfkill"
-          {
-            directory = "/var/lib/auto-update";
-            mode = "0700";
-          }
           {
             directory = "/var/lib/bluetooth";
             mode = "0700";
@@ -193,21 +190,6 @@
           RuntimeMaxUse = "50M";
           SystemMaxUse = "64M";
         };
-
-        # This preserves the host's existing rule. nixos-rebuild can activate
-        # arbitrary NixOS configuration, so this is root-equivalent access, not
-        # a meaningful privilege boundary.
-        security.sudo.extraRules = [
-          {
-            users = [ "repparw" ];
-            commands = [
-              {
-                command = "/run/current-system/sw/bin/nixos-rebuild";
-                options = [ "NOPASSWD" ];
-              }
-            ];
-          }
-        ];
 
         services.fstrim.enable = true;
 

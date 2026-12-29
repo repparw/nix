@@ -55,7 +55,7 @@ configuration. The deleted local tunnel UUID cannot serve as a DNS rollback.
 Keep identity headers off Miniflux API and health routes. Disabling local
 authentication globally would break Basic Auth for API clients.
 
-To roll back Miniflux proxy login, restore an Epsilon generation that still uses the remote tunnel and predates proxy login. Verify the RSS web page still requires Access, the health check returns 200 and an anonymous request to `/v1/me` returns 401.
+To roll back Miniflux proxy login, restore an Epsilon generation that still uses the remote tunnel and predates proxy login. Verify that Glance gets 200 from the local health check. Public requests to the RSS web page and health check must require Access. An anonymous request to `/v1/me` should return 401.
 
 ## Regenerate the service inputs
 

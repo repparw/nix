@@ -13,7 +13,23 @@ affected host in `nixosConfigurations`. Compare with the previous value or an
 unaffected host to catch unintended changes.
 
 Use `nix eval --no-update-lock-file` or `nix build --no-update-lock-file --no-link`.
-Make sure Git tracks new sources. Respect configured build limits.
+Respect configured build limits. Run `git add -N -- <file>` before evaluating
+new sources. If the index is read-only, evaluate `path:<dir>#<target>` from a
+temporary copy of tracked working files plus only the new sources you name.
+Nix ignores `GIT_INDEX_FILE` for Git flakes.
+
+Group related values from one host and revision in a single evaluation so they
+share the module graph. This query returns two settings together.
+
+```sh
+nix eval --no-update-lock-file --json .#nixosConfigurations.alpha.config \
+  --apply 'c: { inherit (c.networking) hostName; inherit (c.system) stateVersion; }'
+```
+
+Pass related check targets to one `nix build`. On memory-constrained machines,
+evaluate heavy hosts one at a time so each process releases its heap. Before a
+large or cross-architecture build, inspect cache misses with `--dry-run`, then
+confirm a compatible builder is available for the remaining work.
 
 - For wiring, inspect the effective option, rendered unit or individual Home Manager
   file. Some hosts have no Home Manager users.

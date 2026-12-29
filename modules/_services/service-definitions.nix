@@ -3,61 +3,10 @@ let
   inherit (lib) types mkOption;
   cfg = config.modules.services;
   serviceType = types.submodule {
-    options = {
-      hostname = mkOption {
-        type = types.nullOr types.str;
-        default = null;
-      };
+    options = import ./service-fields.nix { inherit lib; } // {
       host = mkOption {
         type = types.str;
         description = "Hosting machine name. Remote backends use hostAddresses; the current host uses the container bridge or 127.0.0.1.";
-      };
-      container = mkOption {
-        type = types.bool;
-        default = false;
-        description = "Whether this service runs in an nspawn container on its host.";
-      };
-      port = mkOption {
-        type = types.nullOr types.port;
-        default = null;
-      };
-      auth = mkOption {
-        type = types.enum [
-          "bypass"
-          "one_factor"
-          "two_factor"
-          "external"
-        ];
-        default = "one_factor";
-      };
-      backup = mkOption {
-        type = types.nullOr (
-          types.submodule {
-            options = {
-              path = mkOption { type = types.str; };
-            };
-          }
-        );
-        default = null;
-      };
-      monitor = mkOption {
-        type = types.bool;
-        default = false;
-      };
-      healthcheck = mkOption {
-        type = types.nullOr types.str;
-        default = null;
-        description = "Unauthenticated liveness path. When set, the edge bypasses it and monitors probe https://host/healthcheck.";
-      };
-      monitorThroughIngress = mkOption {
-        type = types.bool;
-        default = false;
-        description = "Have Glance probe the public route instead of the backend.";
-      };
-      lanEdge = mkOption {
-        type = types.bool;
-        default = false;
-        description = "LAN clients resolve this vhost to lanEdgeHost instead of publicEdgeHost.";
       };
     };
   };
@@ -103,11 +52,6 @@ let
 in
 {
   options.modules.services = {
-    rootDir = mkOption {
-      type = types.path;
-      default = "/home/containers";
-    };
-
     dataDir = mkOption {
       type = types.path;
       default = "/mnt/hdd/media";
@@ -120,12 +64,12 @@ in
 
     mediaPortalDir = mkOption {
       type = types.path;
-      default = "${cfg.rootDir}/media";
+      default = "/home/containers/media";
     };
 
     configDir = mkOption {
       type = types.path;
-      default = "${cfg.rootDir}/config";
+      default = "/home/containers/config";
     };
 
     domain = mkOption {

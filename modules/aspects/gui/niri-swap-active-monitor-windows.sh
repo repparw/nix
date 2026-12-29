@@ -1,25 +1,19 @@
 # shellcheck shell=bash
 
-focused="$(niri msg --json focused-output | jq -r '.name')"
-
-plan="$(
-    niri msg --json workspaces |
-        jq -r --arg f "$focused" '
-            ([.[] | select(.is_active) | .output] | unique) as $outs
-            | [.[] | select(.is_active and .active_window_id != null)
-                    | { o: .output, w: .active_window_id }] as $wins
-            | (($wins | map(select(.o == $f)) | first) // $wins[0]) as $local
-            | (($outs | map(select(. != $local.o)))[0]) as $other_out
-            | ($wins | map(select(.o == $other_out)) | first) as $remote
-            | [$local.w, $local.o, ($remote.w // $local.w), $other_out] | @tsv
-        '
-)"
-
+plan="$(niri msg --json workspaces | jq -r '
+    map(select(.is_active and (.output | type == "string" and length > 0))) | sort_by(.output)
+    | map(select(.is_focused)) as $focused
+    | select(($focused | length) == 1 and (unique_by(.output) | length) == length)
+    | $focused[0] as $here
+    | first(.[] | select(.output != $here.output)) as $other
+    | select($other.active_window_id != null)
+    | [$here.output, $other.output, $other.active_window_id, ($here.active_window_id // "-")] | @tsv
+')"
 [ -n "$plan" ] || exit 0
 
-read -r local_win local_out remote_win remote_out <<< "$plan"
-
-niri msg action move-window-to-monitor --id "$remote_win" "$local_out"
-[ "$local_win" = "$remote_win" ] ||
-    niri msg action move-window-to-monitor --id "$local_win" "$remote_out"
-niri msg action focus-window --id "$remote_win"
+IFS=$'\t' read -r here other incoming outgoing <<< "$plan"
+niri msg action move-window-to-monitor --id "$incoming" "$here"
+if [ "$outgoing" != "-" ]; then
+    niri msg action move-window-to-monitor --id "$outgoing" "$other"
+fi
+niri msg action focus-window --id "$incoming"

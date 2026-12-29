@@ -142,21 +142,25 @@
             maxCost = 2;
           }
         );
-        modelCommand = "${lib.getExe pkgs.nodejs} ${./t3code-model-hides.mjs} ${modelPolicy} ${config.programs.t3code.package}/bin/t3";
+        modelCommand = "${pkgs.util-linux}/bin/flock --no-fork ${config.home.homeDirectory}/.t3/model-ranking.lock ${lib.getExe pkgs.nodejs} ${./t3code-model-hides.mjs} ${modelPolicy} ${config.programs.t3code.package}/bin/t3";
       in
       {
-        home.file.".t3/workflows/model-role.ts".source = ./t3code-model-role.ts;
         xdg.configFile."t3code/model-policy.json".source = modelPolicy;
         home.activation.t3codeModelHides = lib.hm.dag.entryAfter [ "t3codeSettingsActivation" ] ''
           run ${modelCommand}
         '';
 
-        # T3 refreshes provider catalogs. Reapply the cached scores when the available models change.
-        systemd.user.paths.t3code-model-visibility = {
-          Unit.Description = "Watch T3 model catalogs";
-          Path.PathChanged = map (id: "%h/.t3/caches/${id}.json") (builtins.attrNames providerInstances);
-          Install.WantedBy = [ "default.target" ];
+        # Health probes rewrite the same files as model changes. A burst of
+        # path activations can hit systemd's start limit and stop updates.
+        systemd.user.timers.t3code-model-visibility = {
+          Unit.Description = "Periodically reconcile T3 model visibility";
+          Timer = {
+            OnActiveSec = "1min";
+            OnCalendar = "*:0/15";
+          };
+          Install.WantedBy = [ "timers.target" ];
         };
+
         systemd.user.services.t3code-model-visibility = {
           Unit = {
             Description = "Reconcile T3 model visibility";
@@ -223,6 +227,7 @@
           package = lib.mkDefault pkgs.t3code-desktop;
 
           userSettings.providerInstances = providerInstances;
+          userSettings.usageHistoryRetentionDays = 365;
 
           server.enable = true;
           server.extraArgs = [ "--lan" ];
@@ -252,7 +257,7 @@
       launcher = pkgs.writeShellScriptBin "t3code-desktop-connect" ''
         export CODEX_HOME=${lib.escapeShellArg config.home.sessionVariables.CODEX_HOME}
         export T3CODE_DESKTOP_LAUNCHER_PATH="$0"
-        exec ${lib.getExe' config.programs.t3code.package "t3code-desktop"} "$@"
+        exec ${lib.getExe' config.programs.t3code.package "t3code-desktop"} --enable-speech-dispatcher "$@"
       '';
     in
     {

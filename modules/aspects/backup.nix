@@ -47,7 +47,7 @@
               pkgs.systemd
             ];
             text = ''
-              exec python3 ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name}
+              exec python3 -P ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name}
             '';
           };
         mkBackupHooks =
@@ -77,7 +77,7 @@
               (lib.mkAfter "${resticCommand} unlock\n")
             ];
             postStart = lib.mkIf (exports != { }) ''
-              ${lib.getExe pkgs.python3} ${../scripts/prepare-backup-exports.py} --check ${exportReport}
+              ${lib.getExe pkgs.python3} -P ${../scripts/prepare-backup-exports.py} --check ${exportReport}
               ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
                 ${resticCommand} unlock
                 ${resticCommand} forget --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
@@ -238,6 +238,55 @@
             inherit lib pkgs home;
             inherit (homeBackup) paths requiredDirectories;
           };
+          rcloneSecrets = [
+            "rcloneDriveId"
+            "rcloneDriveSecret"
+            "rcloneDriveToken"
+            "rcloneCrypt"
+            "rcloneClarodrive"
+            "rcloneClarodriveUser"
+            "rcloneClarodriveUrl"
+          ];
+          mkResticBackup =
+            {
+              repository,
+              onCalendar,
+              extraPaths ? [ ],
+            }:
+            {
+              inherit repository;
+              passwordFile = config.sops.secrets.resticPassword.path;
+              rcloneConfigFile = config.sops.templates."rclone.conf".path;
+              initialize = true;
+              inhibitsSleep = true;
+              paths = bcfg.paths ++ extraPaths;
+              dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
+              exclude = [
+                "**/cache/**"
+                "**/Cache/**"
+                "**/Code Cache/**"
+                "**/GPUCache/**"
+                "**/DawnGraphiteCache/**"
+                "**/DawnWebGPUCache/**"
+                "**/ShaderCache/**"
+                "**/CachedData/**"
+                "**/Crashpad/**"
+                "**/Service Worker/**"
+              ]
+              ++ bcfg.excludes;
+              extraBackupArgs = [ "--one-file-system" ];
+              extraOptions = [
+                "rclone.program=${lib.getExe pkgs.rclone}"
+                "rclone.connections=2"
+              ];
+              pruneOpts = lib.optionals (bcfg.exports == { }) bcfg.retentionArgs;
+              checkOpts = [ "--read-data-subset=5%" ];
+              timerConfig = {
+                OnCalendar = onCalendar;
+                RandomizedDelaySec = "15min";
+                Persistent = true;
+              };
+            };
         in
         {
           modules.backup = {
@@ -287,14 +336,10 @@
             resticPassword = {
               sopsFile = ../../secrets/backup.sops.yaml;
             };
-            rcloneDriveId.sopsFile = ../../secrets/rclone.sops.yaml;
-            rcloneDriveSecret.sopsFile = ../../secrets/rclone.sops.yaml;
-            rcloneDriveToken.sopsFile = ../../secrets/rclone.sops.yaml;
-            rcloneCrypt.sopsFile = ../../secrets/rclone.sops.yaml;
-            rcloneClarodrive.sopsFile = ../../secrets/rclone.sops.yaml;
-            rcloneClarodriveUser.sopsFile = ../../secrets/rclone.sops.yaml;
-            rcloneClarodriveUrl.sopsFile = ../../secrets/rclone.sops.yaml;
-          };
+          }
+          // lib.genAttrs rcloneSecrets (_: {
+            sopsFile = ../../secrets/rclone.sops.yaml;
+          });
 
           # System-level rclone config, rendered by sops at activation with
           # secret values substituted: rclone has no path indirection in
@@ -326,83 +371,35 @@
 
           systemd.services.restic-backups-claro.after = [ "restic-backups-offsite.service" ];
 
-          services.restic.backups.offsite = {
-            inherit repository;
-            passwordFile = config.sops.secrets.resticPassword.path;
-            rcloneConfigFile = config.sops.templates."rclone.conf".path;
-            initialize = true;
-            inhibitsSleep = true;
-            paths = bcfg.paths;
-            dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
-            exclude = [
-              "**/cache/**"
-              "**/Cache/**"
-              "**/Code Cache/**"
-              "**/GPUCache/**"
-              "**/DawnGraphiteCache/**"
-              "**/DawnWebGPUCache/**"
-              "**/ShaderCache/**"
-              "**/CachedData/**"
-              "**/Crashpad/**"
-              "**/Service Worker/**"
-            ]
-            ++ bcfg.excludes;
-            extraBackupArgs = [ "--one-file-system" ];
-            extraOptions = [
-              "rclone.program=${lib.getExe pkgs.rclone}"
-              "rclone.connections=2"
-            ];
-            pruneOpts = lib.optionals (bcfg.exports == { }) bcfg.retentionArgs;
-            checkOpts = [ "--read-data-subset=5%" ];
-            timerConfig = {
-              OnCalendar = "*-*-* 01:00:00";
-              RandomizedDelaySec = "15min";
-              Persistent = true;
+          services.restic.backups = {
+            offsite = mkResticBackup {
+              inherit repository;
+              onCalendar = "*-*-* 01:00:00";
             };
-          };
-
-          services.restic.backups.claro = {
-            inherit (config.services.restic.backups.offsite)
-              exclude
-              passwordFile
-              rcloneConfigFile
-              initialize
-              inhibitsSleep
-              extraOptions
-              extraBackupArgs
-              checkOpts
-              ;
-            # Avoid inheriting offsite's report or creating a Claro submodule
-            # on hosts where the Claro backup is not configured.
-            paths =
-              lib.filter (
-                path: path != "/var/lib/backup-exports/offsite.json"
-              ) config.services.restic.backups.offsite.paths
-              ++ lib.optionals (bcfg.exports != { }) [ "/var/lib/backup-exports/claro.json" ];
-            dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
-            repository = "rclone:claro:restic/${config.networking.hostName}";
-            pruneOpts = lib.optionals (bcfg.exports == { }) bcfg.retentionArgs;
-            timerConfig = {
-              OnCalendar = "*-*-* 05:00:00";
-              RandomizedDelaySec = "15min";
-              Persistent = true;
+            claro = mkResticBackup {
+              repository = "rclone:claro:restic/${config.networking.hostName}";
+              onCalendar = "*-*-* 05:00:00";
+              extraPaths = lib.optionals (bcfg.exports != { }) [ "/var/lib/backup-exports/claro.json" ];
             };
           };
 
           systemd.services.restic-size-report = {
             description = "Report offsite restic repository size to Discord";
+            startAt = "Mon *-*-* 07:00:00";
             after = [ "network-online.target" ];
             wants = [ "network-online.target" ];
             path = [
               pkgs.rclone
-              pkgs.restic
+              config.services.restic.backups.offsite.package
               pkgs.jq
-              pkgs.curl
               pkgs.gawk
             ];
             environment = {
-              RCLONE_CONFIG = config.sops.templates."rclone.conf".path;
-              RESTIC_PASSWORD_FILE = config.sops.secrets.resticPassword.path;
+              inherit (config.systemd.services.restic-backups-offsite.environment)
+                RESTIC_REPOSITORY
+                RESTIC_PASSWORD_FILE
+                RCLONE_CONFIG
+                ;
             };
             serviceConfig = {
               Type = "oneshot";
@@ -415,29 +412,20 @@
                     config.modules.services.discordChannelId;
               in
               ''
-                host=$(cat /etc/hostname)
-                repo="rclone:gd-crypt:restic/$host"
-                rclone_remote="gd-crypt:restic/$host"
-
-                size_json=$(rclone size "$rclone_remote" --json)
-                bytes=$(jq -r .bytes <<<"$size_json")
-                objects=$(jq -r .count <<<"$size_json")
-                gib=$(awk -v b="$bytes" 'BEGIN{printf "%.1f", b/1073741824}')
-
-                snaps=$(RESTIC_REPOSITORY="$repo" ${lib.getExe pkgs.restic} snapshots --json | jq length)
-
-                ${lib.getExe discordNotify} post \
-                  "*$host* offsite: ''${gib} GiB across $snaps snapshots ($objects objects)" >/dev/null || true
+                set -o pipefail
+                snaps=$(restic snapshots --json | jq -e 'arrays | length')
+                report="$snaps snapshots"
+                if [[ $RESTIC_REPOSITORY == rclone:* ]]; then
+                  size=$(rclone size "''${RESTIC_REPOSITORY#rclone:}" --json | jq -er '[.bytes, .count] | select(all(.[]; type == "number")) | @tsv')
+                  report=$(awk -v snaps="$snaps" '{printf "%.1f GiB across %d snapshots (%s objects)", $1/1073741824, snaps, $2}' <<<"$size")
+                fi
+                ${lib.getExe discordNotify} post "*${config.networking.hostName}* offsite: $report" >/dev/null || true
               '';
           };
 
-          systemd.timers.restic-size-report = {
-            wantedBy = [ "timers.target" ];
-            timerConfig = {
-              OnCalendar = "Mon *-*-* 07:00:00";
-              Persistent = true;
-              RandomizedDelaySec = "10min";
-            };
+          systemd.timers.restic-size-report.timerConfig = {
+            Persistent = true;
+            RandomizedDelaySec = "10min";
           };
         };
     };
@@ -446,7 +434,7 @@
     { pkgs, ... }:
     {
       checks.service-backup =
-        pkgs.runCommand "service-backup"
+        pkgs.runCommandLocal "service-backup"
           {
             nativeBuildInputs = [
               pkgs.python3

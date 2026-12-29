@@ -24,7 +24,7 @@ let
 in
 assert backupSuccessHookInstalled;
 assert collectorsAreInstalled;
-pkgs.runCommand "check-fleet-failed-units"
+pkgs.runCommandLocal "check-fleet-failed-units"
   {
     nativeBuildInputs = with pkgs; [
       nodejs
