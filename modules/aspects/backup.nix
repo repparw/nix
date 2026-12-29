@@ -63,7 +63,7 @@
                 "--mode=block"
                 "--who=restic"
                 "--what=sleep"
-                "--why=Scheduled backup offsite"
+                "--why=Scheduled backup ${name}"
               ]
               ++ [ (lib.getExe backup.package) ]
               ++ lib.concatMap (option: [
@@ -79,9 +79,15 @@
             ];
             postStart = lib.mkIf (exports != { }) ''
               ${lib.getExe pkgs.python3} -P ${../scripts/prepare-backup-exports.py} --check ${exportReport}
+              # Exit 3 can leave a snapshot. Only promote this successful invocation.
+              run="run-''${INVOCATION_ID:?}"
+              set -o pipefail
+              ${resticCommand} tag --json --tag "fleet-incomplete,$run" --remove "fleet-incomplete,$run" --add fleet-complete \
+                | ${lib.getExe pkgs.jq} -es 'last | select(.changed_snapshots == 1)' >/dev/null
               ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
                 ${resticCommand} unlock
-                ${resticCommand} forget --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
+                ${resticCommand} forget --tag fleet-incomplete --group-by host --keep-last 3 --keep-tag pre-migration
+                ${resticCommand} forget --tag fleet-complete --keep-tag pre-migration --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
               ''}
             '';
             serviceConfig = lib.mkIf (exports != { }) {
@@ -240,7 +246,10 @@
                 "**/Service Worker/**"
               ]
               ++ bcfg.excludes;
-              extraBackupArgs = [ "--one-file-system" ];
+              extraBackupArgs = [
+                "--one-file-system"
+              ]
+              ++ lib.optional (bcfg.exports != { }) "--tag=fleet-incomplete,run-\${INVOCATION_ID}";
               extraOptions = [
                 "rclone.program=${lib.getExe pkgs.rclone}"
                 "rclone.connections=2"

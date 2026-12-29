@@ -7,7 +7,6 @@ let
       (import ../aspects/persistence.nix { inputs = { }; }).den.aspects.persistence.provides.schema.nixos
     ];
     modules.backup.exports.app = [ "true" ];
-    modules.backup.retentionArgs = [ "--keep-last 1" ];
     services.restic.backups.offsite = {
       repository = "repo";
       passwordFile = "/unused";

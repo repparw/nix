@@ -32,7 +32,7 @@ replace it. Historical revisions may require the previous identity.
 
 From the repository root, use Bash with tracing off and `age`, `sops` and
 `jq` installed. Keep `identity` set in this shell. Reconstruct the Restic
-password and Drive configuration under `/run` on tmpfs. Stop on any error.
+password and both remote configurations under `/run` on tmpfs. Stop on any error.
 
 ```sh
 set -euo pipefail
@@ -53,7 +53,13 @@ token = \(.rcloneDriveToken)
 [gd-crypt]
 type = crypt
 remote = gdrive:nixos-backups
-password = \(.rcloneCrypt)"' > "$RCLONE_CONFIG"
+password = \(.rcloneCrypt)
+[claro]
+type = webdav
+vendor = nextcloud
+url = \(.rcloneClarodriveUrl)
+user = \(.rcloneClarodriveUser)
+pass = \(.rcloneClarodrive)"' > "$RCLONE_CONFIG"
 ```
 
 Stay in this shell through the restore. Exit to discard the temporary files
@@ -61,8 +67,10 @@ and remove the rescue copy of the identity separately.
 
 ## Restore into an isolated directory
 
-Replace `pi` with the affected host. Choose a completed snapshot by host and
-date. A successful backup does not imply full disk coverage.
+Replace `pi` with the affected host. For Claro use `rclone:claro:restic/pi`.
+Prefer `fleet-complete` snapshots. Select the ID from the repository after
+tagging, which changes the ID. Treat older untagged snapshots as unverified.
+An incomplete upload can contain a complete export report.
 
 ```sh
 export RESTIC_REPOSITORY=rclone:gd-crypt:restic/pi
@@ -72,7 +80,9 @@ restic ls "$SNAPSHOT_ID"
 ```
 
 Check the listing for the files you need and confirm the destination has
-enough space before restoring.
+enough space before restoring. Verify the archived report for the chosen
+job under `/var/lib/backup-exports` (`offsite.json` for Drive or `claro.json`
+for Claro). Use a different empty restore directory for each provider.
 
 ```sh
 umask 077

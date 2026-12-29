@@ -14,9 +14,14 @@ for routine commands. Treat missing or stale [telemetry](monitoring.md) as unkno
 
 ## Offsite backup coverage and consistency
 
-A successful upload can contain an incomplete export. Check the export report
-for the same run before pruning. If it is missing, stale or degraded on a host
-with exports, preserve the last complete snapshot. Verify the affected
+A successful upload can contain an incomplete export. Keep the last
+verified snapshot tagged `pre-migration` during a change of backup layout.
+A failed upload or repository check can leave a `fleet-incomplete` snapshot.
+Protect any such snapshot needed for recovery before the next successful
+run rotates failed attempts. Untagged history needs separate review.
+
+Check the export report for the same run before pruning. If it is missing,
+stale or degraded, preserve the last complete snapshot. Verify the affected
 [service data](restore-service-backups.md) in isolation before replacing anything.
 
 ## Host auto-upgrade

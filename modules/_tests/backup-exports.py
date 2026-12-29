@@ -59,33 +59,65 @@ class ExportsTest(unittest.TestCase):
         def restic(*args):
             return subprocess.check_output(["restic", *args], cwd=self.root, env=env)
 
-        def upload(failed=False):
-            with patch.object(
-                exports.subprocess,
-                "run",
-                side_effect=subprocess.CalledProcessError(1, "systemctl")
-                if failed
-                else None,
-            ):
-                self.run_exports()
-            restic("backup", self.report.name)
-            result = subprocess.run(
-                ["bash", "-e", env["postBackup"]], cwd=self.root, env=env
-            )
-            self.assertEqual(result.returncode, int(failed))
-            return {s["id"] for s in json.loads(restic("snapshots", "--json"))}
+        def upload(day, hour, failed=False, partial=False, checkpoint=False):
+            invocation = f"{day:02}{hour:02}"
+            env["INVOCATION_ID"] = invocation
+            self.run_exports({"app": ["false" if failed else "true"]})
+            command = [
+                "backup",
+                "--time",
+                f"2026-12-{day:02} {hour:02}:00:00",
+                "--tag",
+                f"fleet-incomplete,run-{invocation}",
+                self.report.name,
+            ]
+            if checkpoint:
+                command += ["--tag", "pre-migration"]
+            if partial:
+                denied = self.root / "unreadable"
+                denied.write_text("private")
+                denied.chmod(0)
+                result = subprocess.run(
+                    ["restic", *command, denied], cwd=self.root, env=env
+                )
+                self.assertEqual(result.returncode, 3)
+            else:
+                restic(*command)
+                result = subprocess.run(
+                    ["bash", "-e", env["postBackup"]], cwd=self.root, env=env
+                )
+                self.assertEqual(result.returncode, int(failed))
+            return {
+                s["id"]: s.get("tags", [])
+                for s in json.loads(restic("snapshots", "--json"))
+            }
 
         restic("init")
-        good = upload()
-        incomplete = upload(failed=True)
-        self.assertEqual(len(incomplete), 2)
-        self.assertTrue(good < incomplete)
+        self.report.write_text("legacy")
+        restic("backup", "--time", "2026-12-15 01:00:00", self.report.name)
+        initial = upload(16, 1)
+        good = next(k for k, v in initial.items() if v == ["fleet-complete"])
+        failed = upload(16, 2, failed=True, checkpoint=True)
+        self.assertTrue(initial.keys() < failed.keys())
+        for hour in range(3, 7):
+            upload(16, hour, failed=True)
+        partial = upload(16, 7, partial=True)
+        recovered = upload(17, 1)
+        self.assertTrue(failed.keys() < recovered.keys())
+        self.assertEqual(sum("fleet-incomplete" in v for v in recovered.values()), 4)
+        self.assertTrue(any("run-1607" in v for v in recovered.values()))
         self.assertEqual(
-            json.loads(restic("dump", "latest", "/report.json"))["status"], "incomplete"
+            json.loads(restic("dump", good, "/report.json"))["status"], "complete"
         )
-        recovered = upload()
-        self.assertEqual(len(recovered), 1)
-        self.assertTrue(recovered.isdisjoint(incomplete))
+        (superseded,) = recovered.keys() - partial.keys()
+        retry = upload(17, 2)
+        self.assertNotIn(superseded, retry)
+        self.assertIn(good, retry)
+        # A missing invocation must fail before retention, even though restic tag exits 0.
+        result = subprocess.run(
+            ["bash", "-e", env["postBackup"]], cwd=self.root, env=env
+        )
+        self.assertNotEqual(result.returncode, 0)
 
     def test_parallel_exports_keep_order_and_report_failed_siblings(self):
         declarations = {
