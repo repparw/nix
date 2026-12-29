@@ -82,14 +82,15 @@
             action
           ];
         };
-        fishTerm =
+        shell = osConfig.users.users.${config.home.username}.shell;
+        shellTerm =
           title: args: cmd:
           titledSpawn title (
             [ "xdg-terminal-exec" ]
             ++ args
             ++ [
               "--"
-              "fish"
+              (if lib.isDerivation shell then "${shell}${shell.shellPath}" else shell)
               "-ic"
               cmd
             ]
@@ -211,7 +212,12 @@
               "Mod+Shift+V" = titledSpawn "Send Clipboard or Files to Phone" [
                 "kdeconnect-send-clipboard"
               ];
-              "Mod+E" = fishTerm "File Manager (Terminal)" [ "--app-id=filemanager" ] "yazi";
+              "Mod+E" = titledSpawn "File Manager (Terminal)" [
+                "xdg-terminal-exec"
+                "--app-id=filemanager"
+                "--"
+                "yazi"
+              ];
               "Mod+Shift+E" = titledSpawn "File Manager (GUI)" [ "nautilus" ];
               "Mod+F" = titledAction "Maximize" "maximize-window-to-edges";
               "Mod+Alt+F" = titledAction "Toggle Floating" "toggle-window-floating";
@@ -241,7 +247,7 @@
                 "-c"
                 "SDL_RENDER_DRIVER=opengl scrcpy --select-tcpip -S"
               ];
-              "Mod+T" = fishTerm "Top" [ ] "top";
+              "Mod+T" = shellTerm "Top" [ ] "top";
               "Mod+Alt+T" = titledSpawn "Grab Text" [ "grabtext" ];
               "Mod+V" = titledSpawn "Clipboard" [
                 "vicinae"
@@ -300,9 +306,9 @@
                 };
                 spawn-sh = "loginctl lock-session && sleep 3 && niri msg action power-off-monitors";
               };
-              "Mod+U" = fishTerm "Update System" [ "--hold" ] "nrsu";
-              "Mod+R" = fishTerm "Raspberry Pi" [ ] "rpi";
-              "Mod+Alt+R" = fishTerm "VPS" [ ] "eps";
+              "Mod+U" = shellTerm "Update System" [ "--hold" ] "nrsu";
+              "Mod+R" = shellTerm "Raspberry Pi" [ ] "rpi";
+              "Mod+Alt+R" = shellTerm "VPS" [ ] "eps";
               "Mod+Comma" = titledSpawn "Show Layout" [
                 "ndrop"
                 "-c"
