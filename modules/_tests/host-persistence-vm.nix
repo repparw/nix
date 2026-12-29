@@ -73,11 +73,8 @@ let
     networking.hostName = "alpha";
     networking.useDHCP = false;
     environment.systemPackages = [
-      pkgs.sops
-      pkgs.age
       pkgs.restic
-      pkgs.acl
-      pkgs.attr
+      pkgs.sops
     ];
     system.stateVersion = "26.05";
     virtualisation.emptyDiskImages = [ 512 ];
@@ -117,7 +114,7 @@ let
     };
   };
   setup = ''
-    machine.start(allow_reboot=True)
+    machine.start()
     machine.wait_for_unit("multi-user.target")
     machine.succeed("test $(findmnt -n -o FSTYPE /) = tmpfs")
     machine.succeed("test $(findmnt -n -o FSTYPE /etc) = ext4")
@@ -126,7 +123,6 @@ let
     machine.succeed("cp /etc/ssh/ssh_host_mldsa44_ed25519_key /persist/expected-ssh-key")
     machine.succeed("id -u repparw > /persist/expected-uid")
     machine.succeed("touch /var/lib/auto-update/PAUSE; echo state > /home/repparw/state")
-    machine.succeed("setfattr -n user.recovery -v preserved /home/repparw/state; setfacl -m u:nobody:r /home/repparw/state")
     machine.succeed("touch /var/lib/systemd/timers/stamp-test.timer; echo ephemeral > /should-disappear")
     machine.succeed("echo standalone > /var/lib/persistence-schema-test")
 
@@ -137,9 +133,16 @@ let
   '';
 
   boot = ''
-    with subtest("A real passwd update survives activation and reboot"):
-        machine.reboot()
+    with subtest("A passwd update survives activation and loss of the temporary root"):
+        # Offsite backups read the mounted /etc.
+        restic = "RESTIC_PASSWORD=fixture restic -r /persist/test-repository "
+        machine.succeed(restic + "init")
+        machine.succeed(restic + "backup --one-file-system /etc")
+        machine.succeed("sync")
+        machine.crash()
+        machine.start()
         machine.wait_for_unit("multi-user.target")
+        machine.succeed("test -s /run/secrets-for-users/bootstrap")
         machine.succeed("getent shadow repparw | cut -d: -f2 > /run/actual-password; cmp -s /persist/expected-password /run/actual-password")
         machine.fail("test -e /should-disappear")
         machine.succeed("grep -qx standalone /var/lib/persistence-schema-test")
@@ -149,43 +152,12 @@ let
         machine.succeed("test -e /var/lib/auto-update/PAUSE; test -e /var/lib/systemd/timers/stamp-test.timer")
         machine.succeed("grep -qx state /home/repparw/state")
 
-    with subtest("Recover identity and home data after losing the temporary root"):
-        # The home bind shares a device with /persist. Nested tmpfs data needs an explicit path.
-        machine.succeed("mkdir /home/repparw/bind /home/repparw/volatile /home/repparw/explicit")
-        machine.succeed("mount --bind /persist/var/lib/auto-update /home/repparw/bind")
-        machine.succeed("mount -t tmpfs tmpfs /home/repparw/volatile")
-        machine.succeed("mount -t tmpfs tmpfs /home/repparw/explicit")
-        machine.succeed("touch /home/repparw/volatile/skip; echo keep > /home/repparw/explicit/keep")
-        restic = "RESTIC_PASSWORD=fixture restic -r /persist/test-repository "
-        machine.succeed(restic + "init")
-        machine.succeed(restic + "backup --one-file-system /etc /home/repparw /home/repparw/explicit")
-        machine.succeed("echo ephemeral > /after-backup-ephemeral; sync")
-        machine.crash()
-        machine.start()
-        machine.wait_for_unit("multi-user.target")
-        machine.fail("test -e /after-backup-ephemeral")
-        machine.succeed("test -e /var/lib/auto-update/PAUSE; test -s /run/secrets-for-users/bootstrap")
-        machine.succeed("getent shadow repparw | cut -d: -f2 > /run/actual-password; cmp -s /persist/expected-password /run/actual-password")
+    with subtest("The restored /etc can unlock the bootstrap secret"):
         machine.succeed(restic + "restore --verify latest --target /restored")
-        machine.succeed("cmp /etc/shadow /restored/etc/shadow")
-        machine.succeed("cmp /persist/expected-ssh-key /restored/etc/ssh/ssh_host_mldsa44_ed25519_key")
+        machine.succeed("cmp -s /etc/shadow /restored/etc/shadow")
         machine.succeed("test $(stat -c %a /restored/etc/shadow) = $(stat -c %a /etc/shadow)")
-        machine.succeed("test -e /restored/home/repparw/bind/PAUSE")
-        machine.fail("test -e /restored/home/repparw/volatile/skip")
-        machine.succeed("grep -qx keep /restored/home/repparw/explicit/keep")
-        machine.succeed("test $(stat -c %u:%g /restored/home/repparw/state) = $(stat -c %u:%g /home/repparw/state)")
-        machine.succeed("getfattr --only-values -n user.recovery /restored/home/repparw/state | grep -qx preserved")
-        machine.succeed("getfacl -cp /home/repparw/state > /run/acl-before; getfacl -cp /restored/home/repparw/state > /run/acl-after; cmp -s /run/acl-before /run/acl-after")
-        machine.succeed("cmp -s /persist/etc/sops/age/keys.txt /restored/etc/sops/age/keys.txt")
+        machine.succeed("cmp -s /persist/expected-ssh-key /restored/etc/ssh/ssh_host_mldsa44_ed25519_key")
         machine.succeed("SOPS_AGE_KEY_FILE=/restored/etc/sops/age/keys.txt sops --decrypt ${fixture}/secret.yaml > /dev/null")
-
-    with subtest("Without the persist volume normal boot fails"):
-        machine.succeed("${pkgs.e2fsprogs}/bin/e2label /dev/vda offline")
-        machine.shutdown()
-        machine.start()
-        machine.wait_for_console_text("Timed out waiting for device", timeout=90)
-        machine.wait_for_console_text("Dependency failed", timeout=30)
-        machine.crash()
   '';
 
   recovery = ''

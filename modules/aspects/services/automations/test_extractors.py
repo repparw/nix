@@ -2,6 +2,7 @@
 """Tests for the urlwatch shellpipe extractors in this directory."""
 
 import importlib.util
+import json
 import subprocess
 import sys
 import unittest
@@ -24,51 +25,31 @@ nixos_release = load("extract-nixos-release")
 
 
 class EightBitdoTest(unittest.TestCase):
-    def test_extracts_distant_firmware_entries(self):
-        body = "".join(
-            [
-                '<section id="ultimate-2c-wireless">',
-                "<!-- Controller firmware --><h5>Firmware v1.2.3</h5>",
-                "x" * 6000,
-                "<!-- Adapter firmware --><h5>Firmware v4.5.6</h5>",
-            ]
-        )
-        self.assertEqual(eightbitdo.extract(body), ("1.2.3", "4.5.6"))
+    def test_latest_stable_version_for_requested_device(self):
+        entries = [
+            {"type": 75, "beta": "", "version": 1.059999942779541},
+            {"type": 75, "beta": "beta1", "version": 1.2},
+            {"type": 76, "beta": "", "version": 1.0299999713897705},
+            {"type": 75, "beta": "", "version": 1.090000033378601},
+        ]
+        body = json.dumps({"msgState": 1, "error": "", "list": entries})
+        self.assertEqual(eightbitdo.extract(body, 75), "v1.09")
+        self.assertEqual(eightbitdo.extract(body, 76), "v1.03")
 
-    def test_missing_section_fails_closed(self):
-        with self.assertRaisesRegex(ValueError, "Could not find"):
-            eightbitdo.extract('<div id="other">')
-
-    def test_firmware_after_next_update_log_is_not_read(self):
-        body = (
-            '<div class="update-log" id="ultimate-2c-wireless">'
-            "<!-- Controller firmware --><h5>Firmware v1</h5>"
-            '<div class="update-log" id="other">'
-            "<!-- Adapter firmware --><h5>Firmware v9</h5>"
-        )
-        with self.assertRaisesRegex(ValueError, "adapter"):
-            eightbitdo.extract(body)
-
-    def test_missing_or_invalid_controller_cannot_borrow_adapter_version(self):
-        for version in ("", "<h5>Firmware vunknown</h5>"):
-            with self.assertRaises(ValueError):
-                eightbitdo.extract(
-                    '<div id="ultimate-2c-wireless"><!-- Controller firmware -->'
-                    + version
-                    + "<!-- Adapter firmware --><h5>Firmware v4.5</h5>"
-                )
-
-    def test_cli_fails_closed_without_a_value(self):
-        result = subprocess.run(
-            [sys.executable, str(HERE / "extract-8bitdo.py")],
-            input='<div id="other">',
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, "")
-        self.assertIn("extract-8bitdo:", result.stderr)
+    def test_no_version_on_error_or_ambiguous_metadata(self):
+        entry = {"type": 75, "beta": "", "version": 1}
+        valid = {"msgState": 1, "error": "", "list": [entry]}
+        for change in (
+            {"msgState": 0},
+            {"error": "failed"},
+            {"list": []},
+            {"list": [dict(entry, beta="beta1")]},
+            {"list": [dict(entry, type=76)]},
+            {"list": [entry, dict(entry, version="invalid")]},
+            {"list": [dict(entry, version=1.095)]},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                eightbitdo.extract(json.dumps(valid | change), 75)
 
 
 class NixosReleaseTest(unittest.TestCase):

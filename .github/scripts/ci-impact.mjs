@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const documentation = 'formatting agent-docs';
-const lightweight = 'formatting hex-annotate-t3 automations agent-docs check-flake-file ci-workflow cloudflare-ingress-drift home-state-backup';
+// Host-dependent checks share the configuration evaluator via @rest.
+const lightweight = 'formatting hex-annotate-t3 automations agent-docs check-flake-file ci-workflow';
 const isolated = 'host-persistence-vm';
 
 const full = reason => ({
@@ -56,6 +57,14 @@ export function classifyChanges(paths, eventName = 'pull_request') {
       runTofu: false,
       checkMatrix: { include: [{ group: 'documentation', checks: documentation }] },
       reason: 'documentation-only change',
+    };
+  }
+  if (paths.every(path => path.startsWith('infra/') || documentationOnly(path))) {
+    return {
+      runPersistenceVm: false,
+      runTofu: true,
+      checkMatrix: { include: [{ group: 'lightweight', checks: `${lightweight} cloudflare-ingress-drift` }] },
+      reason: 'infrastructure and documentation only',
     };
   }
   return {
