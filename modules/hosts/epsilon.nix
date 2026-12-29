@@ -1,5 +1,6 @@
 {
   den,
+  inputs,
   ...
 }:
 {
@@ -29,7 +30,18 @@
         lib,
         ...
       }:
+      let
+        # Live-compatibility pins (see the `disko` block below). The live
+        # disk has no GPT PARTLABELs (`/dev/disk/by-partlabel` does not exist
+        # on epsilon), so Disko's by-partlabel devices cannot boot it as-is.
+        # These paths keep the evaluated config identical to the pre-Disko
+        # one until an explicit relabel/reinstall replaces them.
+        persistDevice = "/dev/disk/by-partuuid/daa9a574-99f0-449e-b43a-463650870efb";
+        espDevice = "/dev/disk/by-uuid/4DD2-903D";
+      in
       {
+        imports = [ inputs.disko.nixosModules.disko ];
+
         sops.secrets.claroReplicaPassword.sopsFile = ../../secrets/epsilon/users.sops.yaml;
         systemd.services.restic-copy-claro = {
           description = "Replicate verified Pi backups to Claro";
@@ -185,20 +197,79 @@
           }
         ];
 
-        fileSystems = {
-          "/" = {
-            device = "tmpfs";
-            fsType = "tmpfs";
-            options = [
-              "x-initrd.mount"
-              "mode=0755"
-              "size=50%"
-            ];
+        # Disko layout for the boot disk only. The live OCI disk also has an
+        # unmounted 923M ext4 partition labelled BOOT (sda16) that NixOS never
+        # references; it is intentionally not modelled, so a reinstall gives
+        # its space to `persist`. No EF02 partition is declared, so Disko does
+        # not inject GRUB `devices`/`efiSupport` settings (see above).
+        disko = {
+          enableConfig = true;
+          devices = {
+            disk.main = {
+              type = "disk";
+              device = "/dev/disk/by-id/scsi-360b7eb0614b748e6b7adc181bbe804d2";
+              content = {
+                type = "gpt";
+                partitions = {
+                  ESP = {
+                    # Live ESP is 99M.
+                    size = "99M";
+                    type = "EF00";
+                    content = {
+                      type = "filesystem";
+                      format = "vfat";
+                      # Live vfat label.
+                      extraArgs = [
+                        "-n"
+                        "UEFI"
+                      ];
+                      mountpoint = "/boot/efi";
+                      mountOptions = [ "defaults" ];
+                    };
+                  };
+                  persist = {
+                    size = "100%";
+                    content = {
+                      type = "filesystem";
+                      format = "ext4";
+                      # Live ext4 label.
+                      extraArgs = [
+                        "-L"
+                        "cloudimg-rootfs"
+                      ];
+                      mountpoint = "/persist";
+                      # The only live option; NixOS auto-adds it again for
+                      # needed-for-boot mounts, so the pin below forces the
+                      # single-element list.
+                      mountOptions = [ "x-initrd.mount" ];
+                    };
+                  };
+                };
+              };
+            };
+            nodev."/" = {
+              fsType = "tmpfs";
+              mountpoint = "/";
+              mountOptions = [
+                "x-initrd.mount"
+                "mode=0755"
+                "size=50%"
+              ];
+            };
           };
+        };
 
+        # Live-compatibility pins over Disko's generated config, plus the
+        # `/boot` bind mount that Disko does not model. Without the device
+        # pins, the deployed system would use Disko's by-partlabel devices,
+        # which do not exist on the live disk. Remove the pins only together
+        # with a relabel or reinstall that adopts Disko's devices.
+        fileSystems = {
           "/persist" = {
-            device = "/dev/disk/by-partuuid/daa9a574-99f0-449e-b43a-463650870efb";
-            fsType = "ext4";
+            device = lib.mkForce persistDevice;
+            # `mkForce` also overrides NixOS's automatic duplicate
+            # `x-initrd.mount` for needed-for-boot mounts, so spell it out.
+            options = lib.mkForce [ "x-initrd.mount" ];
             neededForBoot = true;
           };
 
@@ -210,8 +281,7 @@
           };
 
           "/boot/efi" = {
-            device = "/dev/disk/by-uuid/4DD2-903D";
-            fsType = "vfat";
+            device = lib.mkForce espDevice;
           };
         };
 
