@@ -250,11 +250,6 @@
 
             "/nix" = mkBtrfsSubvol "@nix";
 
-            # Separate subvolume so an active swapfile never blocks snapshots of `@`.
-            # Do not pass `nodatacow` as a Btrfs mount option here: Btrfs mount options
-            # are filesystem-wide, whereas `chattr +C /.swap` and `btrfs filesystem mkswapfile`
-            # (invoked automatically by NixOS `swapDevices`) apply NOCOW + no-compression
-            # strictly to `@swap` and its swapfile.
             "/.swap" = {
               device = btrfsRootDevice;
               fsType = "btrfs";
