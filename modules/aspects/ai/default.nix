@@ -11,7 +11,7 @@
       t3code
     ];
 
-    provides.gui.homeManager =
+    homeManager =
       { pkgs, ... }:
       {
         home.packages = [ pkgs.agent-workspace-linux ];
