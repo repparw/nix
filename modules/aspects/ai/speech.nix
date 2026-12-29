@@ -55,10 +55,8 @@ in
         xdg.configFile."speech-dispatcher/speechd.conf".text = ''
           Include "${pkgs.speechd}/etc/speech-dispatcher/speechd.conf"
           AudioOutputMethod "pipewire"
-          BeginClient "*:firefox:*"
-            DefaultModule fono-generic
-            DefaultVoiceType "FEMALE1"
-          EndClient
+          DefaultModule fono-generic
+          DefaultVoiceType "FEMALE1"
         '';
 
         home.file = {
