@@ -42,8 +42,12 @@ let
       ''}
       test "$(sqlite3 "$db" 'SELECT value FROM sample')" = committed
     '';
+  alphaStart =
+    inputs.self.nixosConfigurations.alpha.config.systemd.services.restic-backups-offsite.preStart;
   snapshot = "/persist/.restic-home-snapshots/offsite";
 in
+# The export report must describe the data included in the frozen home.
+assert builtins.match ".*prepare-backup-exports[.]py.*-backupPrepareCommand.*" alphaStart != null;
 pkgs.runCommandLocal "check-home-state-backup"
   {
     nativeBuildInputs = [

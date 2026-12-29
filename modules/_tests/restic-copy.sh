@@ -26,6 +26,7 @@ capture() {
     restic backup --host pi --time "$time" "${PENDING_TAG/$placeholder/$INVOCATION_ID}" data report.json "$@"
     if [[ $command == true ]]; then bash -e "$POST_BACKUP"; else reject bash -e "$POST_BACKUP"; fi
 }
+check_stamp() { test "$(cat pi)" = "$(date -d "$yesterday $1" +%s)"; }
 latest() { restic snapshots --json --tag fleet-complete | jq -er 'max_by(.time).id'; }
 restic init
 echo legacy > data
@@ -55,7 +56,7 @@ restic dump "$old" /report.json | jq -e '.status == "complete"'
 reject bash "$1" pi src missing
 test ! -e missing
 "${copy[@]}"
-cp pi stamp
+check_stamp 23:00:00
 first=$(latest)
 replica=$(target snapshots --json | jq -er '.[0].id')
 capture second "$yesterday 23:10:00" true
@@ -68,9 +69,10 @@ mv unavailable src
 chmod 500 dst/data dst/data/*
 reject "${copy[@]}"
 chmod 700 dst/data dst/data/*
-cmp stamp pi
+check_stamp 23:00:00
 target snapshots --json | jq -e --arg id "$replica" 'map(.id) == [$id]'
 "${copy[@]}"
+check_stamp 23:10:00
 capture third "$yesterday 23:20:00" true
 restic snapshots --json | jq -e --arg first "$first" --arg old "$old" 'all(.id != $first) and any(.id == $old)'
 echo partial > data

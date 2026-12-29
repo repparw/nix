@@ -67,7 +67,17 @@ def snapshot_database(parent, name, destination):
             raise ValueError(f"SQLite snapshot failed validation: {name}")
 
 
-def copy_tree(source, destination, *, required=(), exclude=(), live_excludes=None):
+def copy_tree(
+    source,
+    destination,
+    *,
+    required=(),
+    exclude=(),
+    live_excludes=None,
+    verify_only=False,
+):
+    if verify_only:
+        live_excludes = []
     strict = live_excludes is None
     databases = set()
 
@@ -118,6 +128,10 @@ def copy_tree(source, destination, *, required=(), exclude=(), live_excludes=Non
                 attrs = os.fstat(reader.fileno())
                 header = reader.read(len(SQLITE_HEADER))
                 if header == SQLITE_HEADER:
+                    if verify_only:
+                        if not output.is_file():
+                            raise ValueError(f"unstaged SQLite database: {path}")
+                        continue
                     if not strict:
                         target.mkdir(parents=True, exist_ok=True, mode=0o700)
                         live_excludes.append(path)
@@ -189,4 +203,8 @@ def prepare(source, runtime, required):
 
 
 if __name__ == "__main__":
-    prepare(Path(sys.argv[1]), Path(os.environ["RUNTIME_DIRECTORY"]), sys.argv[2:])
+    runtime = Path(os.environ["RUNTIME_DIRECTORY"])
+    if sys.argv[2:] == ["--verify"]:
+        copy_tree(Path(sys.argv[1]), runtime / "services", verify_only=True)
+    else:
+        prepare(Path(sys.argv[1]), runtime, sys.argv[2:])

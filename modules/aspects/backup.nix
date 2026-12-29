@@ -50,10 +50,11 @@
             pkgs.sqlite
             pkgs.systemd
           ];
-          preStart = lib.mkAfter ''
-            ${prepare} ${declarations} ${exportReport}
-            ${resticCommand} unlock
-          '';
+          # Freeze Alpha's home only after Jellyfin has published its archive.
+          preStart = lib.mkMerge [
+            (lib.mkBefore "${prepare} ${declarations} ${exportReport}\n")
+            (lib.mkAfter "${resticCommand} unlock\n")
+          ];
           postStart = ''
             ${lib.getExe pkgs.jq} -es 'length == 1 and .[0].status == "complete"' ${exportReport} >/dev/null
             # Exit 3 can leave a snapshot. Only promote this successful invocation.
@@ -115,14 +116,21 @@
         pkgs,
         ...
       }:
-      {
-        modules.backup.exports.services = [
+      let
+        tree = [
           (lib.getExe pkgs.python3)
           "-P"
           "${../scripts/backup}/backup_tree.py"
           "${config.users.users.repparw.home}/services"
-        ]
-        ++ config.modules.backup.requiredServiceDatabases;
+        ];
+      in
+      {
+        modules.backup.exports.services = tree ++ config.modules.backup.requiredServiceDatabases;
+
+        # Refuse promotion if Restic could have picked up a new live database.
+        systemd.services.restic-backups-offsite.postStart = lib.mkBefore ''
+          ${lib.escapeShellArgs tree} --verify
+        '';
 
         services.restic.backups.offsite.extraBackupArgs = [
           "--files-from-verbatim=/run/restic-backups-offsite/services.include"

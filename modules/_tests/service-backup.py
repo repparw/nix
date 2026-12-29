@@ -113,6 +113,16 @@ class ServicesExport(unittest.TestCase):
         finally:
             signal.alarm(0)
 
+    def test_database_created_during_capture_blocks_promotion(self):
+        self.prepare()
+        staged = self.state / "services"
+        export.copy_tree(self.source, staged, verify_only=True)
+        with closing(sqlite3.connect(self.source / "late")) as late:
+            late.executescript("PRAGMA journal_mode=WAL; CREATE TABLE jobs(id);")
+            with self.assertRaisesRegex(ValueError, "unstaged SQLite"):
+                export.copy_tree(self.source, staged, verify_only=True)
+        self.assertFalse((staged / "late").exists())
+
     def test_restore_after_source_loss(self):
         self.restic("init")
         db = self.db
