@@ -1,6 +1,7 @@
 """Snapshot live SQLite databases. Only Wealthfolio needs a standalone tree."""
 
 from contextlib import closing
+import json
 import os
 import re
 from pathlib import Path
@@ -67,17 +68,7 @@ def snapshot_database(parent, name, destination):
             raise ValueError(f"SQLite snapshot failed validation: {name}")
 
 
-def copy_tree(
-    source,
-    destination,
-    *,
-    required=(),
-    exclude=(),
-    live_excludes=None,
-    verify_only=False,
-):
-    if verify_only:
-        live_excludes = []
+def copy_tree(source, destination, *, required=(), exclude=(), live_excludes=None):
     strict = live_excludes is None
     databases = set()
 
@@ -128,10 +119,6 @@ def copy_tree(
                 attrs = os.fstat(reader.fileno())
                 header = reader.read(len(SQLITE_HEADER))
                 if header == SQLITE_HEADER:
-                    if verify_only:
-                        if not output.is_file():
-                            raise ValueError(f"unstaged SQLite database: {path}")
-                        continue
                     if not strict:
                         target.mkdir(parents=True, exist_ok=True, mode=0o700)
                         live_excludes.append(path)
@@ -202,9 +189,31 @@ def prepare(source, runtime, required):
     os.replace(pending, include)
 
 
+def verify(source, runtime, listing):
+    # A live rescan misses databases removed between upload and promotion.
+    staged = runtime / "services"
+    missing = {path for path in staged.rglob("*") if path.is_file()}
+    if not missing:
+        raise ValueError("no staged SQLite databases")
+    for node in map(json.loads, listing):
+        if node.get("type") != "file":
+            continue
+        path = Path(node["path"])
+        if path in missing:
+            missing.remove(path)
+        elif path.is_relative_to(source):
+            with os.fdopen(secure_open(path, os.O_RDONLY), "rb") as file:
+                if os.fstat(file.fileno()).st_ino != node["inode"]:
+                    raise ValueError(f"replaced during backup: {path}")
+                if file.read(len(SQLITE_HEADER)) == SQLITE_HEADER:
+                    raise ValueError(f"unstaged SQLite database: {path}")
+    if missing:
+        raise ValueError(f"missing archived SQLite databases: {sorted(missing)}")
+
+
 if __name__ == "__main__":
     runtime = Path(os.environ["RUNTIME_DIRECTORY"])
     if sys.argv[2:] == ["--verify"]:
-        copy_tree(Path(sys.argv[1]), runtime / "services", verify_only=True)
+        verify(Path(sys.argv[1]), runtime, sys.stdin)
     else:
         prepare(Path(sys.argv[1]), runtime, sys.argv[2:])

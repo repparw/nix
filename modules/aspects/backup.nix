@@ -38,6 +38,7 @@
       }:
       let
         exports = config.modules.backup.exports;
+        serviceHome = lib.escapeShellArg "${config.users.users.repparw.home}/services";
         exportReport = "/var/lib/backup-exports/offsite.json";
         backup = config.services.restic.backups.offsite;
         inhibit = lib.optionalString backup.inhibitsSleep "systemd-inhibit --what=sleep ";
@@ -60,6 +61,11 @@
             # Exit 3 can leave a snapshot. Only promote this successful invocation.
             run="run-''${INVOCATION_ID:?}"
             set -o pipefail
+            ${lib.optionalString (exports ? services) ''
+              ${resticCommand} ls --json --recursive --tag "fleet-incomplete,$run" latest \
+                ${serviceHome} "$RUNTIME_DIRECTORY/services" \
+                | ${lib.getExe pkgs.python3} -P ${../scripts/backup}/backup_tree.py ${serviceHome} --verify
+            ''}
             ${resticCommand} tag --json --tag "fleet-incomplete,$run" --remove "fleet-incomplete,$run" --add fleet-complete \
               | ${lib.getExe pkgs.jq} -es 'last | select(.changed_snapshots == 1)' >/dev/null
             # Failed runs have unique tags. Rotate them separately from verified history.
@@ -116,21 +122,14 @@
         pkgs,
         ...
       }:
-      let
-        tree = [
+      {
+        modules.backup.exports.services = [
           (lib.getExe pkgs.python3)
           "-P"
           "${../scripts/backup}/backup_tree.py"
           "${config.users.users.repparw.home}/services"
-        ];
-      in
-      {
-        modules.backup.exports.services = tree ++ config.modules.backup.requiredServiceDatabases;
-
-        # Refuse promotion if Restic could have picked up a new live database.
-        systemd.services.restic-backups-offsite.postStart = lib.mkBefore ''
-          ${lib.escapeShellArgs tree} --verify
-        '';
+        ]
+        ++ config.modules.backup.requiredServiceDatabases;
 
         services.restic.backups.offsite.extraBackupArgs = [
           "--files-from-verbatim=/run/restic-backups-offsite/services.include"

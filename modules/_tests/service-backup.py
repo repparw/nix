@@ -113,15 +113,30 @@ class ServicesExport(unittest.TestCase):
         finally:
             signal.alarm(0)
 
+    def verify(self, snapshot):
+        listing = self.restic(
+            "ls",
+            "--json",
+            "--recursive",
+            snapshot,
+            self.source,
+            self.state / "services",
+        )
+        export.verify(self.source, self.state, listing.splitlines())
+
     def test_database_created_during_capture_blocks_promotion(self):
+        self.restic("init")
         self.prepare()
-        staged = self.state / "services"
-        export.copy_tree(self.source, staged, verify_only=True)
         with closing(sqlite3.connect(self.source / "late")) as late:
             late.executescript("PRAGMA journal_mode=WAL; CREATE TABLE jobs(id);")
+            snapshot = self.upload()
             with self.assertRaisesRegex(ValueError, "unstaged SQLite"):
-                export.copy_tree(self.source, staged, verify_only=True)
-        self.assertFalse((staged / "late").exists())
+                self.verify(snapshot)
+        (self.source / "late").unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.verify(snapshot)
+        with self.assertRaisesRegex(ValueError, "missing archived SQLite"):
+            export.verify(self.source, self.state, [])
 
     def test_restore_after_source_loss(self):
         self.restic("init")
@@ -156,6 +171,7 @@ class ServicesExport(unittest.TestCase):
             self.database.commit()
             self.database.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             snapshot = self.upload()
+            self.verify(snapshot)
         self.database.close()
         shutil.rmtree(self.source)
         shutil.rmtree(self.state)
