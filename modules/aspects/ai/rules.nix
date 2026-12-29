@@ -9,8 +9,8 @@
         opencodeAndCodex = "${base}\n${communication}";
       in
       {
-        xdg.configFile."opencode/AGENTS.md".text = opencodeAndCodex;
-        xdg.configFile."codex/AGENTS.md".text = opencodeAndCodex;
+        programs.opencode.context = opencodeAndCodex;
+        programs.codex.context = opencodeAndCodex;
         home.file.".gemini/GEMINI.md".text = base;
       };
   };
