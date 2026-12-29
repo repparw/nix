@@ -49,16 +49,26 @@ IDs while legacy Claro still runs. Never deploy the final topology first.
    starting path. Never reuse the personal token. A read-only OAuth scope
    cannot create locks. Epsilon root still controls the producer credentials
    on that host.
-4. **Block cutover until the live provider permissions pass.** On authorized
-   disposable objects under the same ACLs, verify reads, denied sibling
-   access and denied create, overwrite and delete outside `locks/`. Hold a
-   copy through a lock refresh, verify conflicting retention is refused on
-   both sides and confirm lock removal after exit. Repeat after killing the
-   test copy with SIGKILL. Check that the replica can remove its own stale
-   locks, that each account can resume after the other leaves a stale lock,
-   and that lock churn does not exhaust the account's trash quota. Repeat
-   for each host.
-   If a provider cannot enforce this boundary, keep the direct jobs.
+4. **Block cutover until both identities pass on a disposable My Drive
+   repository for each host.** Use the actual producer and distinct copier
+   with the proposed ACLs and owner-only filtering disabled on both. Match
+   the encoded path to the underlying Drive folder ID and record its ACL.
+   A plaintext folder named `locks` does not test the encrypted path.
+   Verify copier reads, denied sibling access and denied create, overwrite
+   and delete outside the lock directory.
+
+   Record evidence that both accounts see each other's locks through a
+   refresh, conflicting retention fails on both repositories and normal
+   exit removes each lock. Kill the disposable producer with SIGKILL, wait
+   for Restic to classify the lock as stale and verify the copier can
+   clear it with ordinary `restic unlock`. Reverse the roles and repeat.
+   Confirm active locks survive and both jobs can resume. Never force unlock.
+
+   Test with the intended trash settings and check quota after lock churn.
+   Rclone defaults to trash, and My Drive restricts trashing to the file
+   owner. A service account cannot own My Drive files. Filesystem ACL tests
+   cannot prove cross-owner cleanup. Keep direct jobs if any check fails.
+
 5. After approval, bootstrap each **empty** destination once from a trusted
    shell with the replica config. Use the full promoted ID from the
    successful run. Check available space again before copying.
