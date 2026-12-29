@@ -242,41 +242,14 @@
       };
   };
 
-  # Desktop-session half of Connect: the launcher and the t3code:// handler
-  # only matter where a graphical browser runs. Hosts pick this up through
-  # aspect composition (den.aspects.desktop) instead of a capability flag.
   den.aspects.ai.provides.t3code-connect-desktop.homeManager =
+    { lib, ... }:
     {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
-    let
-      launcher = pkgs.writeShellScriptBin "t3code-desktop-connect" ''
-        export CODEX_HOME=${lib.escapeShellArg config.home.sessionVariables.CODEX_HOME}
-        export T3CODE_DESKTOP_LAUNCHER_PATH="$0"
-        exec ${lib.getExe' config.programs.t3code.package "t3code-desktop"} --enable-speech-dispatcher "$@"
-      '';
-    in
-    {
-      home.packages = [ launcher ];
-
       systemd.user.services.t3code = {
         Unit.After = [ "graphical-session.target" ];
         Install.WantedBy = lib.mkForce [ "graphical-session.target" ];
       };
 
       xdg.mimeApps.defaultApplications."x-scheme-handler/t3code" = "t3code.desktop";
-
-      xdg.desktopEntries.t3code = {
-        name = "T3 Code (Alpha)";
-        exec = "t3code-desktop-connect %U";
-        icon = "t3code";
-        startupNotify = true;
-        settings.StartupWMClass = "t3code";
-        categories = [ "Development" ];
-        mimeType = [ "x-scheme-handler/t3code" ];
-      };
     };
 }
