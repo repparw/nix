@@ -12,11 +12,26 @@ tags: [runbook, recovery, services, backups]
 Use [offsite host recovery](host-recovery.md) to inspect the snapshot and
 restore into an empty scratch directory.
 
-For `~/services`, restore the entire `/var/lib/services-backup` tree.
+For Pi and Epsilon, choose the snapshot ID for one job (`offsite` or
+`claro`). Check its archived `/var/lib/backup-exports/<job>.json` and
+require a complete services export. Restore both trees from that ID into
+empty private storage, even when recovering a single application.
+
+- `/home/repparw/services` contains ordinary files, links and directory metadata.
+- `/run/restic-backups-<job>/services` contains standalone SQLite files at
+  the same relative paths. The original host no longer needs this directory.
+
+Place each restored database at its corresponding service path. Preserve
+the ownership and modes of the service directories. Stop if a destination
+already exists, a parent is a symlink or a database is missing. Never merge
+an old WAL into the standalone database. Check SQLite integrity and known
+application records in isolation before using the assembled tree.
+
+For snapshots with `/var/lib/services-backup`, restore that entire tree.
 The relative `current` symlink needs its target directory. Check
-`current/manifest.json` for the SQLite snapshots and recover files from
-`current/services/<directory>`. Older backups may use the original home
-path or Pi’s earlier `/var/lib/pi-services-backup/current` layout.
+`current/manifest.json` and recover from `current/services/<directory>`.
+Older snapshots can use Pi’s `/var/lib/pi-services-backup/current` layout
+or the original home path alone.
 
 Get approval for the affected service and stop it before replacing live data.
 Preserve numeric ownership, permissions and symlinks.

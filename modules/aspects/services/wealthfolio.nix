@@ -124,9 +124,12 @@
         // lib.optionalAttrs (options ? modules.backup.paths && options ? modules.backup.exports) {
           backup = {
             paths = [ backupDir ];
-            exports.wealthfolio = {
-              unit = "wealthfolio-backup.service";
-            };
+            exports.wealthfolio = [
+              "systemctl"
+              "--wait"
+              "start"
+              "wealthfolio-backup.service"
+            ];
           };
         };
 

@@ -109,7 +109,12 @@ let
           "${inbox}/*.partial"
           "${inbox}/**/*.partial"
         ];
-        modules.backup.exports.phone.unit = "phone-storage-ready.service";
+        modules.backup.exports.phone = [
+          "systemctl"
+          "--wait"
+          "start"
+          "phone-storage-ready.service"
+        ];
         systemd.services.phone-storage-ready = {
           # A check during rollback must not start a stopped mount.
           after = [ "srv-phone.mount" ];

@@ -19,9 +19,7 @@ class ExportsTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.source = self.root / "export"
-        self.source.mkdir()
-        self.spec = {"unit": "app-export.service", "machine": None, "statusFile": None}
+        self.spec = ["systemctl", "--wait", "start", "app-export.service"]
         self.report = self.root / "report.json"
 
     def run_exports(self, declarations=None):
@@ -29,11 +27,13 @@ class ExportsTest(unittest.TestCase):
         return json.loads(self.report.read_text())
 
     def test_runs_host_and_machine_units(self):
-        machine_spec = {
-            "unit": "app-export.service",
-            "machine": "app",
-            "statusFile": None,
-        }
+        machine_spec = [
+            "systemctl",
+            "--wait",
+            "--machine=app",
+            "start",
+            "app-export.service",
+        ]
         with patch.object(exports.subprocess, "run") as command:
             report = self.run_exports({"host": self.spec, "container": machine_spec})
         self.assertEqual(report["status"], "complete")
@@ -43,7 +43,7 @@ class ExportsTest(unittest.TestCase):
             ["systemctl", "--wait", "start", "app-export.service"], check=True
         )
         command.assert_any_call(
-            ["systemctl", "--wait", "--machine", "app", "start", "app-export.service"],
+            machine_spec,
             check=True,
         )
         exports.check(self.report)
@@ -87,44 +87,9 @@ class ExportsTest(unittest.TestCase):
         self.assertEqual(len(recovered), 1)
         self.assertTrue(recovered.isdisjoint(incomplete))
 
-    def test_manifest_and_database_must_be_usable_before_retention(self):
-        manifest = self.source / "manifest.json"
-        self.spec["statusFile"] = str(manifest)
-        database = self.source / "app.db"
-        outside = self.root / "outside.db"
-        outside.write_bytes(b"other")
-        (self.source / "escape").symlink_to(outside)
-
-        def incomplete():
-            self.assertEqual(self.run_exports()["status"], "incomplete")
-            with self.assertRaises(SystemExit):
-                exports.check(self.report)
-
-        with patch.object(exports.subprocess, "run"):
-            incomplete()
-            for paths in (
-                [],
-                ["../outside.db"],
-                [str(outside)],
-                ["escape"],
-            ):
-                with self.subTest(paths=paths):
-                    manifest.write_text(json.dumps({"sqlite": paths}))
-                    incomplete()
-            manifest.write_text(json.dumps({"sqlite": ["app.db"]}))
-            incomplete()
-            database.touch()
-            incomplete()
-            database.write_bytes(b"snapshot")
-            os.utime(manifest, (1, 1))
-            incomplete()
-            os.utime(manifest, None)
-            self.assertEqual(self.run_exports()["status"], "complete")
-            exports.check(self.report)
-
     def test_parallel_exports_keep_order_and_report_failed_siblings(self):
         declarations = {
-            name: dict(self.spec, unit=f"{name}.service")
+            name: [*self.spec[:-1], f"{name}.service"]
             for name in ("first", "broken", "last")
         }
         started = Barrier(len(declarations), timeout=5)

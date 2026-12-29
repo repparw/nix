@@ -45,6 +45,7 @@
             runtimeInputs = [
               pkgs.python3
               pkgs.systemd
+              pkgs.sqlite
             ];
             text = ''
               exec python3 -P ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name}
@@ -86,6 +87,7 @@
             serviceConfig = lib.mkIf (exports != { }) {
               StateDirectory = [ "backup-exports" ];
               StateDirectoryMode = "0700";
+              RuntimeDirectoryMode = "0700";
             };
           };
       in
@@ -113,28 +115,9 @@
             description = "SQLite files relative to ~/services that must be snapshotted before publishing.";
           };
           exports = lib.mkOption {
-            description = "Native export units run before the scheduled or manual offsite backup.";
+            description = "Commands that must succeed for an offsite snapshot to be complete.";
             default = { };
-            type = lib.types.attrsOf (
-              lib.types.submodule {
-                options = {
-                  unit = lib.mkOption {
-                    type = lib.types.str;
-                    description = "Systemd export unit to run before backup.";
-                  };
-                  machine = lib.mkOption {
-                    type = lib.types.nullOr lib.types.str;
-                    default = null;
-                    description = "Nspawn machine containing the export unit, or null for a host unit.";
-                  };
-                  statusFile = lib.mkOption {
-                    type = lib.types.nullOr lib.types.str;
-                    default = null;
-                    description = "Optional SQLite snapshot manifest validated after the unit finishes.";
-                  };
-                };
-              }
-            );
+            type = lib.types.attrsOf (lib.types.nonEmptyListOf lib.types.str);
           };
           paths = lib.mkOption {
             description = "Directories the offsite restic job covers on this host.";
@@ -181,38 +164,21 @@
         pkgs,
         ...
       }:
-      let
-        source = "${config.users.users.repparw.home}/services";
-        state = "/var/lib/services-backup";
-      in
       {
-        modules.backup = {
-          paths = [ state ];
-          exports.services = {
-            unit = "services-backup.service";
-            statusFile = "${state}/current/manifest.json";
-          };
-        };
-        systemd.services.services-backup = {
-          description = "Stage service files and consistent SQLite snapshots for Restic";
-          path = [ pkgs.sqlite ];
-          serviceConfig = {
-            Type = "oneshot";
-            StateDirectory = "services-backup";
-            StateDirectoryMode = "0700";
-            UMask = "0077";
-          };
-          script = ''
-            exec ${lib.getExe pkgs.python3} ${../scripts/backup}/backup_tree.py \
-              ${lib.escapeShellArgs (
-                [
-                  source
-                  state
-                ]
-                ++ config.modules.backup.requiredServiceDatabases
-              )}
-          '';
-        };
+        modules.backup.exports.services = [
+          (lib.getExe pkgs.python3)
+          "-P"
+          "${../scripts/backup}/backup_tree.py"
+          "${config.users.users.repparw.home}/services"
+        ]
+        ++ config.modules.backup.requiredServiceDatabases;
+
+        services.restic.backups = lib.genAttrs [ "offsite" "claro" ] (name: {
+          extraBackupArgs = [
+            "--files-from-verbatim=/run/restic-backups-${name}/services.include"
+            "--exclude-file=/run/restic-backups-${name}/services.exclude"
+          ];
+        });
       };
 
     provides.restic = {

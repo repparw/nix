@@ -1,7 +1,6 @@
-"""Stage service trees privately, with standalone SQLite snapshots."""
+"""Snapshot live SQLite databases. Only Wealthfolio needs a standalone tree."""
 
 from contextlib import closing
-import json
 import os
 from pathlib import Path
 import shutil
@@ -9,7 +8,6 @@ import sqlite3
 import stat
 import subprocess
 import sys
-import tempfile
 
 
 SIDECARS = ("-wal", "-shm", "-journal")
@@ -68,13 +66,14 @@ def snapshot_database(parent, name, destination):
             raise ValueError(f"SQLite snapshot failed validation: {name}")
 
 
-def copy_tree(source, destination, *, required=(), exclude=(), strict=False):
-    """Copy under a private staging root. Strict mode rejects links, special files and opaque .db files."""
+def copy_tree(source, destination, *, required=(), exclude=(), live_excludes=None):
+    strict = live_excludes is None
     databases = set()
 
     def copy_directory(parent, relative):
         target = destination / relative
-        target.mkdir(mode=0o700)
+        if strict:
+            target.mkdir(mode=0o700)
         # A database sorts before its sidecars. Never copy a live journal
         # beside a standalone snapshot or an alias to a database.
         skip_sidecars = set()
@@ -94,8 +93,9 @@ def copy_tree(source, destination, *, required=(), exclude=(), strict=False):
                     os.close(child)
                 continue
             if not strict and stat.S_ISLNK(attrs.st_mode):
-                output.symlink_to(os.readlink(name, dir_fd=parent))
-                os.chown(output, attrs.st_uid, attrs.st_gid, follow_symlinks=False)
+                live_excludes.extend(
+                    path.with_name(name + suffix) for suffix in SIDECARS
+                )
                 skip_sidecars.update(name + suffix for suffix in SIDECARS)
                 continue
             if not strict and stat.S_ISSOCK(attrs.st_mode):
@@ -106,23 +106,32 @@ def copy_tree(source, destination, *, required=(), exclude=(), strict=False):
                 attrs = os.fstat(reader.fileno())
                 header = reader.read(len(SQLITE_HEADER))
                 if header == SQLITE_HEADER:
+                    if not strict:
+                        target.mkdir(parents=True, exist_ok=True, mode=0o700)
+                        live_excludes.append(path)
+                        live_excludes.extend(
+                            path.with_name(name + suffix) for suffix in SIDECARS
+                        )
                     snapshot_database(parent, name, output)
                     databases.add(path)
                     skip_sidecars.update(name + suffix for suffix in SIDECARS)
-                else:
-                    if strict and name.endswith(".db"):
+                elif strict:
+                    if name.endswith(".db"):
                         raise ValueError(
                             f"unsupported non-plaintext SQLite database: {path}"
                         )
                     with output.open("xb") as writer:
                         writer.write(header)
                         shutil.copyfileobj(reader, writer)
+                else:
+                    continue
             copy_metadata(output, attrs)
 
-        copy_metadata(target, os.fstat(parent))
+        if strict:
+            copy_metadata(target, os.fstat(parent))
 
     def copy_metadata(output, attrs):
-        # The enclosing generation stays root-only even for shifted container UIDs.
+        # The job runtime directory stays root-only even for shifted container UIDs.
         if not strict:
             os.chown(output, attrs.st_uid, attrs.st_gid)
         os.chmod(
@@ -141,34 +150,30 @@ def copy_tree(source, destination, *, required=(), exclude=(), strict=False):
     return sorted(databases)
 
 
-def prepare(source, state, required):
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temporary = Path(tempfile.mkdtemp(prefix="snapshot-", dir=state))
-    pending = state / f".current-{temporary.name}"
-    try:
-        databases = copy_tree(source, temporary / "services", required=required)
-        if not databases:
-            raise ValueError("no SQLite databases in service export")
-        manifest = temporary / "manifest.json"
-        manifest.write_text(
-            json.dumps({"sqlite": [f"services/{db}" for db in databases]}) + "\n"
-        )
-        current = state / "current"
-        previous = current.resolve() if current.is_symlink() else None
-        pending.symlink_to(temporary.name)
-        os.replace(pending, current)
-    except BaseException:
-        pending.unlink(missing_ok=True)
-        shutil.rmtree(temporary)
-        raise
-    if (
-        previous is not None
-        and previous.parent == state
-        and previous.name.startswith("snapshot-")
-    ):
-        shutil.rmtree(previous)
-    print(f"prepared {len(databases)} SQLite snapshots", file=sys.stderr)
+def prepare(source, runtime, required):
+    # Restic also uploads unaffected sources after a failed export. Publish the
+    # two roots only after every SQLite snapshot and its exclusions are ready.
+    include = runtime / "services.include"
+    exclude = runtime / "services.exclude"
+    include.write_bytes(b"")
+    exclude.write_bytes(b"")
+    snapshots = runtime / "services"
+    snapshots.mkdir(mode=0o700)
+    ignored = []
+    databases = copy_tree(source, snapshots, required=required, live_excludes=ignored)
+    if not databases:
+        raise ValueError("no SQLite databases in service export")
+    with exclude.open("w") as file:
+        for relative in ignored:
+            # Restic expands environment variables and treats lines as globs.
+            path = str(source / relative)
+            if path != path.strip() or any(c in path for c in "\r\n$*?[\\"):
+                raise ValueError("unsafe Restic exclusion path")
+            print(path, file=file)
+    pending = runtime / "services.pending"
+    pending.write_text(f"{source}\n{snapshots}\n")
+    os.replace(pending, include)
 
 
 if __name__ == "__main__":
-    prepare(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:])
+    prepare(Path(sys.argv[1]), Path(os.environ["RUNTIME_DIRECTORY"]), sys.argv[2:])
