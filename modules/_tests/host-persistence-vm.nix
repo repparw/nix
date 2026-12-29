@@ -32,12 +32,7 @@ let
     modules.persistence = {
       enable = true;
       mutableAccounts = true;
-      files = [
-        {
-          file = "/var/lib/persistence-schema-test";
-          method = "symlink";
-        }
-      ];
+      files = [ "/var/lib/persistence-schema-test" ];
     };
     virtualisation.diskImage = null;
     virtualisation.memorySize = 1024;
