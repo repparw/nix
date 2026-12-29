@@ -47,9 +47,9 @@
           }
         '';
       };
-      # The build sandbox lacks the host's passwd entry. Only edit the check copy.
+      # nft resolves UIDs even during --check, before host users exist.
       networking.nftables.preCheckRuleset = ''
-        sed -i 's/meta skuid "cloudflared"/meta skuid 0/g' ruleset.conf
+        sed -i 's/skuid "cloudflared"/skuid 0/g' ruleset.conf
       '';
 
       services.traefik.staticConfigOptions.entryPoints.tunnel = {

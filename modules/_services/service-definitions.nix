@@ -47,7 +47,7 @@ let
       healthcheck = mkOption {
         type = types.nullOr types.str;
         default = null;
-        description = "Unauthenticated liveness path. When set, the edge bypasses it and monitors probe https://host/healthcheck.";
+        description = "Liveness path for Glance on the local HTTPS listener.";
       };
       monitorThroughIngress = mkOption {
         type = types.bool;

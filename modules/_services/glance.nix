@@ -133,7 +133,6 @@ in
                             {
                               type = "reddit";
                               subreddit = "selfhosted";
-                              # glanceapp/glance#1142
                               proxy = "http://${cfg.hostAddresses.pi}:${toString cfg.definitions.reddit-proxy.port}";
                             }
                             {

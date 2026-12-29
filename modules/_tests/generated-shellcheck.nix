@@ -31,45 +31,31 @@ let
     lib.filterAttrs (_: isGeneratedShellPackage) config.packages
   );
   generatedShellRecords = homePackageRecords ++ flakePackageRecords;
-  generatedShellsByScript = lib.foldl' (
-    scripts: record:
+  generatedShellsByScript = builtins.groupBy (
+    record: builtins.unsafeDiscardStringContext record.script
+  ) generatedShellRecords;
+  entries = lib.mapAttrsToList (_: records: {
+    script = (builtins.head records).script;
+    labels = map (record: record.label) records;
+  }) generatedShellsByScript;
+  scriptLabels = lib.concatMapStringsSep "\n" (
+    entry:
     let
-      key = builtins.unsafeDiscardStringContext record.script;
-      previous =
-        scripts.${key} or {
-          inherit (record) script;
-          labels = [ ];
-        };
+      description = lib.concatStringsSep ", " (lib.sort builtins.lessThan (lib.unique entry.labels));
     in
-    scripts
-    // {
-      ${key} = previous // {
-        labels = previous.labels ++ [ record.label ];
-      };
-    }
-  ) { } generatedShellRecords;
-  generatedShellChecks = lib.concatStringsSep "\n" (
-    lib.mapAttrsToList (
-      _: entry:
-      let
-        description = lib.concatStringsSep ", " (lib.sort builtins.lessThan (lib.unique entry.labels));
-      in
-      ''
-        printf 'ShellCheck generated application: %s\n' ${lib.escapeShellArg description}
-        if ! shellcheck ${lib.escapeShellArg entry.script}; then
-          printf 'ShellCheck failed for generated application: %s (%s)\n' \
-            ${lib.escapeShellArg description} ${lib.escapeShellArg entry.script} >&2
-          exit 1
-        fi
-      ''
-    ) generatedShellsByScript
-  );
+    "${entry.script}: ${description}"
+  ) entries;
 in
-pkgs.runCommand "check-generated-shellcheck"
+pkgs.runCommandLocal "check-generated-shellcheck"
   {
     nativeBuildInputs = [ pkgs.shellcheck ];
   }
   ''
-    ${generatedShellChecks}
+    ${lib.optionalString (entries != [ ]) ''
+      if ! shellcheck ${lib.escapeShellArgs (map (entry: entry.script) entries)}; then
+        printf '%s\n' ${lib.escapeShellArg scriptLabels} >&2
+        exit 1
+      fi
+    ''}
     touch $out
   ''

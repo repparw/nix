@@ -66,6 +66,7 @@
       imports = [
         ../../_services/service-definitions.nix
         ../../_services/address-allocator.nix
+        ../../_services/backend-firewall.nix
       ];
 
       config = lib.mkMerge [
