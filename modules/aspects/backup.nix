@@ -24,6 +24,7 @@
         options.home.backup = {
           requiredDirectories = homePaths "Home-relative directories that must exist and must not be symlinks.";
           paths = homePaths "Files and directories relative to the user's home for hosts with selective backups.";
+          sqlite = homePaths "Optional SQLite databases relative to the user’s home.";
           excludes = homePaths "Home-relative Restic exclusion patterns for hosts with selective backups.";
         };
       };
@@ -37,65 +38,45 @@
       }:
       let
         exports = config.modules.backup.exports;
-        mkExportReport = name: "/var/lib/backup-exports/${name}.json";
-        mkPrepareExports =
-          name:
-          pkgs.writeShellApplication {
-            name = "prepare-${name}-exports";
-            runtimeInputs = [
-              pkgs.python3
-              pkgs.systemd
-              pkgs.sqlite
-            ];
-            text = ''
-              exec python3 -P ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name}
-            '';
+        exportReport = "/var/lib/backup-exports/offsite.json";
+        backup = config.services.restic.backups.offsite;
+        resticCommand = lib.escapeShellArgs (
+          [ (lib.getExe backup.package) ]
+          ++ lib.concatMap (option: [
+            "-o"
+            option
+          ]) backup.extraOptions
+        );
+        prepare = "${lib.getExe pkgs.python3} -P ${../scripts/prepare-backup-exports.py}";
+        declarations = pkgs.writeText "backup-exports.json" (builtins.toJSON exports);
+        hooks = {
+          path = [
+            pkgs.sqlite
+            pkgs.systemd
+          ];
+          preStart = lib.mkAfter ''
+            ${prepare} ${declarations} ${exportReport}
+            ${resticCommand} unlock
+          '';
+          postStart = ''
+            ${prepare} --check ${exportReport}
+            # Exit 3 can leave a snapshot. Only promote this successful invocation.
+            run="run-''${INVOCATION_ID:?}"
+            set -o pipefail
+            ${resticCommand} tag --json --tag "fleet-incomplete,$run" --remove "fleet-incomplete,$run" --add fleet-complete \
+              | ${lib.getExe pkgs.jq} -es 'last | select(.changed_snapshots == 1)' >/dev/null
+            ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
+              ${resticCommand} unlock
+              ${resticCommand} forget --prune --tag fleet-incomplete --group-by host --keep-last 3 --keep-tag pre-migration
+              ${resticCommand} forget --tag fleet-complete --keep-tag pre-migration --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
+            ''}
+          '';
+          serviceConfig = {
+            StateDirectory = [ "backup-exports" ];
+            StateDirectoryMode = "0700";
+            RuntimeDirectoryMode = "0700";
           };
-        mkBackupHooks =
-          name:
-          let
-            exportReport = mkExportReport name;
-            prepareExports = mkPrepareExports name;
-            backup = config.services.restic.backups.${name};
-            resticCommand = lib.escapeShellArgs (
-              lib.optionals backup.inhibitsSleep [
-                "${pkgs.systemd}/bin/systemd-inhibit"
-                "--mode=block"
-                "--who=restic"
-                "--what=sleep"
-                "--why=Scheduled backup ${name}"
-              ]
-              ++ [ (lib.getExe backup.package) ]
-              ++ lib.concatMap (option: [
-                "-o"
-                option
-              ]) backup.extraOptions
-            );
-          in
-          {
-            preStart = lib.mkMerge [
-              (lib.mkIf (exports != { }) (lib.mkBefore "${lib.getExe prepareExports}\n"))
-              (lib.mkAfter "${resticCommand} unlock\n")
-            ];
-            postStart = lib.mkIf (exports != { }) ''
-              ${lib.getExe pkgs.python3} -P ${../scripts/prepare-backup-exports.py} --check ${exportReport}
-              # Exit 3 can leave a snapshot. Only promote this successful invocation.
-              run="run-''${INVOCATION_ID:?}"
-              set -o pipefail
-              ${resticCommand} tag --json --tag "fleet-incomplete,$run" --remove "fleet-incomplete,$run" --add fleet-complete \
-                | ${lib.getExe pkgs.jq} -es 'last | select(.changed_snapshots == 1)' >/dev/null
-              ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
-                ${resticCommand} unlock
-                ${resticCommand} forget --prune --tag fleet-incomplete --group-by host --keep-last 3 --keep-tag pre-migration
-                ${resticCommand} forget --tag fleet-complete --keep-tag pre-migration --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
-              ''}
-            '';
-            serviceConfig = lib.mkIf (exports != { }) {
-              StateDirectory = [ "backup-exports" ];
-              StateDirectoryMode = "0700";
-              RuntimeDirectoryMode = "0700";
-            };
-          };
+        };
       in
       {
         options.modules.backup = {
@@ -130,14 +111,6 @@
             type = lib.types.listOf lib.types.str;
             default = [ ];
           };
-          repository = lib.mkOption {
-            description = ''
-              Restic repository for the offsite job. Null falls back to the
-              union-backed per-host path.
-            '';
-            type = lib.types.nullOr lib.types.str;
-            default = null;
-          };
           excludes = lib.mkOption {
             description = "Host-specific paths or globs excluded from the offsite backup.";
             type = lib.types.listOf lib.types.str;
@@ -154,15 +127,11 @@
             mode = "0700";
           }
         ];
-        config.systemd.services.restic-backups-offsite = mkBackupHooks "offsite";
-        config.systemd.services.restic-backups-claro = mkBackupHooks "claro";
-        config.services.restic.backups = lib.genAttrs [ "offsite" "claro" ] (
-          name:
-          lib.mkIf (exports != { }) {
-            paths = lib.mkAfter [ (mkExportReport name) ];
-            extraBackupArgs = [ "--tag=fleet-incomplete,run-\${INVOCATION_ID}" ];
-          }
-        );
+        config.systemd.services.restic-backups-offsite = hooks;
+        config.services.restic.backups.offsite = {
+          paths = lib.mkAfter [ exportReport ];
+          extraBackupArgs = [ "--tag=fleet-incomplete,run-\${INVOCATION_ID}" ];
+        };
       };
 
     provides.services.nixos =
@@ -181,12 +150,10 @@
         ]
         ++ config.modules.backup.requiredServiceDatabases;
 
-        services.restic.backups = lib.genAttrs [ "offsite" "claro" ] (name: {
-          extraBackupArgs = [
-            "--files-from-verbatim=/run/restic-backups-${name}/services.include"
-            "--exclude-file=/run/restic-backups-${name}/services.exclude"
-          ];
-        });
+        services.restic.backups.offsite.extraBackupArgs = [
+          "--files-from-verbatim=/run/restic-backups-offsite/services.include"
+          "--exclude-file=/run/restic-backups-offsite/services.exclude"
+        ];
       };
 
     provides.restic = {
@@ -200,66 +167,51 @@
         }:
         let
           bcfg = config.modules.backup;
-          repository =
-            if bcfg.repository != null then
-              bcfg.repository
-            else
-              "rclone:gd-crypt:restic/${config.networking.hostName}";
           hasHomeBackup = bcfg.liveHome && (options ? home-manager) && (config.home-manager.users ? repparw);
           home = config.users.users.repparw.home;
           homeBackup = config.home-manager.users.repparw.home.backup;
           liveHomeFilesFrom = import ../_home-backup.nix {
             inherit lib pkgs home;
-            inherit (homeBackup) paths requiredDirectories;
+            inherit (homeBackup) paths requiredDirectories sqlite;
           };
           rcloneSecrets = [
             "rcloneDriveId"
             "rcloneDriveSecret"
             "rcloneDriveToken"
             "rcloneCrypt"
-            "rcloneClarodrive"
-            "rcloneClarodriveUser"
-            "rcloneClarodriveUrl"
           ];
-          mkResticBackup =
-            {
-              repository,
-              onCalendar,
-            }:
-            {
-              inherit repository;
-              passwordFile = config.sops.secrets.resticPassword.path;
-              rcloneConfigFile = config.sops.templates."rclone.conf".path;
-              initialize = true;
-              inhibitsSleep = true;
-              paths = bcfg.paths;
-              dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
-              exclude = [
-                "**/cache/**"
-                "**/Cache/**"
-                "**/Code Cache/**"
-                "**/GPUCache/**"
-                "**/DawnGraphiteCache/**"
-                "**/DawnWebGPUCache/**"
-                "**/ShaderCache/**"
-                "**/CachedData/**"
-                "**/Crashpad/**"
-                "**/Service Worker/**"
-              ]
-              ++ bcfg.excludes;
-              extraBackupArgs = [ "--one-file-system" ];
-              extraOptions = [
-                "rclone.program=${lib.getExe pkgs.rclone}"
-                "rclone.connections=2"
-              ];
-              pruneOpts = lib.optionals (bcfg.exports == { }) bcfg.retentionArgs;
-              checkOpts = [ "--read-data-subset=5%" ];
-              timerConfig = {
-                OnCalendar = onCalendar;
-                RandomizedDelaySec = "15min";
-                Persistent = true;
-              };
+          offsite = {
+            repository = "rclone:gd-crypt:restic/${config.networking.hostName}";
+            passwordFile = config.sops.secrets.resticPassword.path;
+            rcloneConfigFile = config.sops.templates."rclone.conf".path;
+            inhibitsSleep = true;
+            paths = bcfg.paths;
+            dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
+            exclude = [
+              "**/cache/**"
+              "**/Cache/**"
+              "**/Code Cache/**"
+              "**/GPUCache/**"
+              "**/DawnGraphiteCache/**"
+              "**/DawnWebGPUCache/**"
+              "**/ShaderCache/**"
+              "**/CachedData/**"
+              "**/Crashpad/**"
+              "**/Service Worker/**"
+            ]
+            ++ bcfg.excludes;
+            extraBackupArgs = [ "--one-file-system" ];
+            extraOptions = [
+              "rclone.program=${lib.getExe pkgs.rclone}"
+              "rclone.connections=2"
+            ];
+            checkOpts = [ "--read-data-subset=5%" ];
+            timerConfig = {
+              OnCalendar = "*-*-* 01:00:00";
+              RandomizedDelaySec = "15min";
+              Persistent = true;
             };
+          };
         in
         {
           modules.backup = {
@@ -332,28 +284,9 @@
               type = crypt
               remote = gdrive:nixos-backups
               password = ${config.sops.placeholder.rcloneCrypt}
-
-              [claro]
-              type = webdav
-              vendor = nextcloud
-              url = ${config.sops.placeholder.rcloneClarodriveUrl}
-              user = ${config.sops.placeholder.rcloneClarodriveUser}
-              pass = ${config.sops.placeholder.rcloneClarodrive}
             '';
           };
-
-          systemd.services.restic-backups-claro.after = [ "restic-backups-offsite.service" ];
-
-          services.restic.backups = {
-            offsite = mkResticBackup {
-              inherit repository;
-              onCalendar = "*-*-* 01:00:00";
-            };
-            claro = mkResticBackup {
-              repository = "rclone:claro:restic/${config.networking.hostName}";
-              onCalendar = "*-*-* 05:00:00";
-            };
-          };
+          services.restic.backups = { inherit offsite; };
 
           systemd.services.restic-size-report = {
             description = "Report offsite restic repository size to Discord";
@@ -364,7 +297,6 @@
               pkgs.rclone
               config.services.restic.backups.offsite.package
               pkgs.jq
-              pkgs.gawk
             ];
             environment = {
               inherit (config.systemd.services.restic-backups-offsite.environment)

@@ -12,13 +12,13 @@ tags: [runbook, recovery, services, backups]
 Use [offsite host recovery](host-recovery.md) to inspect the snapshot and
 restore into an empty scratch directory.
 
-For Pi and Epsilon, choose the snapshot ID for one job (`offsite` or
-`claro`). Check its archived `/var/lib/backup-exports/<job>.json` and
+For Pi and Epsilon, choose the snapshot ID on the target. Check its
+archived `/var/lib/backup-exports/offsite.json` and
 require a complete services export. Restore both trees from that ID into
 empty private storage, even when recovering a single application.
 
 - `/home/repparw/services` contains ordinary files, links and directory metadata.
-- `/run/restic-backups-<job>/services` contains standalone SQLite files at
+- `/run/restic-backups-offsite/services` contains standalone SQLite files at
   the same relative paths. The original host no longer needs this directory.
 
 Place each restored database at its corresponding service path. Preserve

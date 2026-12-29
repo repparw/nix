@@ -119,8 +119,8 @@ snapshots from the same day. The drill makes no provider or Android calls.
 
 After authorized scheduled backups, inspect each job's result and completed
 snapshot independently. Follow [host recovery](host-recovery.md) with the
-system rclone config and a separate empty scratch directory per repository.
-Use `rclone:gd-crypt:restic/pi` and `rclone:claro:restic/pi` in turn. A
+matching credentials and a separate empty scratch directory per repository.
+Use `rclone:gd-crypt:restic/pi` and `rclone:claro:restic-v2/pi` in turn. A
 successful local storage check proves neither source freshness nor upload.
 A stopped or unhealthy volume leaves the host snapshot incomplete and
 suspends pruning. Check `phone-storage-ready.service` and the mount before

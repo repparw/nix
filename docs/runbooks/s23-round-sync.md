@@ -64,19 +64,15 @@ freshness. Alpha may miss intervening revisions while asleep.
 
 Use [host recovery](host-recovery.md) with fleet credentials on a surviving
 host. Select a completed Alpha snapshot after import for each repository.
-Set `job` to `offsite` for Drive or `claro` for Claro. Set `receipt` to an
+Set `receipt` to an
 absolute path containing both expected digests relative to the import root.
 Run separately in fresh private storage without a handset or explorer config.
 
 ```sh
 set -eu
 umask 077
-case "$job" in
-  offsite) export RESTIC_REPOSITORY=rclone:gd-crypt:restic/alpha ;;
-  claro) export RESTIC_REPOSITORY=rclone:claro:restic/alpha ;;
-  *) exit 2 ;;
-esac
-root="/persist/.restic-home-snapshots/$job/repparw/Documents/PhoneBackup"
+root="/persist/.restic-home-snapshots/offsite/repparw/Documents/PhoneBackup"
+# For a legacy direct Claro capture only, substitute claro for offsite in root.
 scratch=$(mktemp -d /var/tmp/s23-restore.XXXXXXXX)
 restic restore --verify "$SNAPSHOT_ID" --target "$scratch" --include "$root"
 (cd "$scratch$root" && sha256sum --check --quiet "$receipt")

@@ -1,7 +1,7 @@
 { pkgs, phone }:
 pkgs.testers.runNixOSTest {
   name = "phone-backup";
-  nodes.machine = { config, lib, ... }: {
+  nodes.machine = { config, ... }: {
     imports = [
       phone
       (import ../aspects/backup.nix { den = null; }).den.aspects.backup.nixos
@@ -25,15 +25,15 @@ pkgs.testers.runNixOSTest {
         }
       ];
     };
-    services.restic.backups = lib.genAttrs [ "offsite" "claro" ] (name: {
-      repository = "/var/lib/test-repo-${name}";
+    services.restic.backups.offsite = {
+      repository = "/var/lib/test-repo-offsite";
       passwordFile = "/run/restic-password";
       initialize = true;
       timerConfig = null;
       paths = config.modules.backup.paths ++ [ "/var/lib/unrelated-fixture" ];
       exclude = config.modules.backup.excludes;
       extraBackupArgs = [ "--one-file-system" ];
-    });
+    };
     environment.systemPackages = with pkgs; [
       rclone
       restic

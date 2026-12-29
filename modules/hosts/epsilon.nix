@@ -32,10 +32,63 @@
     nixos =
       {
         config,
+        pkgs,
         lib,
         ...
       }:
       {
+        sops.secrets.claroReplicaPassword.sopsFile = ../../secrets + "/epsilon/replica.sops.yaml";
+        sops.secrets.replicaRcloneConfig.sopsFile = ../../secrets + "/epsilon/replica.sops.yaml";
+        systemd.services.restic-copy-claro = {
+          description = "Copy verified Drive captures to independent Claro repositories";
+          after = [ "network-online.target" ];
+          wants = [ "network-online.target" ];
+          path = with pkgs; [
+            restic
+            rclone
+            jq
+          ];
+          environment.GOMAXPROCS = "1";
+          serviceConfig = {
+            Type = "oneshot";
+            DynamicUser = true;
+            StateDirectory = "restic-copy";
+            RuntimeDirectory = "restic-copy";
+            UMask = "0077";
+            Nice = 15;
+            MemoryMax = "2G";
+            TimeoutStartSec = "6h";
+            Restart = "on-failure";
+            RestartSec = "2h";
+            LoadCredential = [
+              "drive:${config.sops.secrets.resticPassword.path}"
+              "claro:${config.sops.secrets.claroReplicaPassword.path}"
+              "rclone:${config.sops.secrets.replicaRcloneConfig.path}"
+            ];
+          };
+          script = ''
+            # OAuth refresh needs a writable config. Discard it with the runtime directory.
+            export RCLONE_CONFIG="$RUNTIME_DIRECTORY/rclone.conf"
+            export TMPDIR="$RUNTIME_DIRECTORY"
+            install -m 0600 "$CREDENTIALS_DIRECTORY/rclone" "$RCLONE_CONFIG"
+            failed=0
+            for host in pi epsilon alpha; do
+              timeout -k 1m 110m ${pkgs.runtimeShell} ${../scripts/backup/copy.sh} "$host" \
+                "rclone:gd-crypt:restic/$host" "rclone:claro:restic-v2/$host" || failed=1
+            done
+            exit "$failed"
+          '';
+        };
+        systemd.timers.restic-copy-claro = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnCalendar = "*-*-* 05:00:00";
+            # Revalidate after a reboot because the freshness timestamps are ephemeral.
+            OnBootSec = "15min";
+            Persistent = true;
+          };
+        };
+
         sops.secrets.grafana-alert-triage-token = {
           sopsFile = ../../secrets + "/${config.networking.hostName}/grafana-alert-triage.sops.yaml";
           restartUnits = [ "grafana-alert-triage.service" ];

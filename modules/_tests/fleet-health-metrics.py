@@ -113,10 +113,18 @@ class MetricsTests(unittest.TestCase):
             patch.object(collector, "command", return_value="failed.service"),
             patch.object(collector, "reboot_required", return_value=0),
             patch.object(Path, "exists", exists),
-            patch.object(Path, "read_text", return_value=json.dumps(report)),
+            patch.object(Path, "glob", return_value=[Path("pi"), Path("alpha.new")]),
+            patch.object(Path, "is_file", return_value=True),
+            patch.object(
+                Path,
+                "read_text",
+                lambda path: "42" if path.name == "pi" else json.dumps(report),
+            ),
         ):
             text, state = collector.host_metrics(settings, {}, 100)
         self.assertIn('fleet_failed_unit{name="failed.service"} 1', text)
+        self.assertIn('fleet_backup_replica_timestamp_seconds{source="pi"} 42', text)
+        self.assertNotIn("alpha.new", text)
         self.assertIn("fleet_backup_last_success_timestamp_seconds 0", text)
         self.assertIn('fleet_backup_export_complete{export="paperless"} 1', text)
         self.assertEqual(state["since"], 100)

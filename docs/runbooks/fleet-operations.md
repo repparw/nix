@@ -24,6 +24,43 @@ Check the export report for the same run before pruning. If it is missing,
 stale or degraded, preserve the last complete snapshot. Verify the affected
 [service data](restore-service-backups.md) in isolation before replacing anything.
 
+## Cut over to Claro replication
+
+Keep direct jobs running until both restores pass and cutover is approved.
+Stage the producer changes separately so they can publish complete Drive
+IDs while legacy Claro still runs. Never deploy the final topology first.
+
+1. Verify free quota for an independent seed, growth and repacking. Keep
+   legacy repositories intact. Obtain extra capacity if the seed cannot fit.
+2. Provision `secrets/epsilon/replica.sops.yaml` with a distinct
+   `claroReplicaPassword` and `replicaRcloneConfig`. Test provider permissions
+   with dedicated accounts. Require read-only Drive access to the encrypted
+   backup subtree and write access confined to the new Claro repositories.
+   A client-side path prefix cannot enforce this. Verify offline key recovery.
+3. After approval, bootstrap each **empty** destination once from a trusted
+   shell using the matching credentials. Use the full promoted ID from the
+   successful run. Avoid concurrent Drive maintenance with lockless reads.
+
+```sh
+src="rclone:gd-crypt:restic/$host"
+dst="rclone:claro:restic-v2/$host"
+restic -r "$dst" --password-file "$dst_pass" init --no-lock \
+  --from-repo "$src" --from-password-file "$src_pass" --copy-chunker-params
+restic -r "$dst" --password-file "$dst_pass" copy --no-lock \
+  --from-repo "$src" --from-password-file "$src_pass" "$id"
+```
+
+4. Compare original ID, host, tree, tags and time. Follow [host recovery](host-recovery.md)
+   on each side with the other provider unavailable. Test real application
+   reads and a second incremental copy before retiring the direct jobs.
+5. In Grafana Cloud alert per expected source on
+   `time() - fleet_backup_replica_timestamp_seconds{source="pi"} > 129600`
+   and `absent(fleet_backup_replica_timestamp_seconds{source="pi"})`, substituting
+   each host. Exercise failure delivery. A Drive outage blocks new replicas.
+   Recover from Claro independently. For rollback use the previous configuration
+   and credentials, preserving both repository generations. Retiring legacy
+   history requires separate approval.
+
 ## Host auto-upgrade
 
 Only CI should advance `deploy` to a validated revision. A host can build

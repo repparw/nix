@@ -7,10 +7,10 @@ let
       (import ../aspects/persistence.nix { inputs = { }; }).den.aspects.persistence.provides.schema.nixos
     ];
     modules.backup.exports.app = [ "true" ];
-    services.restic.backups = pkgs.lib.genAttrs [ "offsite" "claro" ] (name: {
-      repository = name;
+    services.restic.backups.offsite = {
+      repository = "/var/lib/test-repo-offsite";
       passwordFile = "/unused";
-    });
+    };
     system.stateVersion = "26.05";
   };
   hook = machine.config.systemd.services.restic-backups-offsite.postStart;
@@ -22,6 +22,7 @@ pkgs.runCommandLocal "backup-exports"
     nativeBuildInputs = [
       pkgs.python3
       pkgs.restic
+      pkgs.jq
     ];
     pendingTag = builtins.head job.extraBackupArgs;
     postBackup = pkgs.writeText "post-backup" (
@@ -30,5 +31,6 @@ pkgs.runCommandLocal "backup-exports"
   }
   ''
     python3 -B ${./backup-exports.py} ${../scripts/prepare-backup-exports.py}
+    bash ${./restic-copy.sh} ${../scripts/backup/copy.sh}
     touch "$out"
   ''

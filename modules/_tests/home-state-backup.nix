@@ -9,9 +9,10 @@ let
     let
       backup = inputs.self.nixosConfigurations.${host}.config.services.restic.backups.offsite;
       filesFrom = pkgs.writeText "home-files-${host}" (
-        lib.replaceStrings [ root ] [ "$TMPDIR${root}" ] (
-          builtins.unsafeDiscardStringContext backup.dynamicFilesFrom
-        )
+        lib.replaceStrings
+          [ "${root}/repparw" "${root}/containers" ]
+          [ "$TMPDIR${root}/repparw" "$TMPDIR${root}/containers" ]
+          (builtins.unsafeDiscardStringContext backup.dynamicFilesFrom)
       );
       excludes = pkgs.writeText "excludes-${host}" (lib.concatLines backup.exclude);
     in
@@ -22,6 +23,7 @@ let
       touch "$home/Projects/nixpkgs/untracked" "$home/Documents/keep"
       echo photo > "$home/Pictures/a photo"
 
+      export RUNTIME_DIRECTORY="$TMPDIR/stage"
       bash "$selector" > includes
       sed "s|^/|$TMPDIR/|" ${excludes} > excludes
       restic backup --files-from=includes --exclude-file=excludes
@@ -32,6 +34,12 @@ let
       test -f "$restored/Documents/keep"
       test ! -e "$restored/Projects/nixpkgs/untracked"
       db="$restored/.t3/userdata/statev2.sqlite"
+      ${lib.optionalString (host == "epsilon") ''
+        test ! -e "$db"
+        test ! -e "$db-wal"
+        db="restored-epsilon$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite"
+        test ! -e "$db-wal"
+      ''}
       test "$(sqlite3 "$db" 'SELECT value FROM sample')" = committed
     '';
   snapshot = "/persist/.restic-home-snapshots/offsite";
@@ -75,6 +83,14 @@ pkgs.runCommandLocal "check-home-state-backup"
     test ! -e "$restored/services"
     test -f "$restored/.ssh/id_ecdsa"
 
+    db="$home/.t3/userdata/statev2.sqlite"
+    mv "$db" "$db.real"
+    ln -s "$db.real" "$db"
+    if bash "$selector"; then exit 1; fi
+    rm "$db"
+    echo corrupted > "$db"
+    if bash "$selector"; then exit 1; fi
+    rm "$db"
     mv "$home/.ssh" "$home/other"
     ln -s other "$home/.ssh"
     if bash "$selector"; then exit 1; fi

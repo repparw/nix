@@ -61,7 +61,7 @@ echo fixture > source/nested/export.txt
 test ! -d "$inbox/nested"
 # Also cover residual wire-level temp names, regardless of rclone version.
 find "$inbox" -type d -exec touch {}/unfinished.partial \;
-systemctl start restic-backups-offsite restic-backups-claro
+systemctl start restic-backups-offsite
 cp first second
 sed -i 's/pilot-one/pilot-two/' second
 touch -m -d '+10 seconds' second
@@ -101,19 +101,21 @@ cp -p second source/state.json
 rm source/state.json
 "${client[@]}" copy source s23:
 "${client[@]}" cat s23:state.json | cmp second -
-systemctl start restic-backups-offsite restic-backups-claro
+systemctl start restic-backups-offsite
 
 # Recover both revisions with only the offline crypt config and Restic access.
 rm -rf phone-profile
 systemctl stop sshd srv-phone.mount
 export RESTIC_PASSWORD_FILE=/run/restic-password
+restic -r /var/lib/test-repo-claro init --from-repo /var/lib/test-repo-offsite --from-password-file "$RESTIC_PASSWORD_FILE" --copy-chunker-params
+restic -r /var/lib/test-repo-claro copy --from-repo /var/lib/test-repo-offsite --from-password-file "$RESTIC_PASSWORD_FILE" --tag fleet-complete
 for job in offsite claro; do
   export RESTIC_REPOSITORY="/var/lib/test-repo-$job"
   restic check --read-data
   mapfile -t snapshots < <(restic snapshots --json | jq -r 'sort_by(.time)[] | .id')
   test "${#snapshots[@]}" -eq 2
   for index in 0 1; do
-    restic dump "${snapshots[index]}" "/var/lib/backup-exports/$job.json" | jq -e '.status == "complete"'
+    restic dump "${snapshots[index]}" "/var/lib/backup-exports/offsite.json" | jq -e '.status == "complete"'
     target="/restore-$job-$index"
     restic restore --verify "${snapshots[index]}" --target "$target" --include /srv/phone/s23/incoming
     expected=first

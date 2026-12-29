@@ -13,12 +13,17 @@ Use a trusted root shell with Restic and rclone. Keep credentials, listings and
 restored files private. Choose **one** credential source, then [inspect the
 archive](#restore-into-an-isolated-directory). Never rehearse over live data.
 
-On a surviving backup host, use the credentials rendered by [SOPS](../../modules/aspects/backup.nix).
+For Drive on a surviving backup host, use the credentials rendered by [SOPS](../../modules/aspects/backup.nix).
 
 ```sh
 export RESTIC_PASSWORD_FILE=/run/secrets/resticPassword
 export RCLONE_CONFIG=/run/secrets/rendered/rclone.conf
 ```
+
+For a new Claro replica on Epsilon, set `RESTIC_PASSWORD_FILE` to
+`/run/secrets/claroReplicaPassword` and `RCLONE_CONFIG` to
+`/run/secrets/replicaRcloneConfig`. The legacy Claro repository still needs
+the original credentials from the rescue procedure.
 
 ## Recovery after losing the whole fleet
 
@@ -62,12 +67,22 @@ user = \(.rcloneClarodriveUser)
 pass = \(.rcloneClarodrive)"' > "$RCLONE_CONFIG"
 ```
 
+For a Claro replica, use the same rescue shell setup through the two
+`export` variables, then substitute these commands for the two decryptions
+above. Only the Claro WebDAV section needs to work.
+
+```sh
+decrypt --extract '["claroReplicaPassword"]' secrets/epsilon/replica.sops.yaml > "$RESTIC_PASSWORD_FILE"
+decrypt --extract '["replicaRcloneConfig"]' secrets/epsilon/replica.sops.yaml > "$RCLONE_CONFIG"
+```
+
 Stay in this shell through the restore. Exit to discard the temporary files
 and remove the rescue copy of the identity separately.
 
 ## Restore into an isolated directory
 
-Replace `pi` with the affected host. For Claro use `rclone:claro:restic/pi`.
+Replace `pi` with the affected host. For Claro set the repository below to
+`rclone:claro:restic-v2/pi` or, for legacy direct captures, `rclone:claro:restic/pi`.
 Prefer `fleet-complete` snapshots. Select the ID from the repository after
 tagging, which changes the ID. Treat older untagged snapshots as unverified.
 An incomplete upload can contain a complete export report.
@@ -81,14 +96,19 @@ restic ls "$SNAPSHOT_ID"
 
 Check the listing for the files you need and confirm the destination has
 enough space before restoring. Verify the archived report for the chosen
-job under `/var/lib/backup-exports` (`offsite.json` for Drive or `claro.json`
-for Claro). Use a different empty restore directory for each provider.
+job under `/var/lib/backup-exports` (`offsite.json` on both targets,
+`claro.json` only for legacy direct captures). Use a different empty restore directory for each provider.
 
 ```sh
 umask 077
 RESTORE_DIR=$(mktemp -d /var/tmp/host-restore.XXXXXX)
 restic restore --verify "$SNAPSHOT_ID" --target "$RESTORE_DIR"
 ```
+
+For a live-home T3 export, recover `/run/restic-backups-offsite/home/.t3/userdata/statev2.sqlite`
+as the user's database with private permissions. Check it in isolation without
+old journals. For a frozen home keep the database and journals from that
+snapshot together. Restore matching attachments before opening T3.
 
 Require a successful exit. Check numeric ownership, accounts, SSH keys and
 [service exports](restore-service-backups.md). Before [booting a replacement](host-persistence.md),
@@ -107,6 +127,7 @@ Extract application archives separately with numeric owners, ACLs and xattrs.
 
 ## Recover Alpha home files
 
+Use `offsite` for both providers and `claro` only for legacy direct captures.
 Look under `persist/.restic-home-snapshots/<job>/repparw/` and the sibling
 `containers/config/`. For raw SQLite files, copy the database and its captured
 `-wal` or `-journal` together to writable scratch space. Let SQLite rebuild
