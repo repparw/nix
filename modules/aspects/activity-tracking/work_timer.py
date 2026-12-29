@@ -464,8 +464,8 @@ def main():
             f"{state['state']}: stretch {int(state['stretch_seconds'] // 60)}m; {today}; clock-in {clock_in_text}; {shift}"
         )
     elif command in ("work-toggle", "break-toggle"):
-        now = time.time()
         with state_lock():
+            now = time.time()
             save_state(transition(load_state(now), command, now))
     else:
         raise SystemExit(
