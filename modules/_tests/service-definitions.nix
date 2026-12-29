@@ -2,6 +2,7 @@
   inputs,
   lib,
   pkgs,
+  registrationType,
 }:
 let
   alpha = inputs.self.nixosConfigurations.alpha.config;
@@ -12,6 +13,27 @@ let
   registryNames = config: lib.attrNames config.modules.services.definitions;
   fleetRegistryMatches =
     registryNames alpha == registryNames pi && registryNames alpha == registryNames epsilon;
+
+  acceptsRegistration =
+    value:
+    let
+      registration = lib.mergeDefinitions [ "service-registry" ] registrationType [
+        {
+          file = "fixture";
+          inherit value;
+        }
+      ];
+    in
+    (builtins.tryEval (builtins.deepSeq registration.mergedValue true)).success;
+  acceptsDefinition =
+    definition:
+    acceptsRegistration {
+      name = "example";
+      inherit definition;
+    };
+  jellyfin =
+    (import ../aspects/services/jellyfin.nix { inherit lib; })
+    .den.aspects.nixos-services.provides.jellyfin.service-registry;
 
   accepts =
     services:
@@ -180,6 +202,16 @@ let
     && builtins.elem "container@glance.service" epsilon.systemd.services.traefik.after;
 
 in
+assert acceptsRegistration jellyfin;
+assert !acceptsRegistration { name = "example"; };
+assert !acceptsDefinition { host = "pi"; };
+assert
+  !acceptsDefinition {
+    backup.path = "/srv/example";
+    backupRelativePath = "data";
+  };
+assert !acceptsDefinition { backupRelativePath = "a/../b"; };
+assert !acceptsDefinition { backup.path = "/srv/../outside"; };
 assert fleetRegistryMatches;
 assert validationMatches;
 assert ingressPolicyMatches;

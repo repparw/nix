@@ -18,7 +18,7 @@
           definition = service.definition;
           resolvedDefinition =
             removeAttrs definition [ "backupRelativePath" ]
-            // lib.optionalAttrs (definition ? backupRelativePath) {
+            // lib.optionalAttrs (definition.backupRelativePath != null) {
               backup.path = "${config.modules.services.configDir}/${definition.backupRelativePath}";
             };
         in
@@ -56,11 +56,9 @@
       domain = svc.domain;
       lanIp =
         hostLanAddresses.${svc.lanEdgeHost} or (throw "lanEdgeHost ${svc.lanEdgeHost} missing LAN address");
-      vhosts = lib.filterAttrs (_: service: (service.hostname or null) != null) generatedDefinitions;
+      vhosts = lib.filterAttrs (_: service: service.hostname != null) generatedDefinitions;
       fqdn = service: "${service.hostname}.${domain}";
-      lanNames = lib.mapAttrsToList (_: fqdn) (
-        lib.filterAttrs (_: service: service.lanEdge or false) vhosts
-      );
+      lanNames = lib.mapAttrsToList (_: fqdn) (lib.filterAttrs (_: service: service.lanEdge) vhosts);
     in
     {
       imports = [
