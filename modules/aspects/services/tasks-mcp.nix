@@ -13,29 +13,38 @@ in
         auth = "one_factor";
       };
     };
-    nixos = { pkgs, lib, ... }: {
-      systemd.services.tasks-mcp = {
-        description = "Owner-only Tasks MCP";
-        wantedBy = [ "multi-user.target" ];
-        # The Access output alone selects the fixture. Personal mode also requires
-        # runtime credentials and never registers writes.
-        unitConfig.ConditionPathExists = "/run/tasks-mcp-access.json";
-        serviceConfig = {
-          LoadCredential = "access.json:/run/tasks-mcp-access.json";
-          ExecStart = "${lib.getExe (package pkgs)} ${toString port}";
-          DynamicUser = true;
-          KillMode = "mixed";
-          PrivateTmp = true;
-          ProtectHome = true;
-          ProtectSystem = "strict";
-          NoNewPrivileges = true;
-          Restart = "on-failure";
-          RestartSec = "5s";
-          UMask = "0077";
+    nixos =
+      {
+        config,
+        pkgs,
+        lib,
+        ...
+      }:
+      {
+        sops.secrets.tasksMcpAccess = {
+          sopsFile = ../../../secrets/epsilon/tasks-mcp.sops.yaml;
+          mode = "0400";
+          restartUnits = [ "tasks-mcp.service" ];
         };
-        environment.DENO_DIR = "/tmp/deno";
+        systemd.services.tasks-mcp = {
+          description = "Owner-only Tasks MCP";
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig = {
+            LoadCredential = "access.json:${config.sops.secrets.tasksMcpAccess.path}";
+            ExecStart = "${lib.getExe (package pkgs)} ${toString port} --allow-writes";
+            DynamicUser = true;
+            KillMode = "mixed";
+            PrivateTmp = true;
+            ProtectHome = true;
+            ProtectSystem = "strict";
+            NoNewPrivileges = true;
+            Restart = "on-failure";
+            RestartSec = "5s";
+            UMask = "0077";
+          };
+          environment.DENO_DIR = "/tmp/deno";
+        };
       };
-    };
   };
   perSystem =
     { pkgs, ... }:

@@ -33,7 +33,6 @@
       {
         config,
         lib,
-        pkgs,
         ...
       }:
       {
@@ -60,26 +59,6 @@
 
         services.journald.settings.Journal.SystemMaxUse = "512M";
 
-        # GitHub's scheduled events routinely arrived after the fleet upgrade window.
-        systemd.timers.nix-lock-update = {
-          wantedBy = [ "timers.target" ];
-          timerConfig = {
-            OnCalendar = "*-*-* 04:15:00 UTC";
-            Persistent = true;
-          };
-        };
-        systemd.services.nix-lock-update = {
-          description = "Dispatch the daily lock update on GitHub";
-          wants = [ "network-online.target" ];
-          after = [ "network-online.target" ];
-          serviceConfig = {
-            Type = "oneshot";
-            User = "repparw";
-            ExecStart = "${lib.getExe pkgs.gh} workflow run lock-update.yml --repo repparw/nix --ref main";
-            TimeoutStartSec = "1min";
-          };
-        };
-
         modules.persistence.directories = [
           {
             directory = "/var/lib/credential-remediation";
@@ -103,7 +82,11 @@
           let
             monitored = lib.attrValues (
               lib.filterAttrs (
-                _: service: service.monitor && service.hostname != null && service.port != null
+                _: service:
+                service.monitor
+                && service.hostname != null
+                && service.port != null
+                && (service.healthcheck != null || !service.monitorThroughIngress)
               ) config.modules.services.definitions
             );
             fqdnsFor =
