@@ -3,6 +3,7 @@ let
   phone =
     { config, pkgs, ... }:
     let
+      servicesLib = import ../_services/lib.nix { inherit lib pkgs; };
       key = config.modules.phoneBackup.publicKeyFile;
       home = "/home/repparw";
       storage = "${home}/.phone-backup";
@@ -109,12 +110,7 @@ let
           "${inbox}/*.partial"
           "${inbox}/**/*.partial"
         ];
-        modules.backup.exports.phone = [
-          "systemctl"
-          "--wait"
-          "start"
-          "phone-storage-ready.service"
-        ];
+        modules.backup.exports.phone = servicesLib.backupUnit null "phone-storage-ready.service";
         systemd.services.phone-storage-ready = {
           # A check during rollback must not start a stopped mount.
           after = [ "srv-phone.mount" ];

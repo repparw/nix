@@ -114,13 +114,7 @@ in
       in
       {
         modules = lib.optionalAttrs (options ? modules.backup.exports) {
-          backup.exports.miniflux = [
-            "systemctl"
-            "--wait"
-            "--machine=miniflux"
-            "start"
-            "miniflux-backup.service"
-          ];
+          backup.exports.miniflux = servicesLib.backupUnit "miniflux" "miniflux-backup.service";
         };
 
         containers.miniflux = servicesLib.mkContainer {

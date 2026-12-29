@@ -25,7 +25,10 @@ archived export report for the chosen ID and verify the affected
 Leave normal Restic locks enabled on both repositories. On contention,
 let the bounded retry finish. If a unit fails, check the lock owner and
 the failed unit before retrying. Never force an unlock to make a copy run.
-A failed copy or check leaves the last verified replica timestamp unchanged.
+After a hard interruption the next run asks Restic to remove stale locks on
+both sides. A failed copy or check leaves the last verified replica timestamp
+unchanged. Drive holds historical recovery points. Claro keeps the two most
+recent verified copies plus protected checkpoints to limit quota use.
 
 ## Cut over to Claro replication
 
@@ -50,7 +53,11 @@ IDs while legacy Claro still runs. Never deploy the final topology first.
    disposable objects under the same ACLs, verify reads, denied sibling
    access and denied create, overwrite and delete outside `locks/`. Hold a
    copy through a lock refresh, verify conflicting retention is refused on
-   both sides and confirm lock removal after exit. Repeat for each host.
+   both sides and confirm lock removal after exit. Repeat after killing the
+   test copy with SIGKILL. Check that the replica can remove its own stale
+   locks, that each account can resume after the other leaves a stale lock,
+   and that lock churn does not exhaust the account's trash quota. Repeat
+   for each host.
    If a provider cannot enforce this boundary, keep the direct jobs.
 5. After approval, bootstrap each **empty** destination once from a trusted
    shell with the replica config. Use the full promoted ID from the
@@ -71,7 +78,8 @@ restic -r "$dst" --password-file "$dst_pass" copy --retry-lock=10m \
 7. In Grafana Cloud alert per expected source on
    `time() - fleet_backup_replica_timestamp_seconds{source="pi"} > 129600`
    and `absent(fleet_backup_replica_timestamp_seconds{source="pi"})`, substituting
-   each host. Exercise failure delivery. A Drive outage blocks new replicas.
+   each host. Allow a reboot grace period for absent timestamps and test
+   failure delivery. A Drive outage blocks new replicas.
    Recover from Claro independently. For rollback use the previous configuration
    and credentials, preserving both repository generations. Retiring legacy
    history requires separate approval.

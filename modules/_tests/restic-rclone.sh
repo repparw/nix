@@ -95,12 +95,11 @@ for repo in src dst; do
     "${cmd[@]}" list locks | grep -E '^[0-9a-f]{64}$'
     if "${cmd[@]}" forget --prune --keep-last 1; then exit 1; else test $? = 11; fi
 done
-kill -TERM "$pid"
-kill -CONT "$pid"
+kill -KILL "$pid"
 if wait "$pid"; then exit 1; fi
 unset pid
-owner list locks | cmp - before
-"${target[@]}" list locks | cmp - before
+owner list locks | grep -E '^[0-9a-f]{64}$'
+"${target[@]}" list locks | grep -E '^[0-9a-f]{64}$'
 "${target[@]}" snapshots --json | jq -e 'length == 0'
 bash "$script" pi "$src" "$dst"
 bash "$script" pi "$src" "$dst"

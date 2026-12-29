@@ -54,6 +54,6 @@ pkgs.testers.runNixOSTest {
     machine.succeed("phone-backup-provision")
     machine.fail("phone-backup-provision")
     machine.succeed("systemctl start srv-phone.mount && systemctl start phone-storage-ready")
-    machine.succeed("bash ${./phone-backup.sh} ${../scripts/backup/phone-profile.sh}", timeout=timedelta(seconds=180))
+    machine.succeed("bash ${./phone-backup.sh} ${../scripts/backup/phone-profile.sh} ${../scripts/backup/copy.sh}", timeout=timedelta(seconds=300))
   '';
 }

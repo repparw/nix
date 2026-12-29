@@ -53,6 +53,12 @@ reject "${src[@]}" backup --host pi --stdin-from-command -- bash -c 'echo fragme
 "${copy[@]}"
 "${copy[@]}"
 "${dst[@]}" snapshots --json | jq -e --arg id "$old" 'length == 2 and all(.id != $id and .tags == ["fleet-complete"])'
+# A checkpoint can be protected after its first copy, with the same capture time.
+good=$("${src[@]}" snapshots --json --tag fleet-complete | jq -er 'max_by(.time).id')
+"${src[@]}" tag --add pre-migration "$good"
+"${copy[@]}"
+"${copy[@]}"
+"${dst[@]}" snapshots --json --tag fleet-complete,pre-migration | jq -e 'length == 1'
 for repo in src dst; do
     if [[ $repo == src ]]; then key=drive; other=dst; else key=claro; other=src; fi
     mv "$other" offline

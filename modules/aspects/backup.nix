@@ -41,9 +41,13 @@
         exportReport = "/var/lib/backup-exports/offsite.json";
         backup = config.services.restic.backups.offsite;
         resticCommand = lib.escapeShellArgs (
-          [
+          lib.optionals backup.inhibitsSleep [
+            "${pkgs.systemd}/bin/systemd-inhibit"
+            "--what=sleep"
+          ]
+          ++ [
             (lib.getExe backup.package)
-            "--retry-lock=10m"
+            "--retry-lock=2h"
           ]
           ++ lib.concatMap (option: [
             "-o"
@@ -201,7 +205,8 @@
             ];
             checkOpts = [
               "--read-data-subset=5%"
-              "--retry-lock=10m"
+              # One copy may hold a shared Drive lock for up to 110 minutes.
+              "--retry-lock=2h"
             ];
             timerConfig = {
               OnCalendar = "*-*-* 01:00:00";
@@ -294,6 +299,7 @@
               pkgs.rclone
               config.services.restic.backups.offsite.package
               pkgs.jq
+              pkgs.gawk
             ];
             environment = {
               inherit (config.systemd.services.restic-backups-offsite.environment)
@@ -314,7 +320,7 @@
               in
               ''
                 set -o pipefail
-                snaps=$(restic snapshots --json | jq -e 'arrays | length')
+                snaps=$(restic snapshots --json --retry-lock=10m | jq -e 'arrays | length')
                 report="$snaps snapshots"
                 if [[ $RESTIC_REPOSITORY == rclone:* ]]; then
                   size=$(rclone size "''${RESTIC_REPOSITORY#rclone:}" --json | jq -er '[.bytes, .count] | select(all(.[]; type == "number")) | @tsv')

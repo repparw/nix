@@ -156,6 +156,5 @@ For rollback, pause the sender. End any existing upload session and stop
 `srv-phone.mount`. The chroot is now absent. Before rebooting, revoke access
 by returning `modules.phoneBackup.publicKeyFile` to `null` through the
 approved fleet procedure. Verify SSH no longer accepts the upload key
-and both Restic jobs
-omit the inbox. Retain the image, historical snapshots and escrow until
+and the next verified Drive capture and its Claro copy omit the inbox. Retain the image, historical snapshots and escrow until
 separate deletion approval.

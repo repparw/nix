@@ -29,13 +29,7 @@
       in
       {
         modules = lib.optionalAttrs (options ? modules.backup.exports) {
-          backup.exports.paperless = [
-            "systemctl"
-            "--wait"
-            "--machine=paperless"
-            "start"
-            "paperless-exporter.service"
-          ];
+          backup.exports.paperless = servicesLib.backupUnit "paperless" "paperless-exporter.service";
         };
 
         systemd.tmpfiles.rules = [

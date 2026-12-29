@@ -43,7 +43,10 @@
           startLimitIntervalSec = 12 * 60 * 60;
           startLimitBurst = 3;
           description = "Copy verified Drive captures to independent Claro repositories";
-          after = [ "network-online.target" ];
+          after = [
+            "network-online.target"
+            "restic-backups-offsite.service"
+          ];
           wants = [ "network-online.target" ];
           path = with pkgs; [
             restic
