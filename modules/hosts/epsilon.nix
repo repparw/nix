@@ -38,6 +38,8 @@
         # one until an explicit relabel/reinstall replaces them.
         persistDevice = "/dev/disk/by-partuuid/daa9a574-99f0-449e-b43a-463650870efb";
         espDevice = "/dev/disk/by-uuid/4DD2-903D";
+        espPartDevice = config.disko.devices.disk.main.content.partitions.ESP.device;
+        rootMountPoint = config.disko.rootMountPoint;
       in
       {
         imports = [ inputs.disko.nixosModules.disko ];
@@ -242,6 +244,44 @@
                       # needed-for-boot mounts, so the pin below forces the
                       # single-element list.
                       mountOptions = [ "x-initrd.mount" ];
+                      # Disko mounts `/boot/efi` before `/persist` (no ordering
+                      # edge between them) and cannot declare `/nix` without
+                      # violating the `!(fileSystems ? "/nix")` assertion. Bind
+                      # `/boot` and `/nix` from `/persist` and remount the ESP on
+                      # top of `/boot` so `nixos-install` writes kernels and the
+                      # store onto persistent storage.
+                      postMountHook = ''
+                        mkdir -p "${rootMountPoint}/persist/boot/efi" \
+                          "${rootMountPoint}/persist/nix" \
+                          "${rootMountPoint}/boot" \
+                          "${rootMountPoint}/nix"
+                        if ! findmnt "$device" "${rootMountPoint}/boot" >/dev/null 2>&1; then
+                          if findmnt "${espPartDevice}" "${rootMountPoint}/boot/efi" >/dev/null 2>&1; then
+                            umount "${rootMountPoint}/boot/efi"
+                          fi
+                          mount --bind "${rootMountPoint}/persist/boot" "${rootMountPoint}/boot"
+                        fi
+                        if ! findmnt "${espPartDevice}" "${rootMountPoint}/boot/efi" >/dev/null 2>&1; then
+                          mount "${espPartDevice}" "${rootMountPoint}/boot/efi" \
+                            -t vfat -o defaults
+                        fi
+                        if ! findmnt "$device" "${rootMountPoint}/nix" >/dev/null 2>&1; then
+                          mount --bind "${rootMountPoint}/persist/nix" "${rootMountPoint}/nix"
+                        fi
+                      '';
+                      preUnmountHook = ''
+                        if findmnt "$device" "${rootMountPoint}/persist" >/dev/null 2>&1; then
+                          if findmnt "$device" "${rootMountPoint}/nix" >/dev/null 2>&1; then
+                            umount "${rootMountPoint}/nix"
+                          fi
+                          if findmnt "${espPartDevice}" "${rootMountPoint}/boot/efi" >/dev/null 2>&1; then
+                            umount "${rootMountPoint}/boot/efi"
+                          fi
+                          if findmnt "$device" "${rootMountPoint}/boot" >/dev/null 2>&1; then
+                            umount "${rootMountPoint}/boot"
+                          fi
+                        fi
+                      '';
                     };
                   };
                 };
@@ -260,10 +300,11 @@
         };
 
         # Live-compatibility pins over Disko's generated config, plus the
-        # `/boot` bind mount that Disko does not model. Without the device
-        # pins, the deployed system would use Disko's by-partlabel devices,
-        # which do not exist on the live disk. Remove the pins only together
-        # with a relabel or reinstall that adopts Disko's devices.
+        # runtime `/boot` bind mount (Disko hooks handle `/boot` and `/nix`
+        # binds during install/mount). Without the device pins, the deployed
+        # system would use Disko's by-partlabel devices, which do not exist on
+        # the live disk. Remove the pins only together with a relabel or
+        # reinstall that adopts Disko's devices.
         fileSystems = {
           "/persist" = {
             device = lib.mkForce persistDevice;

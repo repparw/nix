@@ -4,9 +4,8 @@
 }:
 {
   # Disko layout for the OCI micro hosts (iota, mu). Their disks are clones
-  # with identical filesystem UUIDs and partition sizes (see
-  # `locations._.oci-micro`); the only per-host difference is the disk serial
-  # in the by-id path below.
+  # with identical filesystem UUIDs and partition sizes; the only per-host
+  # difference is the disk serial in the by-id path below.
   den.aspects.disko-oci-micro = {
     nixos =
       {

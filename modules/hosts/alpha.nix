@@ -4,11 +4,6 @@
   ...
 }:
 {
-  flake-file.inputs.disko = {
-    url = "github:nix-community/disko";
-    inputs.nixpkgs.follows = "nixpkgs";
-  };
-
   den.aspects.alpha = {
     includes = [
       den.aspects.locations._.home
@@ -275,6 +270,11 @@
                   content = {
                     type = "filesystem";
                     format = "vfat";
+                    # Live vfat label.
+                    extraArgs = [
+                      "-n"
+                      "BOOT"
+                    ];
                     mountpoint = "/boot";
                     mountOptions = [
                       "fmask=0137"
