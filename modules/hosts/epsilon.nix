@@ -37,7 +37,7 @@
         ...
       }:
       {
-        sops.secrets.claroReplicaPassword.sopsFile = ../../secrets + "/epsilon/replica.sops.yaml";
+        sops.secrets.claroReplicaPassword.sopsFile = ../../secrets/epsilon/users.sops.yaml;
         sops.secrets.rcloneClarodrive.sopsFile = ../../secrets/rclone.sops.yaml;
         sops.secrets.rcloneClarodriveUser.sopsFile = ../../secrets/rclone.sops.yaml;
         sops.secrets.rcloneClarodriveUrl.sopsFile = ../../secrets/rclone.sops.yaml;

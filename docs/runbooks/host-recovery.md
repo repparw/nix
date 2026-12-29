@@ -36,7 +36,7 @@ trap 'rm -rf -- "$rescue"' EXIT
 decrypt() { env -i PATH="$PATH" HOME="$rescue" SOPS_AGE_KEY_FILE="$identity" sops decrypt "$@"; }
 export RESTIC_PASSWORD_FILE="$rescue/password" RCLONE_CONFIG="$rescue/rclone.conf"
 case "$provider" in
-  claro) decrypt --extract '["claroReplicaPassword"]' secrets/epsilon/replica.sops.yaml ;;
+  claro) decrypt --extract '["claroReplicaPassword"]' secrets/epsilon/users.sops.yaml ;;
   drive|legacy) decrypt --extract '["resticPassword"]' secrets/backup.sops.yaml ;;
   *) exit 2 ;;
 esac > "$RESTIC_PASSWORD_FILE"
