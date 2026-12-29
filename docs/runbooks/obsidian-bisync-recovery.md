@@ -9,22 +9,9 @@ tags: [runbook, recovery, obsidian, bisync, rclone]
 
 # Obsidian vault bisync recovery
 
-Inspect the user service before touching state:
-
-```sh
-journalctl --user -u obsidian-bisync.service
-```
-
-[obsidian.nix](../../modules/aspects/obsidian.nix) declares the timer, paths,
-and sync flags.
-
-The listings under `~/.local/state/rclone/obsidian-bisync` are required state,
-not cache. Before a manual resync, pause edits and stop both the timer and the
-service. Preserve the local and remote vault copies and the listing state, and
-reconcile changes using the [bisync recovery guidance](https://rclone.org/bisync/).
-Verify a normal incremental run before you restart the timer.
-
-For [offsite recovery](host-recovery.md), take the vault and both listings
-from the same Alpha snapshot. A snapshot can capture a sync in progress.
-Keep the timer stopped until you have checked the listings against both
-vault copies, including changes on the remote since the snapshot.
+Check `journalctl --user -u obsidian-bisync.service` and the [sync paths](../../modules/aspects/obsidian.nix).
+Pause edits and stop the timer and service. Preserve both vault copies and
+`~/.local/state/rclone/obsidian-bisync`. For [offsite recovery](host-recovery.md)
+take both listings and the vault from one Alpha snapshot. It may capture a
+sync in progress. [Reconcile](https://rclone.org/bisync/) both copies, including
+later remote changes. Verify an incremental run before restarting the timer.

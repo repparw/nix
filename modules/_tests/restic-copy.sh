@@ -1,70 +1,100 @@
 #!/usr/bin/env bash
 set -euo pipefail
-script=$1
 cd "$(mktemp -d)"
 export CREDENTIALS_DIRECTORY=$PWD STATE_DIRECTORY=$PWD RESTIC_CACHE_DIR=$PWD/cache
 echo first-key > drive
 echo second-key > claro
-src=(restic -r src --password-file drive)
-dst=(restic -r dst --password-file claro)
-copy=(bash "$script" pi src dst)
+export RESTIC_REPOSITORY=src RESTIC_PASSWORD_FILE=$PWD/drive
+copy=(bash "$1" pi src dst)
+target() { restic -r dst --password-file claro "$@"; }
 reject() {
     if "$@"; then echo "unexpected success: $*" >&2; exit 1; fi
 }
+# Use the producer's actual tags and post-start hook. Keep all three fresh
+# captures on the same UTC day so daily retention cannot mask a failed retry.
+export TZ=UTC
+yesterday=$(date -d yesterday +%F)
 capture() {
-    echo "$1" > data
-    "${src[@]}" backup --host pi --time "$(date -d "$1 ago" '+%F %T')" --tag pending data
-    "${src[@]}" tag --tag pending --remove pending --add fleet-complete
+    export INVOCATION_ID=$1
+    local time=$2 command=$3
+    shift 3
+    echo "$INVOCATION_ID" > data
+    printf '{"app":["%s"]}\n' "$command" > exports.json
+    python3 "$PREPARE" exports.json report.json
+    if [[ $INVOCATION_ID == malformed ]]; then echo '{"status":"complete"}' >>report.json; fi
+    local placeholder="\${INVOCATION_ID}"
+    restic backup --host pi --time "$time" "${PENDING_TAG/$placeholder/$INVOCATION_ID}" data report.json "$@"
+    if [[ $command == true ]]; then bash -e "$POST_BACKUP"; else reject bash -e "$POST_BACKUP"; fi
 }
-"${src[@]}" init
-capture "48 hours"
-reject "${copy[@]}"
-test ! -e dst
-"${dst[@]}" init --from-repo src --from-password-file drive --copy-chunker-params
+latest() { restic snapshots --json --tag fleet-complete | jq -er 'max_by(.time).id'; }
+restic init
+echo legacy > data
+restic backup --host pi --time "$(date -d '4 days ago' +%F) 00:00:00" data
+old_day=$(date -d '3 days ago' +%F)
+capture old "$old_day 01:00:00" true
+old=$(latest)
+target init --from-repo src --from-password-file drive --copy-chunker-params
 reject "${copy[@]}"
 test ! -e pi
-capture "3 hours"
-reject bash "$script" pi src missing
+capture protected "$old_day 02:00:00" false --tag pre-migration
+# This failed run owns unique data. Expiring it must also prune its pack.
+dd if=/dev/urandom of=extra bs=65536 count=1 status=none
+restic list packs | sort > before
+capture expired "$old_day 03:00:00" false extra
+comm -13 before <(restic list packs | sort) > expired-packs
+test -s expired-packs
+for attempt in malformed failed retry; do capture "$attempt" "$old_day 04:00:00" false; done
+capture first "$yesterday 23:00:00" true
+reject bash -e "$POST_BACKUP" # No matching invocation left to promote.
+restic list packs > after
+reject grep -Fxf expired-packs after
+restic snapshots --json | jq -e '
+    any(.tags == null or .tags == []) and any(.tags[]? == "pre-migration") and
+    ([.[] | select(.tags[]? == "fleet-incomplete")] | length == 4)'
+restic dump "$old" /report.json | jq -e '.status == "complete"'
+reject bash "$1" pi src missing
 test ! -e missing
 "${copy[@]}"
-cp pi first
-old=$("${dst[@]}" snapshots --json | jq -er '.[0].id')
-capture "2 hours"
+cp pi stamp
+first=$(latest)
+replica=$(target snapshots --json | jq -er '.[0].id')
+capture second "$yesterday 23:10:00" true
+restic snapshots --json | jq -e --arg id "$first" 'any(.id == $id)'
 mv src unavailable
 reject "${copy[@]}"
-"${dst[@]}" restore "$old" --verify --target isolated
-grep -Fx '3 hours' isolated/data
+target restore "$replica" --verify --target isolated
+grep -Fx first isolated/data
 mv unavailable src
-# Deny pack writes while the destination remains readable.
 chmod 500 dst/data dst/data/*
 reject "${copy[@]}"
 chmod 700 dst/data dst/data/*
-cmp first pi
-"${dst[@]}" snapshots --json | jq -e --arg id "$old" 'map(.id) == [$id]'
+cmp stamp pi
+target snapshots --json | jq -e --arg id "$replica" 'map(.id) == [$id]'
 "${copy[@]}"
-capture "1 hour"
+capture third "$yesterday 23:20:00" true
+restic snapshots --json | jq -e --arg first "$first" --arg old "$old" 'all(.id != $first) and any(.id == $old)'
 echo partial > data
 touch denied
 chmod 000 denied
-if "${src[@]}" backup --host pi --tag fleet-incomplete,run-exit3 data denied; then exit 1; else test $? = 3; fi
-"${src[@]}" backup --host pi --tag fleet-incomplete,run-interrupted data
-reject "${src[@]}" backup --host pi --stdin-from-command -- bash -c 'echo fragment; exit 1'
-"${src[@]}" snapshots --json | jq -e 'length == 6'
+if restic backup --host pi --tag fleet-incomplete,run-exit3 data denied; then exit 1; else test $? = 3; fi
+restic backup --host pi --tag fleet-incomplete,run-interrupted data
+restic list snapshots | sort > before-stdin
+reject restic backup --host pi --stdin-from-command -- bash -c 'echo fragment; exit 1'
+restic list snapshots | sort | cmp - before-stdin
+restic snapshots --json | jq -e 'any(.tags[]? == "run-exit3")'
+"${copy[@]}"
+target snapshots --json | jq -e --arg id "$replica" 'length == 2 and all(.id != $id and .tags == ["fleet-complete"])'
+# Protect an already copied snapshot, then repeat the copy.
+restic tag --add pre-migration "$(latest)"
 "${copy[@]}"
 "${copy[@]}"
-"${dst[@]}" snapshots --json | jq -e --arg id "$old" 'length == 2 and all(.id != $id and .tags == ["fleet-complete"])'
-# A checkpoint can be protected after its first copy, with the same capture time.
-good=$("${src[@]}" snapshots --json --tag fleet-complete | jq -er 'max_by(.time).id')
-"${src[@]}" tag --add pre-migration "$good"
-"${copy[@]}"
-"${copy[@]}"
-"${dst[@]}" snapshots --json --tag fleet-complete,pre-migration | jq -e 'length == 1'
+target snapshots --json --tag fleet-complete,pre-migration | jq -e 'length == 1'
 for repo in src dst; do
     if [[ $repo == src ]]; then key=drive; other=dst; else key=claro; other=src; fi
     mv "$other" offline
     cmd=(restic -r "$repo" --password-file "$key")
     id=$("${cmd[@]}" snapshots --tag fleet-complete --json | jq -er 'max_by(.time).id')
     "${cmd[@]}" restore --verify "$id" --target "restore-$repo"
-    grep -Fx '1 hour' "restore-$repo/data"
+    grep -Fx third "restore-$repo/data"
     mv offline "$other"
 done

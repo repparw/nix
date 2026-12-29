@@ -9,35 +9,23 @@ tags: [runbook, recovery, backups, alpha, pi, epsilon, impermanence]
 
 # Restore host state from offsite backups
 
-Use a trusted root shell with Restic and rclone. Keep credentials, listings and
-restored files private. Choose **one** credential source, then [inspect the
-archive](#restore-into-an-isolated-directory). Never rehearse over live data.
+Use a private root shell with Restic, rclone and jq. Repeat [the restore](#restore-into-an-isolated-directory)
+with each provider alone. Use the private files below on a surviving backup host (Epsilon for Claro).
 
-For Drive on a surviving backup host, use the credentials rendered by [SOPS](../../modules/aspects/backup.nix).
-
-```sh
-export RESTIC_PASSWORD_FILE=/run/secrets/resticPassword
-export RCLONE_CONFIG=/run/secrets/rendered/rclone.conf
-```
-
-For a new Claro replica on Epsilon, set `RESTIC_PASSWORD_FILE` to
-`/run/secrets/claroReplicaPassword` and `RCLONE_CONFIG` to
-`/run/secrets/replicaRcloneConfig`. The legacy Claro repository still needs
-the original credentials from the rescue procedure.
+| Repository for host `$host`    | `RESTIC_PASSWORD_FILE`              | `RCLONE_CONFIG`                     |
+| ------------------------------ | ----------------------------------- | ----------------------------------- |
+| `rclone:gd-crypt:restic/$host` | `/run/secrets/resticPassword`       | `/run/secrets/rendered/rclone.conf` |
+| `rclone:claro:restic-v2/$host` | `/run/secrets/claroReplicaPassword` | `/run/secrets/replicaRcloneConfig`  |
 
 ## Recovery after losing the whole fleet
 
-Keep access to Git, Bitwarden and Google independent of the fleet. The host
-key inside Restic cannot unlock its own backup. On a trusted rescue machine,
-save the **SOPS — repparw_alpha — PQ** Bitwarden note as a private age identity
-(mode `0600` in a `0700` directory on temporary encrypted storage or tmpfs).
-Set `identity` to its absolute path. Compare `age-keygen -y "$identity"` with
-`repparw_alpha` in [the recipient policy](../../.sops.yaml). SSH keys cannot
-replace it. Historical revisions may require the previous identity.
+Keep Git, Bitwarden and provider access independent of the fleet. Save the
+**SOPS — repparw_alpha — PQ** Bitwarden note as `$identity` on private tmpfs
+(file 0600, directory 0700). Verify `age-keygen -y "$identity"` against
+[repparw_alpha](../../.sops.yaml). Older revisions may need the previous key.
 
-From the repository root, use Bash with tracing off and `age`, `sops` and
-`jq` installed. Keep `identity` set in this shell. Reconstruct the Restic
-password and both remote configurations under `/run` on tmpfs. Stop on any error.
+From the checkout in Bash with tracing off, set `provider` to `drive`, `claro`
+or `legacy`. Exit after recovery and remove the identity separately.
 
 ```sh
 set -euo pipefail
@@ -47,9 +35,23 @@ readonly rescue
 trap 'rm -rf -- "$rescue"' EXIT
 decrypt() { env -i PATH="$PATH" HOME="$rescue" SOPS_AGE_KEY_FILE="$identity" sops decrypt "$@"; }
 export RESTIC_PASSWORD_FILE="$rescue/password" RCLONE_CONFIG="$rescue/rclone.conf"
-decrypt --extract '["resticPassword"]' secrets/backup.sops.yaml > "$RESTIC_PASSWORD_FILE"
-decrypt --output-type json secrets/rclone.sops.yaml | jq -er '
-  "[gdrive]
+case "$provider" in
+  claro)
+    file=secrets/epsilon/replica.sops.yaml
+    decrypt --extract '["claroReplicaPassword"]' "$file" > "$RESTIC_PASSWORD_FILE"
+    decrypt --extract '["replicaRcloneConfig"]' "$file" > "$RCLONE_CONFIG" ;;
+  drive|legacy)
+    decrypt --extract '["resticPassword"]' secrets/backup.sops.yaml > "$RESTIC_PASSWORD_FILE"
+    decrypt --output-type json secrets/rclone.sops.yaml | jq -er --arg p "$provider" '
+      if $p == "legacy" then
+        "[claro]
+type = webdav
+vendor = nextcloud
+url = \(.rcloneClarodriveUrl)
+user = \(.rcloneClarodriveUser)
+pass = \(.rcloneClarodrive)"
+      else
+        "[gdrive]
 type = drive
 scope = drive
 client_id = \(.rcloneDriveId)
@@ -58,67 +60,40 @@ token = \(.rcloneDriveToken)
 [gd-crypt]
 type = crypt
 remote = gdrive:nixos-backups
-password = \(.rcloneCrypt)
-[claro]
-type = webdav
-vendor = nextcloud
-url = \(.rcloneClarodriveUrl)
-user = \(.rcloneClarodriveUser)
-pass = \(.rcloneClarodrive)"' > "$RCLONE_CONFIG"
+password = \(.rcloneCrypt)"
+      end' > "$RCLONE_CONFIG" ;;
+  *) exit 2 ;;
+esac
 ```
-
-For a Claro replica, use the same rescue shell setup through the two
-`export` variables, then substitute these commands for the two decryptions
-above. Only the Claro WebDAV section needs to work.
-
-```sh
-decrypt --extract '["claroReplicaPassword"]' secrets/epsilon/replica.sops.yaml > "$RESTIC_PASSWORD_FILE"
-decrypt --extract '["replicaRcloneConfig"]' secrets/epsilon/replica.sops.yaml > "$RCLONE_CONFIG"
-```
-
-Stay in this shell through the restore. Exit to discard the temporary files
-and remove the rescue copy of the identity separately.
 
 ## Restore into an isolated directory
 
-Replace `pi` with the affected host. For Claro set the repository below to
-`rclone:claro:restic-v2/pi` or, for legacy direct captures, `rclone:claro:restic/pi`.
-Prefer `fleet-complete` snapshots. Select the ID from the repository after
-tagging, which changes the ID. Treat older untagged snapshots as unverified.
-An incomplete upload can contain a complete export report.
+Export `RESTIC_REPOSITORY` from the table. Keep the rescue shell’s exported credentials
+or export the two paths from the same row on a surviving host.
+Legacy Claro uses `rclone:claro:restic/$host` and job `claro`. Both current
+targets use job `offsite`. Select the full `fleet-complete` ID on that target
+after tagging. Untagged history needs separate verification. Check space and the listing before
+restoring. Require a complete archived `/var/lib/backup-exports/<job>.json`. The
+report alone cannot rule out a partial upload.
 
 ```sh
-export RESTIC_REPOSITORY=rclone:gd-crypt:restic/pi
-restic snapshots
+set -euo pipefail
+umask 077
+restic snapshots --json | jq -r '.[] | [.time, .id, (.tags // [] | join(","))] | @tsv'
 read -r -p 'Snapshot ID: ' SNAPSHOT_ID
 restic ls "$SNAPSHOT_ID"
-```
-
-Check the listing for the files you need and confirm the destination has
-enough space before restoring. Verify the archived report for the chosen
-job under `/var/lib/backup-exports` (`offsite.json` on both targets,
-`claro.json` only for legacy direct captures). Use a different empty restore directory for each provider.
-
-```sh
-umask 077
+# For legacy Claro use claro.json instead.
+restic dump "$SNAPSHOT_ID" /var/lib/backup-exports/offsite.json | jq -e '.status == "complete"'
 RESTORE_DIR=$(mktemp -d /var/tmp/host-restore.XXXXXX)
 restic restore --verify "$SNAPSHOT_ID" --target "$RESTORE_DIR"
 ```
 
-For a live-home T3 export, recover `/run/restic-backups-offsite/home/.t3/userdata/statev2.sqlite`
-as the user's database with private permissions. Check it in isolation without
-old journals. For a frozen home keep the database and journals from that
-snapshot together. Restore matching attachments before opening T3.
-
-Require a successful exit. Check numeric ownership, accounts, SSH keys and
-[service exports](restore-service-backups.md). Before [booting a replacement](host-persistence.md),
-restore the correct host's `etc/sops/age/keys.txt` into its persistent `/etc`
-as root, mode `0600`. Match the host recipient and test that identity alone
-against its `secrets/<host>/users.sops.yaml` and the shared backup files,
-redirecting decrypted output to `/dev/null`.
-
-For old checkpoints, run only the checks whose manifests exist.
+Stop on failure. Verify numeric owners, accounts, SSH keys and [service exports](restore-service-backups.md).
+Before [boot](host-persistence.md), install this host's `etc/sops/age/keys.txt`
+in persistent `/etc` as root (0600). Match its recipient and test this key alone
+on `secrets/<host>/users.sops.yaml` and shared backups, sending output to `/dev/null`.
 Extract application archives separately with numeric owners, ACLs and xattrs.
+For old checkpoints verify each available manifest.
 
 ```sh
 (cd "$RESTORE_DIR" && sha256sum --check --quiet var/lib/host-recovery/identity.sha256)
@@ -127,13 +102,12 @@ Extract application archives separately with numeric owners, ACLs and xattrs.
 
 ## Recover Alpha home files
 
-Use `offsite` for both providers and `claro` only for legacy direct captures.
-Look under `persist/.restic-home-snapshots/<job>/repparw/` and the sibling
-`containers/config/`. For raw SQLite files, copy the database and its captured
-`-wal` or `-journal` together to writable scratch space. Let SQLite rebuild
-`-shm`. Expect `ok` from `sqlite3 "$DB" 'PRAGMA integrity_check;'`.
-Older archives pair `home/repparw/` with standalone SQLite exports under
-`run/home-state-backup/offsite/`. Never mix journals with those exports.
+Under `persist/.restic-home-snapshots/<job>/` recover `repparw/` and `containers/config/`.
+In writable scratch space keep frozen SQLite files with their matching WAL or journal.
+Let SQLite rebuild `-shm`. Never add journals to standalone exports under
+`run/home-state-backup/offsite/` (older archives) or `run/restic-backups-offsite/home/`
+(live homes). Require `ok` from `sqlite3 "$DB" 'PRAGMA integrity_check;'`.
+Restore T3's `.t3/userdata/statev2.sqlite` privately as the user with matching attachments.
 
 ## Restore the OpenTofu state
 

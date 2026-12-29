@@ -9,21 +9,19 @@ tags: [runbook, recovery, backups, alpha]
 
 # Recover S23 native exports through Alpha
 
-Use the existing Round Sync profile. Never export or import its settings
-archive. It contains `rclone.conf` and may expose all explorer credentials.
-The destination folder does not limit account permissions.
+Keep the existing Round Sync profile private. Its settings archive contains
+`rclone.conf` and can expose every remote. Folder selection does not limit access.
 
 ## Enroll only the two approved exporters
 
-Work during an idle, unlocked Phone Guard session. Stop on takeover,
-unexpected access, existing unrelated files or possible credential exposure.
-Record prior exporter settings without recording secrets. Do not move or
-delete existing backups.
+Use an idle, unlocked Phone Guard session. Stop on takeover, unexpected
+access, unrelated files or possible credential exposure. Record prior settings
+without secrets. Leave existing backups untouched.
 
-Create a new `Documents/S23-Exports` root with two empty child directories.
-Round Sync copies **everything** under this root. Keep all general exports,
-config files, archives, attachments, usage history and media outside it.
-The [Alpha check](../../modules/scripts/backup/s23-import.sh) runs after upload.
+Round Sync copies everything in `Documents/S23-Exports` before the
+[Alpha check](../../modules/scripts/backup/s23-import.sh). Create only the
+two empty directories below. Exclude credentials, general backups, archives,
+attachments, history and media.
 
 - In [Obtainium](https://wiki.obtainium.imranr.dev/ui_overview/), choose
   `obtainium/`, automatic export on change, apps only and a blank custom name
@@ -35,47 +33,30 @@ The [Alpha check](../../modules/scripts/backup/s23-import.sh) runs after upload.
   directly inside it. A manual backup uses a different name. If folder
   permission lapses, check for fallback to app-private storage.
 
-Before enrolling the phone, transfer a synthetic file through a separate
-test folder outside `S23-Exports`. Confirm that the phone and Alpha user
-profile address the same encrypted `gd-crypt:` remote. Then target
-`gd-crypt:S23-Exports`.
-Keep the system backup profile separate. Use **Copy local to remote**,
-unmetered only, with one daily trigger before the
-[Alpha import](../../modules/aspects/s23-import.nix). Never use Sync or Move.
-The timer starts with the reviewed Alpha deployment. Until both exporters
-have produced files, the import fails closed. It checks capture dates,
-rejects stale Tasks backups and requires apps-only Obtainium exports.
-A credential embedded in a URL can still leak before the import check.
+First verify a synthetic transfer outside this tree reaches Alpha's user
+`gd-crypt:` remote. Keep the system profile separate. Configure **Copy local
+to remote** to `gd-crypt:S23-Exports` on unmetered networks daily before
+[Alpha import](../../modules/aspects/s23-import.nix). Never sync or move.
+After deployment the importer requires both exports, valid capture dates,
+fresh Tasks data and apps-only Obtainium data.
 
 ## Prove capture and recovery
 
-Record three unattended runs. Include a normal run, the first run after an
-approved restart, and recovery at the next trigger after a missed connection.
-Check that metered transfers are skipped. Use naturally occurring network
-changes unless a controlled test is separately approved. Do not rely on
-worker success or assume a charging constraint.
+Record normal unattended operation, first run after an approved restart,
+and retry after missed connectivity. Verify metered skips without disrupting
+network access. Check folder grants after reboot. Do not assume charging constraints.
 
-For each app privately retain the source capture time, relative path and
-SHA-256 digest outside the export tree. Verify a real Tasks automatic backup
-and an Obtainium change independently against the decrypted remote and
-Alpha's local copy. Never log file contents. Recheck both folder grants
-after restart. An unchanged Obtainium export needs a known change to prove
-freshness. Alpha may miss intervening revisions while asleep.
+Privately record capture time, relative path and SHA-256 outside the tree.
+Compare an automatic Tasks export and a known Obtainium change against both
+the decrypted remote and Alpha. Never log contents. Alpha can miss revisions
+while asleep.
 
-Use [host recovery](host-recovery.md) with fleet credentials on a surviving
-host. Select a completed Alpha snapshot after import for each repository.
-Set `receipt` to an
-absolute path containing both expected digests relative to the import root.
-Run separately in fresh private storage without a handset or explorer config.
+[Restore Alpha](host-recovery.md#recover-alpha-home-files) after import from each provider
+without the phone or explorer profile. Set `receipt` to the absolute path of both
+expected digests relative to the import root. From the restored user home run
 
 ```sh
-set -eu
-umask 077
-root="/persist/.restic-home-snapshots/offsite/repparw/Documents/PhoneBackup"
-# For a legacy direct Claro capture only, substitute claro for offsite in root.
-scratch=$(mktemp -d /var/tmp/s23-restore.XXXXXXXX)
-restic restore --verify "$SNAPSHOT_ID" --target "$scratch" --include "$root"
-(cd "$scratch$root" && sha256sum --check --quiet "$receipt")
+(cd Documents/PhoneBackup && sha256sum --check --quiet "$receipt")
 ```
 
 Keep restored files isolated. Test application imports only in empty

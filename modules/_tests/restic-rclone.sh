@@ -19,8 +19,7 @@ cleanup() {
 trap cleanup EXIT
 serve() {
     local name=$1 root=$2 url
-    shift 2
-    rclone serve webdav "$root" --addr 127.0.0.1:0 --user "$name" --pass fixture "$@" 2>"$name.log" &
+    rclone serve webdav "$root" --addr 127.0.0.1:0 --user "$name" --pass fixture 2>"$name.log" &
     servers+=("$!")
     for _ in {1..100}; do
         url=$(grep -Eo 'http://127.0.0.1:[0-9]+/' "$name.log" || true)
@@ -28,34 +27,20 @@ serve() {
         sleep .05
     done
     test -n "$url"
-    cat >>"$RCLONE_CONFIG" <<CONF
-[$name]
-type = webdav
-url = $url
-user = $name
-pass = $(rclone obscure fixture)
-vendor = other
-CONF
+    rclone config create "$name" webdav url "$url" user "$name" pass fixture vendor other --obscure --non-interactive >/dev/null
 }
 serve viewer account/backups
 serve claro claro-root
 secret=$(rclone obscure crypt-fixture)
-cat > owner.conf <<CONF
-[gd-crypt]
-type = crypt
-remote = $PWD/account/backups
-password = $secret
-CONF
-cat >>"$RCLONE_CONFIG" <<CONF
-[gd-crypt]
-type = crypt
-remote = viewer:
-password = $secret
-CONF
+crypt() {
+    printf '[gd-crypt]\ntype = crypt\nremote = %s\npassword = %s\n' "$1" "$secret"
+}
+crypt "$PWD/account/backups" > owner.conf
+crypt viewer: >>"$RCLONE_CONFIG"
 src=rclone:gd-crypt:restic/pi
 dst=rclone:claro:restic-v2/pi
 owner() { RCLONE_CONFIG=$PWD/owner.conf restic -r "$src" --password-file drive -o "rclone.program=$(command -v rclone)" -o rclone.connections=2 "$@"; }
-target=(restic -r "$dst" --password-file claro)
+export RESTIC_REPOSITORY="$dst" RESTIC_PASSWORD_FILE=$PWD/claro
 owner init
 dd if=/dev/urandom of=data bs=1M count=2 status=none
 owner backup --host pi --tag fleet-complete data
@@ -81,33 +66,31 @@ test ! -e account/backups/write
 rclone lsf gd-crypt:restic/pi/locks >before
 test ! -s before
 from=(--from-repo "$src" --from-password-file drive)
-"${target[@]}" init "${from[@]}" --copy-chunker-params
+restic init "${from[@]}" --copy-chunker-params
 # Freeze the actual copy after it publishes its destination lock.
-"${target[@]}" copy "${from[@]}" "$id" --limit-upload 256 &
+restic copy "${from[@]}" "$id" --limit-upload 256 &
 pid=$!
 for _ in {1..300}; do
     if find claro-root -path '*/locks/*' -type f | grep -Eq '/[0-9a-f]{64}$'; then break; fi
     sleep .05
 done
 kill -STOP "$pid"
-for repo in src dst; do
-    if [[ $repo == src ]]; then cmd=(owner); else cmd=("${target[@]}"); fi
-    "${cmd[@]}" list locks | grep -E '^[0-9a-f]{64}$'
-    if "${cmd[@]}" forget --prune --keep-last 1; then exit 1; else test $? = 11; fi
+for cmd in owner restic; do
+    "$cmd" list locks | grep -E '^[0-9a-f]{64}$'
+    if "$cmd" forget --prune --keep-last 1; then exit 1; else test $? = 11; fi
 done
 kill -KILL "$pid"
 if wait "$pid"; then exit 1; fi
 unset pid
-owner list locks | grep -E '^[0-9a-f]{64}$'
-"${target[@]}" list locks | grep -E '^[0-9a-f]{64}$'
-"${target[@]}" snapshots --json | jq -e 'length == 0'
+for cmd in owner restic; do "$cmd" list locks | grep -E '^[0-9a-f]{64}$'; done
+restic snapshots --json | jq -e 'length == 0'
 bash "$script" pi "$src" "$dst"
 bash "$script" pi "$src" "$dst"
 owner list locks | cmp - before
-"${target[@]}" list locks | cmp - before
+restic list locks | cmp - before
 kill "${servers[0]}"
 wait "${servers[0]}" || true
 servers=("${servers[1]}")
-restored=$("${target[@]}" snapshots --json | jq -er --arg id "$id" 'select(length == 1 and .[0].original == $id) | .[0].id')
-"${target[@]}" restore --verify "$restored" --target recovered
+restored=$(restic snapshots --json | jq -er --arg id "$id" 'select(length == 1 and .[0].original == $id) | .[0].id')
+restic restore --verify "$restored" --target recovered
 cmp data recovered/data

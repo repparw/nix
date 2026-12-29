@@ -9,37 +9,18 @@ tags: [runbook, recovery, services, backups]
 
 # Restore service backups
 
-Use [offsite host recovery](host-recovery.md) to inspect the snapshot and
-restore into an empty scratch directory.
+[Restore one verified ID](host-recovery.md) into private scratch space.
+For Pi and Epsilon require a complete services export. Place standalone databases
+from `/run/restic-backups-offsite/services` at matching paths under
+`/home/repparw/services` from that ID. Stop on missing databases, symlinked
+parents or existing destinations. Preserve directory modes and numeric owners.
+Verify SQLite integrity and known application records in isolation.
 
-For Pi and Epsilon, choose the snapshot ID on the target. Check its
-archived `/var/lib/backup-exports/offsite.json` and
-require a complete services export. Restore both trees from that ID into
-empty private storage, even when recovering a single application.
+For older layouts restore all of `/var/lib/services-backup` so the `current`
+link resolves. Check `current/manifest.json` and use `current/services/<directory>`.
+Earlier Pi archives use `/var/lib/pi-services-backup/current` or the home path.
 
-- `/home/repparw/services` contains ordinary files, links and directory metadata.
-- `/run/restic-backups-offsite/services` contains standalone SQLite files at
-  the same relative paths. The original host no longer needs this directory.
-
-Place each restored database at its corresponding service path. Preserve
-the ownership and modes of the service directories. Stop if a destination
-already exists, a parent is a symlink or a database is missing. Never merge
-an old WAL into the standalone database. Check SQLite integrity and known
-application records in isolation before using the assembled tree.
-
-For snapshots with `/var/lib/services-backup`, restore that entire tree.
-The relative `current` symlink needs its target directory. Check
-`current/manifest.json` and recover from `current/services/<directory>`.
-Older snapshots can use Pi’s `/var/lib/pi-services-backup/current` layout
-or the original home path alone.
-
-Get approval for the affected service and stop it before replacing live data.
-Preserve numeric ownership, permissions and symlinks.
-
-- For SQLite, move the old database and any matching `-wal`, `-shm` and
-  `-journal` files aside together. Install the standalone snapshot without
-  those files.
-- For a database dump, import it with the database’s restore tool.
-  Never copy it over the live data directory.
-
-Restart the service and verify that it can read the restored data.
+After approval stop the service. Move old SQLite files and their WAL, SHM and
+journals aside together. Install standalone databases without sidecars.
+Import dumps with the database tool. Preserve permissions, ownership and links.
+Restart and verify application reads.

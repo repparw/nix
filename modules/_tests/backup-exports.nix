@@ -26,13 +26,14 @@ pkgs.runCommandLocal "backup-exports"
       pkgs.jq
       pkgs.rclone
     ];
-    pendingTag = builtins.head job.extraBackupArgs;
-    postBackup = pkgs.writeText "post-backup" (
+    PREPARE = ../scripts/prepare-backup-exports.py;
+    PENDING_TAG = builtins.head job.extraBackupArgs;
+    POST_BACKUP = pkgs.writeText "post-backup" (
       builtins.replaceStrings [ report ] [ "report.json" ] hook
     );
   }
   ''
-    python3 -B ${./backup-exports.py} ${../scripts/prepare-backup-exports.py}
+    python3 -B ${./backup-exports.py} "$PREPARE"
     bash ${./restic-copy.sh} ${../scripts/backup/copy.sh}
     bash ${./restic-rclone.sh} ${../scripts/backup/copy.sh}
     touch "$out"
