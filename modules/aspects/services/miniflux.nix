@@ -1,48 +1,24 @@
 { ... }:
 let
-  # Stylix has no Miniflux target and Miniflux's built-in themes are embedded
-  # in the binary, so the Stylix palette is applied through the per-user
-  # Custom CSS (users.stylesheet) instead of a package patch: no Miniflux
-  # rebuild and no API credential to provision. Epsilon runs Miniflux
-  # without the style aspect, so the scheme and font name come from the
-  # shared helper that modules/aspects/style.nix feeds to Stylix rather than
-  # through config.lib.stylix.colors.
+  # Epsilon runs Miniflux without Stylix. Read the shared scheme at build time
+  # because the YAML comes from a derivation.
   style = import ../_style.nix;
 
-  # Generated from the base16 scheme; also usable verbatim as a paste into
-  # Miniflux Settings > Custom CSS. Only variables are overridden, so the
-  # stock Dark - Sans Serif layout stays underneath.
   mkStylixCss =
     pkgs:
-    pkgs.runCommand "miniflux-stylix.css"
-      {
-        nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ];
-        fontFamily = style.sansFontName;
-      }
-      ''
-        python3 - ${style.schemeYamlFor pkgs} ${./miniflux/stylix.css} "$out" <<'PY'
-        import os, re, string, sys, yaml
-        from pathlib import Path
-
-        scheme_path, template_path, out_path = sys.argv[1:4]
-        template = string.Template(Path(template_path).read_text(encoding="utf-8"))
-        doc = yaml.safe_load(Path(scheme_path).read_text(encoding="utf-8"))
-        palette = doc.get("palette", {}) if isinstance(doc, dict) else {}
-        if not isinstance(palette, dict):
-            palette = {}
-
-        values = {"fontFamily": os.environ["fontFamily"]}
-        for name in template.get_identifiers():
-            if name in values:
-                continue
-            value = palette.get(name)
-            if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
-                sys.exit(f"miniflux-stylix: invalid palette color {name}: {value}")
-            values[name] = value
-
-        Path(out_path).write_text(template.substitute(values), encoding="utf-8")
-        PY
-      '';
+    pkgs.runCommand "miniflux-stylix.css" { fontFamily = style.sansFontName; } ''
+      ${pkgs.gojq}/bin/gojq -ejs --yaml-input --rawfile css ${./miniflux/stylix.css} '
+        if length != 1 then error("expected one scheme") end
+        | .[0].palette as $palette | $css
+        | gsub("\\$(?:\\{(?<braced>[a-zA-Z_]\\w*)\\}|(?<name>[a-zA-Z_]\\w*|\\$)?)";
+            (.braced // .name // error("invalid placeholder")) as $key
+            | if $key == "$" then "$"
+              elif $key == "fontFamily" then env.fontFamily
+              else ($palette[$key] | strings | select(test("^#[0-9a-fA-F]{6}$")))
+                // error("invalid palette color \($key)")
+              end)
+      ' ${style.schemeYamlFor pkgs} > "$out"
+    '';
 
   # Writes the generated stylesheet into users.stylesheet. Peer auth as the
   # miniflux OS/db user is the same path the backup job uses for pg_dump.

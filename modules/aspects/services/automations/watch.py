@@ -44,8 +44,26 @@ def jobs(defaults, overrides, work):
             parsed = urlsplit(address)
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
                 raise ValueError(f"{slug}: expected an HTTP(S) URL")
+        timeout = item.get("timeoutMs", 30000) / 1000
+        if not 0 < timeout <= 300:
+            raise ValueError(f"{slug}: invalid timeout")
         if item["mode"] == "extractor":
             command = [sys.executable, str(HERE / EXTRACTORS[item["extractor"]])]
+            if item["extractor"] == "eightBitdoUltimate2cFirmware":
+                # Apply overrides once, then give each device its own urlwatch cache key.
+                visible = urlsplit(url)
+                for device, kind in (("controller", "75"), ("receiver", "76")):
+                    query = f"{visible.query}&device={device}".lstrip("&")
+                    yield json.dumps(
+                        {
+                            "name": f"{item.get('label', slug)} ({device}, unverified HTTP)",
+                            "user_visible_url": visible._replace(query=query).geturl(),
+                            "command": shlex.join(
+                                [*command, target, kind, str(timeout)]
+                            ),
+                        }
+                    )
+                continue
         elif item["mode"] == "regex":
             spec = work / f"{slug}.json"
             spec.write_text(json.dumps(item))
@@ -57,9 +75,6 @@ def jobs(defaults, overrides, work):
             "user_visible_url": url,
             "filter": [{"shellpipe": shlex.join(command)}],
         }
-        timeout = item.get("timeoutMs", 30000) / 1000
-        if not 0 < timeout <= 300:
-            raise ValueError(f"{slug}: invalid timeout")
         headers = item.get("headers", {})
         method = item.get("method", "GET")
         if item.get("fetcher") == "curl":

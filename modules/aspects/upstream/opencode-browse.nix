@@ -10,6 +10,7 @@
             lib,
             rustPlatform,
             fetchFromGitHub,
+            fetchpatch,
             makeBinaryWrapper,
             jq,
             coreutils,
@@ -29,6 +30,16 @@
 
             sourceRoot = "${finalAttrs.src.name}/rust";
             cargoHash = "sha256-YNt+tMgSGua4dGsxd6gpw/jK5HfEtQdLgS/rhBx/wQA=";
+
+            # anomalyco/browse#739 reserves closed ports during parallel Firefox probes.
+            patches = [
+              (fetchpatch {
+                url = "https://github.com/anomalyco/browse/commit/d906c5e7c5e7099e7f38db0d93f8651da3e5ebd4.patch";
+                relative = "rust";
+                includes = [ "crates/browse-relay/src/firefox_tests.rs" ];
+                hash = "sha256-Bz2poGTHs5J1RPhp1yWZQPvQkCs+mHU+ulbq+aP0WJc=";
+              })
+            ];
 
             # The integration suites launch real browsers and exercise self-updates.
             checkType = "debug";
