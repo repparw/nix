@@ -257,7 +257,7 @@
       launcher = pkgs.writeShellScriptBin "t3code-desktop-connect" ''
         export CODEX_HOME=${lib.escapeShellArg config.home.sessionVariables.CODEX_HOME}
         export T3CODE_DESKTOP_LAUNCHER_PATH="$0"
-        exec ${lib.getExe' config.programs.t3code.package "t3code-desktop"} "$@"
+        exec ${lib.getExe' config.programs.t3code.package "t3code-desktop"} --enable-speech-dispatcher "$@"
       '';
     in
     {

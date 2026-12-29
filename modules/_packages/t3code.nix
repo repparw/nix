@@ -139,6 +139,7 @@ rec {
       libGL
       libpulseaudio
       pipewire
+      speechd
       libsecret
     ];
     dontUnpack = true;
