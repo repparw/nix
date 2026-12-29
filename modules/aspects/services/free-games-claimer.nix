@@ -23,7 +23,7 @@
       let
         cfg = config.modules.services;
         stateDir = "${cfg.configDir}/free-games-claimer";
-        notifyStateDir = "${cfg.configDir}/free-games-claimer-notify";
+        notifyStateDir = "${stateDir}-notify";
         claimer = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.free-games-claimer;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         discordNotify = servicesLib.mkDiscordNotify cfg.discordChannelId;
@@ -38,8 +38,7 @@
             x11vnc
           ];
           text = ''
-            export FGC_STATE_DIR="''${FGC_STATE_DIR:-${stateDir}}"
-            export FGC_CLAIMER_DIR=${claimer}/lib/node_modules/free-games-claimer
+            FGC_CLAIMER_DIR=${claimer}/lib/node_modules/free-games-claimer
             ${builtins.readFile ./free-games-claimer/claim.sh}
           '';
         };
@@ -49,14 +48,13 @@
           runtimeInputs = with pkgs; [
             coreutils
             discordNotify
-            gnugrep
             jq
             python3
             util-linux
           ];
           text = ''
-            export FGC_NOTIFY_STATE_DIR="''${FGC_NOTIFY_STATE_DIR:-${notifyStateDir}}"
-            export FGC_CLAIM_DIFF=${claimDiff}
+            FGC_NOTIFY_STATE_DIR=${notifyStateDir}
+            FGC_CLAIM_DIFF=${claimDiff}
             ${builtins.readFile ./free-games-claimer/notify.sh}
           '';
         };
@@ -152,10 +150,8 @@
             nativeBuildInputs = with pkgs; [
               bash
               coreutils
-              gnugrep
               jq
               python3
-              util-linux
               xvfb-run
             ];
           }

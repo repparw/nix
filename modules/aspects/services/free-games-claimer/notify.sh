@@ -2,15 +2,15 @@
 set -euo pipefail
 umask 077
 
-state="${FGC_STATE_DIR:-/var/lib/free-games-claimer}"
-notify_state="${FGC_NOTIFY_STATE_DIR:-$state}"
+state="${FGC_STATE_DIR:?}"
+notify_state="${FGC_NOTIFY_STATE_DIR:?}"
 data="$state/data"
 logs="$state/logs"
 
 read_input() {
   local -a as_user=()
-  # Only the old root-owned notification history requires privileged access.
-  if [[ "$2" != notify-state.json && "$EUID" -eq 0 ]]; then
+  # Only the root-owned notification history requires privileged access.
+  if [[ "$2" != notify-state.json ]]; then
     as_user=(setpriv --reuid=fgc --regid=fgc --clear-groups --no-new-privs --)
   fi
   "${as_user[@]}" python3 -IS - "$@" <<'PY'
@@ -44,9 +44,9 @@ def read():
             try:
                 obj = json.loads(stream.read().decode("utf-8"))
             except ValueError as exc:
-                sys.exit(f"Invalid legacy notify-state.json: {exc}")
+                sys.exit(f"Invalid notify-state.json: {exc}")
             if not isinstance(obj, dict) or not all(isinstance(v, str) for v in obj.values()):
-                sys.exit("Invalid legacy notify-state.json: expected string values")
+                sys.exit("Invalid notify-state.json: expected string values")
             return json.dumps(obj).encode()
         return stream.read()
 
@@ -61,10 +61,10 @@ PY
 }
 
 gog=$(read_input "$data" gog.json '{}')
-previous='{}'
-if [ ! -L "$notify_state/notify-state.json" ] && [ -s "$notify_state/notify-state.json" ] && [ -f "$notify_state/notify-state.json" ]; then
-  previous=$(cat -- "$notify_state/notify-state.json")
-elif [ "$notify_state" != "$state" ]; then
+history="$notify_state/notify-state.json"
+if [[ -e "$history" || -L "$history" ]]; then
+  previous=$(read_input "$notify_state" notify-state.json '{}')
+else
   previous=$(read_input "$state" notify-state.json '{}')
 fi
 
@@ -74,14 +74,12 @@ status=$(read_input "$logs" gog.status 'not started')
 if [ "$status" != 0 ]; then
   lines+=("Store gog run failed (status $status). Check the free-games-claimer service journal and gog.log.")
   log=$(read_input "$logs" gog.log "")
-  if [[ -n "$log" ]]; then
-    recovery="rerun with FGC_ENABLE_VNC=1 and SHOW=1, tunnel ssh -N -L 5900:127.0.0.1:5900 pi, and connect a VNC viewer."
-    if grep -Eq 'Not signed in anymore|headed login required' <<<"$log"; then
-      lines+=("gog needs login: $recovery")
-    fi
-    if grep -qi "captcha" <<<"$log"; then
-      lines+=("gog encountered a captcha: $recovery")
-    fi
+  recovery="rerun with FGC_ENABLE_VNC=1 and SHOW=1, tunnel ssh -N -L 5900:127.0.0.1:5900 pi, and connect a VNC viewer."
+  if [[ "$log" == *"Not signed in anymore"* || "$log" == *"headed login required"* ]]; then
+    lines+=("gog needs login: $recovery")
+  fi
+  if [[ "${log,,}" == *captcha* ]]; then
+    lines+=("gog encountered a captcha: $recovery")
   fi
 fi
 if [ "${SERVICE_RESULT:-success}" != success ]; then
@@ -107,7 +105,7 @@ fi
 
 tmp_state=$(mktemp "$notify_state/notify-state.json.XXXXXX")
 if jq '.state' <<<"$diffout" >"$tmp_state"; then
-  mv -f -- "$tmp_state" "$notify_state/notify-state.json"
+  mv -fT -- "$tmp_state" "$history"
 else
   rm -f -- "$tmp_state"
   exit 1

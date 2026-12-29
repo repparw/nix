@@ -11,322 +11,152 @@ ROOT = Path(__file__).resolve().parent
 
 class NotifyTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.state = Path(self.tmp.name) / "state"
-        (self.state / "data").mkdir(parents=True)
-        (self.state / "logs").mkdir()
-        self.bin = Path(self.tmp.name) / "bin"
-        self.bin.mkdir()
-        fake = self.bin / "discord-notify"
-        fake.write_text(
-            f"#!{shutil.which('bash')}\n"
-            'if [ "${NOTIFY_FAIL:-0}" = 1 ]; then exit 1; fi\n'
-            'printf "%s\\0" "$2" >> "$NOTIFY_OUTPUT"\n'
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.state = self.root / "state"
+        self.db = self.state / "data/gog.json"
+        self.status = self.state / "logs/gog.status"
+        self.log = self.status.with_name("gog.log")
+        self.legacy = self.state / "notify-state.json"
+        self.history = self.root / "notify/notify-state.json"
+        for path in (self.db, self.status, self.history):
+            path.parent.mkdir(parents=True)
+        self.status.write_text("0\n")
+        self.stub(
+            "discord-notify",
+            '[[ "$1" == post && ! -e offline ]]\nprintf "%s\\0" "$2" >> messages',
         )
-        fake.chmod(0o755)
-        self.log = Path(self.tmp.name) / "messages"
-        (self.state / "logs" / "gog.status").write_text("0\n")
-        (self.state / "logs" / "gog.log").write_text("ok\n")
+        self.stub(
+            "setpriv",
+            """
+            [[ "$1 $2 $3 $4 $5" == "--reuid=fgc --regid=fgc --clear-groups --no-new-privs --" ]]
+            shift 5
+            [[ "$*" != *notify-state.json* ]]
+            exec "$@"
+        """,
+        )
 
-    def run_notify(
-        self, fail=False, service_result="success", notify_state=None, as_root=False
-    ):
-        env = os.environ.copy()
-        env.update(
-            {
-                "PATH": str(self.bin) + os.pathsep + env["PATH"],
-                "FGC_STATE_DIR": str(self.state),
-                "FGC_CLAIM_DIFF": str(ROOT / "claim-diff.jq"),
-                "NOTIFY_OUTPUT": str(self.log),
-                "NOTIFY_FAIL": "1" if fail else "0",
-                "SERVICE_RESULT": service_result,
-            }
-        )
-        if notify_state is not None:
-            env["FGC_NOTIFY_STATE_DIR"] = str(notify_state)
-        else:
-            env.pop("FGC_NOTIFY_STATE_DIR", None)
-        cmd = ["bash", str(ROOT / "notify.sh")]
-        if as_root and os.geteuid() != 0:
-            unshare = shutil.which("unshare")
-            if unshare is None:
-                self.skipTest("unshare is required to test EUID=0 privilege drop")
-            probe = subprocess.run(
-                [unshare, "-r", "true"],
-                text=True,
-                capture_output=True,
-            )
-            if probe.returncode != 0:
-                self.skipTest(f"user namespaces unavailable: {probe.stderr.strip()}")
-            cmd = [unshare, "-r", *cmd]
-        return subprocess.run(
-            cmd,
-            env=env,
-            text=True,
+    def stub(self, name, body):
+        script = self.root / name
+        script.write_text(f"#!{shutil.which('bash')}\nset -eu\n{body}\n")
+        script.chmod(0o755)
+
+    def claims(self, *titles):
+        games = {t: {"title": t, "status": "claimed"} for t in titles}
+        self.db.write_text(json.dumps({"me": games}))
+
+    def notify(self, *, failure=False, service="success"):
+        result = subprocess.run(
+            ["bash", ROOT / "notify.sh"],
+            cwd=self.root,
+            env={
+                "PATH": f"{self.root}:{os.environ['PATH']}",
+                "FGC_STATE_DIR": self.state,
+                "FGC_NOTIFY_STATE_DIR": self.history.parent,
+                "FGC_CLAIM_DIFF": ROOT / "claim-diff.jq",
+                "SERVICE_RESULT": service,
+            },
             capture_output=True,
+            text=True,
+            timeout=15,
         )
+        self.assertEqual(result.returncode != 0, failure, result.stderr)
+        messages = self.root / "messages"
+        if failure:
+            self.assertFalse(messages.exists())
+            return result.stderr
+        return messages.read_text() if messages.exists() else ""
 
-    def messages(self):
-        return (
-            [chunk.decode() for chunk in self.log.read_bytes().split(b"\0") if chunk]
-            if self.log.exists()
-            else []
-        )
+    def test_batch_and_deduplicate(self):
+        self.claims(*(f"Game {i}" for i in range(75)))
+        sent = self.notify()
+        messages = sent.rstrip("\0").split("\0")
+        self.assertGreater(len(messages), 1)
+        self.assertTrue(all(len(m) < 2000 for m in messages))
+        self.assertEqual(sent.count("✅ gog:"), 75)
+        self.assertEqual(len(json.loads(self.history.read_text())), 75)
+        self.assertEqual(self.notify(), sent)
 
-    def test_many_claims_are_batched_without_losing_state(self):
-        games = {
-            f"game-{i}": {
-                "title": f"Game {i}",
-                "url": "https://example.com/game",
-                "status": "claimed",
-            }
-            for i in range(75)
-        }
-        (self.state / "data" / "gog.json").write_text(json.dumps({"me": games}))
-        result = self.run_notify()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        msgs = self.messages()
-        self.assertGreater(len(msgs), 1)
-        self.assertTrue(all(len(m) < 2000 for m in msgs))
-        self.assertEqual(sum(m.count("✅ gog:") for m in msgs), 75)
+    def test_retry_migrates_history_only_after_delivery(self):
+        self.claims("Old", "New")
+        old = {"gog|me|Old": "claimed"}
+        self.legacy.write_text(json.dumps(old))
+        self.legacy.chmod(0o600)
+        (self.root / "offline").touch()
+        self.notify(failure=True)
+        self.assertFalse(self.history.exists())
+        self.assertEqual(json.loads(self.legacy.read_text()), old)
+        (self.root / "offline").unlink()
+        sent = self.notify()
+        self.assertIn("✅ gog: New", sent)
+        self.assertNotIn("Old", sent)
         self.assertEqual(
-            len(json.loads((self.state / "notify-state.json").read_text())), 75
+            json.loads(self.history.read_text()), old | {"gog|me|New": "claimed"}
         )
-        self.assertEqual(self.run_notify().returncode, 0)
-        self.assertEqual(msgs, self.messages())
+        self.legacy.write_text("invalid")
+        self.assertEqual(self.notify(), sent)
 
-    def test_failed_delivery_is_replayed(self):
-        (self.state / "data" / "gog.json").write_text(
-            json.dumps({"me": {"game": {"title": "Game", "status": "claimed"}}})
+    def test_recovery(self):
+        self.status.write_text("1\n")
+        self.log.write_text(
+            "GOG: saved session expired; headed login required.\nCAPTCHA"
         )
-        self.assertNotEqual(self.run_notify(fail=True).returncode, 0)
-        self.assertFalse((self.state / "notify-state.json").exists())
-        self.assertEqual(self.run_notify().returncode, 0)
-        self.assertEqual(len(self.messages()), 1)
-        self.assertIn("✅ gog: Game", self.messages()[0])
+        sent = self.notify(service="exit-code")
+        self.assertIn("Store gog run failed", sent)
+        self.assertIn("exit-code", sent)
+        for reason in ("needs login", "encountered a captcha"):
+            self.assertIn(f"gog {reason}: rerun with FGC_ENABLE_VNC=1 and SHOW=1", sent)
 
-    def test_store_failure_and_login_hint_are_reported(self):
-        (self.state / "logs" / "gog.status").write_text("1\n")
-        (self.state / "logs" / "gog.log").write_text(
-            "GOG: saved session expired; headed login required.\n"
-        )
-        self.assertEqual(self.run_notify(service_result="exit-code").returncode, 0)
-        msg = self.messages()[0]
-        self.assertIn("Store gog run failed", msg)
-        self.assertIn("gog needs login", msg)
-        self.assertIn("exit-code", msg)
+    def test_status(self):
+        for value, expected in [("pending", "pending"), ("private", "invalid")]:
+            self.status.write_text(value + "\n")
+            sent = self.notify()
+            self.assertIn(f"(status {expected})", sent)
+            self.assertNotIn("private", sent)
 
-    def test_gog_expired_session_and_captcha_hints_include_show(self):
-        (self.state / "logs" / "gog.status").write_text("1\n")
-        (self.state / "logs" / "gog.log").write_text(
-            "GOG: saved session expired; headed login required.\nCAPTCHA challenge\n"
-        )
-        self.assertEqual(self.run_notify(service_result="exit-code").returncode, 0)
-        msg = self.messages()[0]
-        self.assertIn("gog needs login: rerun with FGC_ENABLE_VNC=1 and SHOW=1,", msg)
-        self.assertIn(
-            "gog encountered a captcha: rerun with FGC_ENABLE_VNC=1 and SHOW=1,", msg
-        )
+    def test_ignore_linked_inputs(self):
+        self.claims("Private")
+        self.log.write_text("Not signed in anymore. captcha")
+        for path in (self.status, self.db, self.log):
+            path.symlink_to(path.rename(path.with_suffix(".target")))
+        sent = self.notify()
+        self.assertIn("(status not started)", sent)
+        self.assertEqual(sent.count("\n"), 1)
 
-    def test_symlinked_status_file_is_ignored(self):
-        canary = Path(self.tmp.name) / "canary.txt"
-        canary.write_text("CANARY_SECRET_MARKER\n")
-        canary.chmod(0o400)
-        status_path = self.state / "logs" / "gog.status"
-        status_path.unlink()
-        status_path.symlink_to(canary)
-        result = self.run_notify()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        msgs = self.messages()
-        self.assertEqual(len(msgs), 1)
-        self.assertNotIn("CANARY_SECRET_MARKER", msgs[0])
-        self.assertIn("Store gog run failed", msgs[0])
+    def test_ignore_linked_or_special_legacy_history(self):
+        self.claims("New")
+        target = self.root / "old"
+        target.write_text('{"gog|me|New":"claimed"}')
+        for create in (
+            self.legacy.symlink_to,
+            self.legacy.hardlink_to,
+            lambda _: os.mkfifo(self.legacy),
+        ):
+            create(target)
+            self.assertIn("✅ gog: New", self.notify())
+            self.legacy.unlink()
+            self.history.unlink()
+            (self.root / "messages").unlink()
 
-    def test_symlinked_json_database_is_ignored(self):
-        canary = Path(self.tmp.name) / "canary.json"
-        canary.write_text(
-            json.dumps(
-                {
-                    "me": {
-                        "secret": {
-                            "title": "CANARY_SECRET_MARKER",
-                            "status": "claimed",
-                        }
-                    }
-                }
-            )
-        )
-        (self.state / "data" / "gog.json").symlink_to(canary)
-        result = self.run_notify()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.messages(), [])
+    def test_invalid_history_preserved(self):
+        self.claims("New")
+        for invalid in ("{corrupt", '{"key":42}'):
+            self.legacy.write_text(invalid)
+            self.assertIn("Invalid notify-state.json", self.notify(failure=True))
+            self.assertFalse(self.history.exists())
+            self.assertEqual(self.legacy.read_text(), invalid)
 
-    def test_symlinked_log_file_is_ignored(self):
-        canary = Path(self.tmp.name) / "canary.log"
-        canary.write_text("Not signed in anymore\ncaptcha\n")
-        (self.state / "logs" / "gog.status").write_text("1\n")
-        log_path = self.state / "logs" / "gog.log"
-        log_path.unlink()
-        log_path.symlink_to(canary)
-        result = self.run_notify()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        msgs = self.messages()
-        self.assertEqual(len(msgs), 1)
-        self.assertNotIn("needs login", msgs[0])
-        self.assertNotIn("captcha", msgs[0])
-
-    def test_non_numeric_status_is_replaced_with_invalid(self):
-        (self.state / "logs" / "gog.status").write_text("CANARY_SECRET_MARKER\n")
-        result = self.run_notify()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        msgs = self.messages()
-        self.assertEqual(len(msgs), 1)
-        self.assertNotIn("CANARY_SECRET_MARKER", msgs[0])
-        self.assertIn("(status invalid)", msgs[0])
-
-    def test_pending_status_is_preserved(self):
-        (self.state / "logs" / "gog.status").write_text("pending\n")
-        result = self.run_notify()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        msgs = self.messages()
-        self.assertEqual(len(msgs), 1)
-        self.assertIn("(status pending)", msgs[0])
-
-    def test_notify_state_dir_and_legacy_migration(self):
-        notify_state = Path(self.tmp.name) / "notify-state"
-        notify_state.mkdir()
-        (self.state / "data" / "gog.json").write_text(
-            json.dumps(
-                {
-                    "me": {
-                        "old-game": {"title": "Old Game", "status": "claimed"},
-                        "new-game": {"title": "New Game", "status": "claimed"},
-                    }
-                }
-            )
-        )
-        legacy = self.state / "notify-state.json"
-        legacy.write_text(json.dumps({"gog|me|old-game": "claimed"}))
-        legacy.chmod(0o600)
-        # Simulate fgc being unable to read the root-owned 0600 legacy file
-        # while still allowing fgc-owned reads through setpriv.
-        fake_setpriv = self.bin / "setpriv"
-        fake_setpriv.write_text(
-            f"#!{shutil.which('bash')}\n"
-            'while [ "$#" -gt 0 ]; do\n'
-            '  if [ "$1" = "--" ]; then shift; break; fi\n'
-            "  shift\n"
-            "done\n"
-            'for arg in "$@"; do\n'
-            '  case "$arg" in\n'
-            "    *notify-state.json*)\n"
-            '      echo "cat: notify-state.json: Permission denied" >&2\n'
-            "      exit 1\n"
-            "      ;;\n"
-            "  esac\n"
-            "done\n"
-            'exec "$@"\n'
-        )
-        fake_setpriv.chmod(0o755)
-        failed = self.run_notify(fail=True, notify_state=notify_state, as_root=True)
-        self.assertNotEqual(failed.returncode, 0)
-        self.assertFalse((notify_state / "notify-state.json").exists())
-        self.assertEqual(json.loads(legacy.read_text()), {"gog|me|old-game": "claimed"})
-
-        result = self.run_notify(notify_state=notify_state, as_root=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        msgs = self.messages()
-        self.assertEqual(len(msgs), 1)
-        self.assertIn("✅ gog: New Game", msgs[0])
-        self.assertNotIn("Old Game", msgs[0])
-        self.assertEqual(
-            json.loads((notify_state / "notify-state.json").read_text()),
-            {"gog|me|old-game": "claimed", "gog|me|new-game": "claimed"},
-        )
-
-        # Subsequent runs use the new state directory without re-importing legacy.
-        legacy.write_text("not-json\n")
-        second = self.run_notify(notify_state=notify_state, as_root=True)
-        self.assertEqual(second.returncode, 0, second.stderr)
-        self.assertEqual(msgs, self.messages())
-
-    def test_symlinked_legacy_notify_state_is_ignored(self):
-        notify_state = Path(self.tmp.name) / "notify-state"
-        notify_state.mkdir()
-        canary = Path(self.tmp.name) / "canary-state.json"
-        canary.write_text(json.dumps({"gog|me|game": "claimed"}))
-        (self.state / "notify-state.json").symlink_to(canary)
-        (self.state / "data" / "gog.json").write_text(
-            json.dumps({"me": {"game": {"title": "Game", "status": "claimed"}}})
-        )
-        result = self.run_notify(notify_state=notify_state)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        msgs = self.messages()
-        self.assertEqual(len(msgs), 1)
-        self.assertIn("✅ gog: Game", msgs[0])
-
-    def test_fifo_legacy_notify_state_is_ignored(self):
-        notify_state = Path(self.tmp.name) / "notify-state"
-        notify_state.mkdir()
-        os.mkfifo(self.state / "notify-state.json")
-        result = self.run_notify(notify_state=notify_state)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.messages(), [])
-
-    def test_invalid_legacy_notify_state_fails_visibly_and_preserves_file(self):
-        notify_state = Path(self.tmp.name) / "notify-state"
-        notify_state.mkdir()
-        legacy = self.state / "notify-state.json"
-        legacy.write_text("{corrupt\n")
-        legacy.chmod(0o600)
-        (self.state / "data" / "gog.json").write_text(
-            json.dumps({"me": {"game": {"title": "Game", "status": "claimed"}}})
-        )
-        result = self.run_notify(notify_state=notify_state)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Invalid legacy notify-state.json", result.stderr)
-        self.assertEqual(self.messages(), [])
-        self.assertFalse((notify_state / "notify-state.json").exists())
-        self.assertEqual(legacy.read_text(), "{corrupt\n")
-
-    def test_privilege_drop_failure_fails_visibly_and_preserves_state(self):
-        notify_state = Path(self.tmp.name) / "notify-state"
-        notify_state.mkdir()
-        state_file = notify_state / "notify-state.json"
-        state_file.write_text(json.dumps({"gog|me|game": "claimed"}))
-        # Even a failing id binary in PATH must not bypass the built-in EUID check.
-        broken_id = self.bin / "id"
-        broken_id.write_text(f"#!{shutil.which('bash')}\nexit 1\n")
-        broken_id.chmod(0o755)
-        fake_setpriv = self.bin / "setpriv"
-        fake_setpriv.write_text(
-            f"#!{shutil.which('bash')}\n"
-            'echo "setpriv: failed to drop privileges" >&2\n'
-            "exit 1\n"
-        )
-        fake_setpriv.chmod(0o755)
-        result = self.run_notify(notify_state=notify_state, as_root=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("setpriv: failed to drop privileges", result.stderr)
-        self.assertEqual(self.messages(), [])
-        self.assertEqual(json.loads(state_file.read_text()), {"gog|me|game": "claimed"})
-
-    def test_unreadable_file_fails_visibly_and_preserves_state(self):
-        if os.geteuid() == 0:
-            self.skipTest("root bypasses chmod 000 read restriction")
-        notify_state = Path(self.tmp.name) / "notify-state"
-        notify_state.mkdir()
-        state_file = notify_state / "notify-state.json"
-        state_file.write_text(json.dumps({"gog|me|game": "claimed"}))
-        status_path = self.state / "logs" / "gog.status"
-        status_path.chmod(0o000)
-        self.addCleanup(status_path.chmod, 0o644)
-        result = self.run_notify(notify_state=notify_state)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertTrue(result.stderr.strip())
-        self.assertEqual(self.messages(), [])
-        self.assertEqual(json.loads(state_file.read_text()), {"gog|me|game": "claimed"})
+    def test_failed_reads_preserve_history(self):
+        self.history.write_text("{}")
+        self.claims("New")
+        if os.geteuid() != 0:
+            self.status.chmod(0)
+            self.assertIn("Permission denied", self.notify(failure=True))
+            self.status.chmod(0o600)
+        self.stub("setpriv", "echo 'drop failed' >&2; exit 1")
+        self.assertIn("drop failed", self.notify(failure=True))
+        self.assertEqual(self.history.read_text(), "{}")
 
 
 if __name__ == "__main__":
