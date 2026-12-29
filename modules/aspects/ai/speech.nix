@@ -4,32 +4,44 @@ let
 in
 {
   den.aspects.ai.provides.speech = {
-    nixos = { pkgs, ... }: {
-      services.speechd.enable = true;
-      systemd.user.services.speech-dispatcher.path = [
-        (fonoFor pkgs)
-        pkgs.pipewire
-      ];
-    };
+    nixos =
+      { config, pkgs, ... }:
+      let
+        defaults = "${config.services.speechd.package}/etc/speech-dispatcher";
+      in
+      {
+        services.speechd = {
+          enable = true;
+          config = ''
+            Include "${defaults}/speechd.conf"
+            AudioOutputMethod "pipewire"
+            DefaultModule fono-generic
+            DefaultVoiceType "FEMALE1"
+          '';
+          modules.fono-generic = ''
+            GenericDefaultCharset "utf-8"
+            GenericExecuteSynth "printf %s \'$DATA\' | fono speak stream --voice \'$VOICE\'"
+            GenericCmdDependency "fono"
+            GenericLanguage "en" "en" "utf-8"
+            GenericLanguage "es" "es" "utf-8"
+            AddVoice "en" "FEMALE1" "en_US-amy-medium"
+            AddVoice "es" "FEMALE1" "es_AR-daniela-high"
+            DefaultVoice "en_US-amy-medium"
+          '';
+        };
+
+        # Setting speechd.config replaces the package's entire configuration directory.
+        environment.etc."speech-dispatcher/clients".source = "${defaults}/clients";
+        environment.etc."speech-dispatcher/modules".source = "${defaults}/modules/*.conf";
+        systemd.user.services.speech-dispatcher.path = [
+          (fonoFor pkgs)
+          pkgs.pipewire
+        ];
+      };
 
     homeManager =
       { config, pkgs, ... }:
       let
-        # Speech Dispatcher 0.12.1 ships sd_generic but predates the Fono preset.
-        upstream = pkgs.fetchurl {
-          url = "https://raw.githubusercontent.com/brailcom/speechd/0f5bbf1b3be781a58e0f5c4aee317716ba9d0e15/config/modules/fono-generic.conf";
-          sha256 = "fc545b8b26c9ff1b11951f32393b52f52c5ee62c85b87867c97aa5ce248c1961";
-        };
-        # Firefox selects by name. Advertise only the two locally provisioned voices.
-        module = pkgs.runCommand "fono-generic.conf" { } ''
-          sed -e '/^AddVoice /d' -e '/^DefaultVoice /d' ${upstream} > "$out"
-          cat >> "$out" <<'CONF'
-          GenericLanguage "es" "es" "utf-8"
-          AddVoice "en" "FEMALE1" "en_US-amy-medium"
-          AddVoice "es" "FEMALE1" "es_AR-daniela-high"
-          DefaultVoice "en_US-amy-medium"
-          CONF
-        '';
         asset =
           tag: file: sha256:
           pkgs.fetchurl {
@@ -49,15 +61,6 @@ in
           tts.backend = "local";
           tts.local.engine = "piper";
         };
-
-        # Explicit AddModule entries disable automatic discovery of the other drivers.
-        xdg.configFile."speech-dispatcher/modules/fono-generic.conf".source = module;
-        xdg.configFile."speech-dispatcher/speechd.conf".text = ''
-          Include "${pkgs.speechd}/etc/speech-dispatcher/speechd.conf"
-          AudioOutputMethod "pipewire"
-          DefaultModule fono-generic
-          DefaultVoiceType "FEMALE1"
-        '';
 
         home.file = {
           "${voices}/en_US-amy-medium.ort".source =
