@@ -118,16 +118,12 @@
         '';
       }
       // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-        browse-mcp =
-          let
-            browse = inputs.self.nixosConfigurations.alpha.pkgs.opencode-browse;
-          in
-          pkgs.runCommandLocal "check-browse-mcp" { } ''
-            BROWSE_BIN=${lib.getExe browse} \
-            BROWSE_VERSION=${browse.version} \
-              ${lib.getExe pkgs.python3} -m unittest discover -s ${../../scripts} -p test_browse_mcp_lazy.py
-            touch "$out"
-          '';
+        browse-mcp = pkgs.runCommandLocal "check-browse-mcp" { } ''
+          cp ${../../scripts/browse-mcp-lazy.py} browse-mcp-lazy.py
+          cp ${../../scripts/test_browse_mcp_lazy.py} test_browse_mcp_lazy.py
+          ${lib.getExe pkgs.python3} -B test_browse_mcp_lazy.py
+          touch "$out"
+        '';
       };
     };
 }

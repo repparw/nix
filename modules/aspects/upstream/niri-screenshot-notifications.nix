@@ -10,6 +10,7 @@
         Print.screenshot-screen._props = lib.mkForce { };
         "Mod+Print".screenshot-window._props = lib.mkForce { };
         "Mod+Shift+Print".screenshot._props = lib.mkForce { show-pointer = false; };
+        "Ctrl+Shift+Print".screenshot._props = lib.mkForce { show-pointer = false; };
       };
     };
 }

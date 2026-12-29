@@ -32,6 +32,10 @@
       url = "github:repparw/free-games-claimer/fleet";
       flake = false;
     };
+    freepackages = {
+      url = "file+https://github.com/Citrinate/FreePackages/releases/latest/download/FreePackages.zip";
+      flake = false;
+    };
     fromYaml.follows = "stylix/base16/fromYaml";
     git-hooks = {
       url = "github:cachix/git-hooks.nix";
