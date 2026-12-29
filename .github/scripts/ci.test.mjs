@@ -8,10 +8,12 @@ import { classifyChanges } from './ci-impact.mjs';
 import { extraBuildsForEvent, parseExtraBuilds } from './extra-builds.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
-const gateScript = join(root, '.github/scripts/ci-gate.sh');
 
 test('the aggregate respects only classifier-authorized skips', () => {
-  const runGate = (overrides = {}) => spawnSync('bash', [gateScript], {
+  const workflow = readFileSync(join(root, '.github/workflows/revision-validation.yml'), 'utf8');
+  const gate = workflow.split(' - name: Require every validation group\n')[1];
+  const script = gate.match(/^        run: \|\n((?:          .*\n)+)/m)[1];
+  const runGate = (overrides = {}) => spawnSync('bash', ['-c', script], {
     env: {
       ...process.env,
       CHANGES_RESULT: 'success',
