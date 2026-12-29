@@ -176,6 +176,7 @@
               always-center-single-column = { };
               center-focused-column = "never";
               empty-workspace-above-first = { };
+              fullscreen-backdrop-color = "transparent";
               default-column-display = "tabbed";
               tab-indicator.hide-when-single-tab = { };
               default-column-width.proportion = 0.5;
@@ -421,7 +422,7 @@
                 window-rule = {
                   match._props.app-id = "^(steam_app_.*)$";
                   open-fullscreen = true;
-                  variable-refresh-rate = true;
+                  variable-refresh-rate = "fullscreen-only";
                   open-on-output = "DP-1";
                 };
               }
