@@ -7,6 +7,7 @@
     includes = [
       den.aspects.locations._.home
       den.aspects.backup
+      den.aspects.alpha-persistence
       den.aspects.btrfs-maintenance
       den.aspects.logid
       den.aspects.media-stack
@@ -218,74 +219,92 @@
           boot.initrd.luks.devices = lib.mkForce { };
         };
 
-        fileSystems = {
-          "/" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
-          };
+        fileSystems = lib.mkMerge [
+          (lib.mkIf config.modules.persistence.enable {
+            "/" = {
+              device = "tmpfs";
+              fsType = "tmpfs";
+              options = [
+                "x-initrd.mount"
+                "mode=0755"
+                "size=50%"
+              ];
+            };
 
-          "/home" = mkBtrfsSubvol "@home";
+            "/persist" = mkBtrfsSubvol "@" // {
+              neededForBoot = true;
+            };
+          })
+          (lib.mkIf (!config.modules.persistence.enable) {
+            "/" = {
+              device = btrfsRootDevice;
+              fsType = "btrfs";
+            };
 
-          "/nix" = mkBtrfsSubvol "@nix";
+            "/persist" = mkBtrfsSubvol "@persist" // {
+              neededForBoot = true;
+            };
+          })
+          {
+            "/home" = mkBtrfsSubvol "@home";
 
-          "/persist" = mkBtrfsSubvol "@persist" // {
-            neededForBoot = true;
-          };
+            "/nix" = mkBtrfsSubvol "@nix";
 
-          # Separate subvolume so an active swapfile never blocks snapshots of `@`.
-          # Do not pass `nodatacow` as a Btrfs mount option here: Btrfs mount options
-          # are filesystem-wide, whereas `chattr +C /.swap` and `btrfs filesystem mkswapfile`
-          # (invoked automatically by NixOS `swapDevices`) apply NOCOW + no-compression
-          # strictly to `@swap` and its swapfile.
-          "/.swap" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
-            options = [
-              "subvol=@swap"
-              "noatime"
-            ];
-          };
+            # Separate subvolume so an active swapfile never blocks snapshots of `@`.
+            # Do not pass `nodatacow` as a Btrfs mount option here: Btrfs mount options
+            # are filesystem-wide, whereas `chattr +C /.swap` and `btrfs filesystem mkswapfile`
+            # (invoked automatically by NixOS `swapDevices`) apply NOCOW + no-compression
+            # strictly to `@swap` and its swapfile.
+            "/.swap" = {
+              device = btrfsRootDevice;
+              fsType = "btrfs";
+              options = [
+                "subvol=@swap"
+                "noatime"
+              ];
+            };
 
-          "/boot" = {
-            device = "/dev/disk/by-uuid/FBF2-5114";
-            fsType = "vfat";
-            options = [
-              "fmask=0137"
-              "dmask=0027"
-            ];
-          };
+            "/boot" = {
+              device = "/dev/disk/by-uuid/FBF2-5114";
+              fsType = "vfat";
+              options = [
+                "fmask=0137"
+                "dmask=0027"
+              ];
+            };
 
-          "/mnt/hdd" = {
-            fsType = "btrfs";
-            label = "HDD";
-            options = [
-              "noatime"
-              "nodiratime"
-              "nofail"
-              "noauto"
-              "x-systemd.automount"
-              "x-systemd.idle-timeout=10min"
-              "x-gvfs-trash"
-            ];
-          };
+            "/mnt/hdd" = {
+              fsType = "btrfs";
+              label = "HDD";
+              options = [
+                "noatime"
+                "nodiratime"
+                "nofail"
+                "noauto"
+                "x-systemd.automount"
+                "x-systemd.idle-timeout=10min"
+                "x-gvfs-trash"
+              ];
+            };
 
-          "/mnt/seagate" = {
-            device = "/dev/disk/by-uuid/979db05c-0fa9-4557-bd92-51f1d10eec3f";
-            fsType = "ext4";
-            options = [
-              "noatime"
-              "nodiratime"
-              "nofail"
-              "noauto"
-              "nosuid"
-              "nodev"
-              "errors=remount-ro"
-              "x-systemd.automount"
-              "x-systemd.idle-timeout=10min"
-              "x-gvfs-trash"
-            ];
-          };
-        };
+            "/mnt/seagate" = {
+              device = "/dev/disk/by-uuid/979db05c-0fa9-4557-bd92-51f1d10eec3f";
+              fsType = "ext4";
+              options = [
+                "noatime"
+                "nodiratime"
+                "nofail"
+                "noauto"
+                "nosuid"
+                "nodev"
+                "errors=remount-ro"
+                "x-systemd.automount"
+                "x-systemd.idle-timeout=10min"
+                "x-gvfs-trash"
+              ];
+            };
+          }
+        ];
 
         nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
         hardware.amdgpu.overdrive = {

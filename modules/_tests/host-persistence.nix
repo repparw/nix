@@ -8,6 +8,11 @@ let
     case: condition: message:
     lib.assertMsg condition "${case}: ${message}";
   hosts = inputs.self.nixosConfigurations;
+  alpha = hosts.alpha.config;
+  alphaEnabled =
+    (hosts.alpha.extendModules {
+      modules = [ { modules.persistence.enable = true; } ];
+    }).config;
   pi = hosts.pi.config;
   sameFs =
     (hosts.pi.extendModules {
@@ -67,6 +72,29 @@ assert require "pi without random seed" (
   ) withExtra.systemd.mounts
   && lib.all (a: a.assertion) withExtra.assertions
 ) "aspect-declared files and directories must persist when the random seed is disabled";
+assert require "alpha persistence disabled by default" (
+  !alpha.modules.persistence.enable
+  && alpha.fileSystems."/".fsType == "btrfs"
+  && lib.elem "subvol=@persist" alpha.fileSystems."/persist".options
+  && !alpha.environment.persistence."/persist".enable
+  && !(alpha.boot.initrd.systemd.services ? check-persistence-state)
+  && (builtins.head alpha.swapDevices).device == "/.swap/swapfile"
+  && lib.elem "/" alpha.services.btrfs.autoScrub.fileSystems
+) "alpha must keep its persistent Btrfs root until the gated trial";
+assert require "alpha persistence enabled layout"
+  (
+    alphaEnabled.fileSystems."/".fsType == "tmpfs"
+    && lib.elem "subvol=@" alphaEnabled.fileSystems."/persist".options
+    && alphaEnabled.fileSystems."/persist".neededForBoot
+    && alphaEnabled.environment.persistence."/persist".enable
+    && alphaEnabled.environment.persistence."/persist".files == [ ]
+    && alphaEnabled.boot.initrd.systemd.services ? check-persistence-state
+    && (builtins.head alphaEnabled.swapDevices).device == "/.swap/swapfile"
+    && lib.elem "/persist" alphaEnabled.services.btrfs.autoScrub.fileSystems
+    && !(lib.elem "/" alphaEnabled.services.btrfs.autoScrub.fileSystems)
+    && lib.all (a: a.assertion) alphaEnabled.assertions
+  )
+  "enabling alpha persistence must select the tmpfs root over the existing @ backing with all assertions passing";
 assert require "epsilon with duplicate persisted directory"
   (lib.any (lib.hasPrefix "Duplicate persisted directories declared:") persistenceErrors)
   "duplicate persisted directories must fail assertions";

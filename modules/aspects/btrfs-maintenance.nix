@@ -2,16 +2,21 @@
 {
   den.aspects.btrfs-maintenance = {
     nixos =
-      { pkgs, ... }:
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
       let
-        root = "/";
+        root = if config.modules.persistence.enable then "/persist" else "/";
         hdd = "/mnt/hdd";
         minUnallocatedGiB = 10;
         metadataCriticalPercent = 97;
         globalReserveMaxConsecutive = 3;
       in
       {
-        fileSystems.${root}.options = [
+        fileSystems."/".options = lib.mkIf (!config.modules.persistence.enable) [
           "subvol=@"
           "noatime"
           "compress=zstd"
