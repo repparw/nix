@@ -10,11 +10,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798046608,
-        "narHash": "sha256-FSR1cEL3VpAs5UlA+57teQEWRccvtKu8tHnxJuPLy5s=",
+        "lastModified": 1798571371,
+        "narHash": "sha256-M6YIk8SZYvG5UvF7+UCRbs3mwR1SCE2VoDW7jY7gjLE=",
         "owner": "repparw",
         "repo": "hex",
-        "rev": "d0d35a78af02c11b6c918764b7e6c5bc4cb5594d",
+        "rev": "0dd12e726861fe6137c64c802eb7cd7b05c75c2b",
         "type": "github"
       },
       "original": {
