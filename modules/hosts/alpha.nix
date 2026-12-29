@@ -14,7 +14,6 @@
       den.aspects.notifications
       den.aspects.workstation
       den.aspects.nixos-services._.firmware
-      den.aspects.nixos-services._.free-model-watch
       den.aspects.nixos-services._.vanta
     ];
 
@@ -174,10 +173,6 @@
           "/home/containers/media/seagate"
         ];
 
-        modules.free-model-watch.enable = true;
-
-        modules.vanta.enable = true;
-
         boot = {
           kernelPackages = pkgs.linuxPackages_latest;
           initrd = {
@@ -293,6 +288,11 @@
         };
 
         nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
+        hardware.amdgpu.overdrive = {
+          enable = true;
+          # Preserve the driver's 0xfff7bfff defaults and add only Overdrive (0x4000).
+          ppfeaturemask = "0xfff7ffff";
+        };
         hardware.cpu.amd.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
         powerManagement.cpuFreqGovernor = "powersave";
 
@@ -307,6 +307,7 @@
 
         services = {
           displayManager.autoLogin.user = "repparw";
+          lact.enable = true;
           moonshine.user = "repparw";
           udev.extraRules = ''
             # Disable USB autosuspend for Intel AX210 Bluetooth to fix sleep/wake

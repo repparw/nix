@@ -93,7 +93,7 @@
 
           Timer = {
             OnStartupSec = "2m";
-            OnUnitInactiveSec = "2m";
+            OnUnitInactiveSec = "5m";
             AccuracySec = "15s";
             Unit = "obsidian-bisync.service";
           };

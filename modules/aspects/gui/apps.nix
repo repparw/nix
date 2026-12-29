@@ -1,4 +1,5 @@
 {
+  den,
   ...
 }:
 {
@@ -16,9 +17,36 @@
       {
         config,
         lib,
+        osConfig,
         pkgs,
         ...
       }:
+      let
+        fleet = lib.concatMapAttrs (_: hosts: hosts) den.hosts;
+        pinned = lib.intersectAttrs fleet osConfig.programs.ssh.knownHosts;
+        sshHosts = lib.concatMap (host: host.hostNames) (lib.attrValues pinned);
+        tools = {
+          "@sshHosts@" = lib.concatStringsSep " " sshHosts;
+          "@sshUserPrefix@" = "${config.home.username}@";
+          "@mosh@" = lib.getExe' pkgs.mosh "mosh";
+          "@nvim@" = lib.getExe config.programs.neovim.finalPackage;
+          "@terminalExec@" = lib.getExe pkgs.xdg-terminal-exec;
+        };
+        vscodeOpen =
+          pkgs.writers.writePython3Bin "vscode-open"
+            {
+              flakeIgnore = [
+                "E203"
+                "E501"
+                "W503"
+              ];
+            }
+            (
+              builtins.replaceStrings (builtins.attrNames tools) (builtins.attrValues tools) (
+                builtins.readFile ./vscode_open.py
+              )
+            );
+      in
       {
         home.backup.paths = [
           ".config/godot"
@@ -30,6 +58,7 @@
           godot
           tasks-org
           zapfast
+          vscodeOpen
         ];
 
         gtk.enable = true;
@@ -51,6 +80,19 @@
           "application/x-shellscript" = "nvim.desktop";
           "text/x-c" = "nvim.desktop";
           "text/x-c++" = "nvim.desktop";
+          "x-scheme-handler/vscode" = "vscode-open.desktop";
+        };
+        xdg.desktopEntries.vscode-open = {
+          name = "Neovim (VS Code URL handler)";
+          comment = "Open vscode:// links in Neovim inside the terminal";
+          exec = "${lib.getExe vscodeOpen} %u";
+          terminal = false;
+          noDisplay = true;
+          categories = [
+            "Development"
+            "TextEditor"
+          ];
+          mimeType = [ "x-scheme-handler/vscode" ];
         };
         xdg.terminal-exec = {
           enable = true;
