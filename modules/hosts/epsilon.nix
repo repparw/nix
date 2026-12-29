@@ -30,7 +30,7 @@
       }:
       {
         modules.services.bridgePrefix = "10.231.137";
-        # Keep Miniflux, Paperless and Wealthfolio on their existing addresses.
+        # Keep the retired slot free so later containers retain their addresses.
         modules.services.reservedContainerOctets = [ 4 ];
         modules.monitoring.health.disks = [
           {

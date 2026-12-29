@@ -35,22 +35,29 @@ let
     (import ../aspects/services/jellyfin.nix { inherit lib; })
     .den.aspects.nixos-services.provides.jellyfin.service-registry;
 
-  accepts =
+  evalServices =
     services:
-    (builtins.tryEval (
-      (lib.evalModules {
-        modules = [
-          ../_services/service-definitions.nix
-          {
-            options.networking.hostName = lib.mkOption { default = "node"; };
-            config.modules.services = {
-              hostAddresses.node = "127.0.0.1";
-              definitions = lib.mapAttrs (_: service: { host = "node"; } // service) services;
-            };
-          }
-        ];
-      }).config.modules.services.definitions
-    )).success;
+    (lib.evalModules {
+      modules = [
+        ../_services/service-definitions.nix
+        ../_services/address-allocator.nix
+        {
+          options.networking.hostName = lib.mkOption { default = "node"; };
+          options.containers = lib.mkOption { type = lib.types.attrsOf (lib.types.attrsOf lib.types.str); };
+          config.modules.services = {
+            hostAddresses.node = "127.0.0.1";
+            bridgePrefix = "192.0.2";
+            reservedContainerOctets = [ 3 ];
+            definitions = lib.mapAttrs (_: service: { host = "node"; } // service) services;
+          };
+        }
+      ];
+    }).config;
+  accepts = services: (builtins.tryEval (evalServices services).modules.services.definitions).success;
+  fixture = evalServices {
+    first.container = true;
+    second.container = true;
+  };
   route = {
     hostname = "app";
     port = 8080;
@@ -189,17 +196,6 @@ let
     == "${epsilon.containers.glance.hostAddress}:443"
     && builtins.elem "container@glance.service" epsilon.systemd.services.traefik.after;
 
-  # A freed slot must not shift the other live backends during cutover.
-  stableBackends =
-    map (name: epsilon.containers.${name}.localAddress) [
-      "miniflux"
-      "paperless"
-      "wealthfolio"
-    ] == map (octet: "${epsilon.modules.services.bridgePrefix}.${octet}") [
-      "5"
-      "6"
-      "7"
-    ];
 in
 assert acceptsRegistration jellyfin;
 assert !acceptsRegistration { name = "example"; };
@@ -211,7 +207,8 @@ assert
   };
 assert !acceptsDefinition { backupRelativePath = "a/../b"; };
 assert !acceptsDefinition { backup.path = "/srv/../outside"; };
-assert stableBackends;
+assert fixture.containers.first.localAddress == "192.0.2.2";
+assert fixture.containers.second.localAddress == "192.0.2.4";
 assert fleetRegistryMatches;
 assert validationMatches;
 assert ingressPolicyMatches;
