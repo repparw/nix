@@ -46,6 +46,7 @@ in
             "en"
             "es"
           ];
+          mcp.enabled = false;
           tts.backend = "local";
           tts.local.engine = "piper";
         };
