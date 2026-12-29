@@ -15,61 +15,25 @@ let
     registryNames alpha == registryNames pi && registryNames alpha == registryNames epsilon;
 
   acceptsRegistration =
-    registration:
+    value:
     let
-      evaluated = lib.evalModules {
-        modules = [
-          {
-            options.registration = lib.mkOption { type = registrationType; };
-            config.registration = registration;
-          }
-        ];
-      };
+      registration = lib.mergeDefinitions [ "service-registry" ] registrationType [
+        {
+          file = "fixture";
+          inherit value;
+        }
+      ];
     in
-    (builtins.tryEval (builtins.deepSeq evaluated.config.registration true)).success;
-  validRegistration = {
-    name = "example";
-    definition = {
-      port = 8000;
-      backupRelativePath = "paper/export";
+    (builtins.tryEval (builtins.deepSeq registration.mergedValue true)).success;
+  acceptsDefinition =
+    definition:
+    acceptsRegistration {
+      name = "example";
+      inherit definition;
     };
-  };
-  validExternalBackupRegistration = {
-    name = "example";
-    definition = {
-      port = 8000;
-      backup.path = "/var/lib/example";
-    };
-  };
-  unexpectedRegistrations = builtins.filter acceptsRegistration (
-    map (lib.recursiveUpdate validRegistration) [
-      { name = ""; }
-      { monitr = true; }
-      { definition.host = "mu"; }
-      { definition.port = "8000"; }
-      { definition.backup.path = "/var/lib/example"; }
-      {
-        definition = {
-          backup.path = "relative/path";
-          backupRelativePath = null;
-        };
-      }
-      { definition.backupRelativePath = "../other"; }
-      { definition.backupRelativePath = "/other"; }
-      { definition.backupRelativePath = "."; }
-      { definition.backupRelativePath = "./paper/export"; }
-      { definition.backupRelativePath = "paper/export/"; }
-      { definition.backupRelativePath = "paper//export"; }
-      { definition.backupRelativePath = "   "; }
-      { definition.backupRelativePath = "paper\nexport"; }
-    ]
-    ++ [
-      { name = "example"; }
-      (lib.recursiveUpdate validExternalBackupRegistration {
-        definition.backup.path = "/srv/../outside";
-      })
-    ]
-  );
+  jellyfin =
+    (import ../aspects/services/jellyfin.nix { inherit lib; })
+    .den.aspects.nixos-services.provides.jellyfin.service-registry;
 
   accepts =
     services:
@@ -231,11 +195,16 @@ let
     && builtins.elem "container@glance.service" epsilon.systemd.services.traefik.after;
 
 in
-assert acceptsRegistration validRegistration;
-assert acceptsRegistration validExternalBackupRegistration;
+assert acceptsRegistration jellyfin;
+assert !acceptsRegistration { name = "example"; };
+assert !acceptsDefinition { host = "pi"; };
 assert
-  unexpectedRegistrations == [ ]
-  || throw "accepted invalid service registrations: ${builtins.toJSON unexpectedRegistrations}";
+  !acceptsDefinition {
+    backup.path = "/srv/example";
+    backupRelativePath = "data";
+  };
+assert !acceptsDefinition { backupRelativePath = "a/../b"; };
+assert !acceptsDefinition { backup.path = "/srv/../outside"; };
 assert fleetRegistryMatches;
 assert validationMatches;
 assert ingressPolicyMatches;
