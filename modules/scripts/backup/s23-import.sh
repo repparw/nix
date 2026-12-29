@@ -13,14 +13,18 @@ exports=$(rclone lsjson "$source_dir" --recursive --files-only --no-mimetype --l
     def permitted:
       test("\\Atasks/auto[.][0-9]{8}T[0-9]{4}[.]json\\z") or
       test("\\Aobtainium/obtainium-export(ación)?-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}[.][0-9]{3}([0-9]{3})?-auto[.]json\\z");
+    def capture_digits: .Path | gsub("[^0-9]"; "");
     if any(.[];
       (.Path | permitted | not)
       or .Size <= 0 or .Size > 8388608)
     then error("unexpected S23 export name or size") else . end
     | ["tasks", "obtainium"][] as $app
     | map(select(.Path | startswith($app + "/")))
-    | max_by(.Path | sub("obtainium-export(ación)?-"; ""))
+    | max_by(capture_digits)
     | if . == null then error("missing " + $app + " export") else . end
+    # Names use phone-local time. Allow UTC+14 plus five minutes of drift.
+    | if (capture_digits | .[:12]) > (now + 14*3600 + 300 | strftime("%Y%m%d%H%M"))
+      then error("future " + $app + " export") else . end
     | [.Path, .Size] | @tsv')
 
 # Validate both before publishing. Stage outside Documents on the same home
