@@ -6,6 +6,7 @@
         name = "s23-import";
         runtimeInputs = with pkgs; [
           coreutils
+          diffutils
           jq
           rclone
         ];

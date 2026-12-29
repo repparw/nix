@@ -35,12 +35,17 @@ The [Alpha check](../../modules/scripts/backup/s23-import.sh) runs after upload.
   directly inside it. A manual backup uses a different name. If folder
   permission lapses, check for fallback to app-private storage.
 
-Confirm the phone and Alpha user profile address the same encrypted
-`gd-crypt:S23-Exports` using a synthetic test in a separate test folder.
+Before enrolling the phone, transfer a synthetic file through a separate
+test folder outside `S23-Exports`. Confirm that the phone and Alpha user
+profile address the same encrypted `gd-crypt:` remote. Then target
+`gd-crypt:S23-Exports`.
 Keep the system backup profile separate. Use **Copy local to remote**,
 unmetered only, with one daily trigger before the
 [Alpha import](../../modules/aspects/s23-import.nix). Never use Sync or Move.
-Obtain separate approval before deploying the Alpha timer.
+The timer starts with the reviewed Alpha deployment. Until both exporters
+have produced files, the import fails closed. It checks capture dates,
+rejects stale Tasks backups and requires apps-only Obtainium exports.
+A credential embedded in a URL can still leak before the import check.
 
 ## Prove capture and recovery
 
@@ -78,8 +83,8 @@ restic restore --verify "$SNAPSHOT_ID" --target "$scratch" --include "$root"
 ```
 
 Keep restored files isolated. Test application imports only in empty
-profiles with sync disabled. This covers exported records, not attachments,
-account credentials or a full device.
+profiles with sync disabled. This covers exported records only. Attachments,
+account credentials and full device recovery remain separate.
 
 ## Pause and roll back
 
