@@ -28,9 +28,8 @@ nix build --no-update-lock-file --no-link -L .#legacyPackages.x86_64-linux.phone
 ```
 
 The [drill](../../modules/_tests/phone-backup.sh) removes the client profile
-and unmounts the inbox before recovering both revisions. It keeps two
-same-day snapshots for this test. Normal fleet retention can discard earlier
-snapshots from the same day. The drill makes no provider or Android calls.
+and unmounts the inbox before recovering both same-day revisions. Manual
+Drive retention can discard earlier snapshots from the same day. The drill makes no provider or Android calls.
 
 ## Enable only after approval
 
@@ -123,7 +122,7 @@ matching credentials and a separate empty scratch directory per repository.
 Use `rclone:gd-crypt:restic/pi` and `rclone:claro:restic-v2/pi` in turn. A
 successful local storage check proves neither source freshness nor upload.
 A stopped or unhealthy volume leaves the host snapshot incomplete and
-suspends pruning. Check `phone-storage-ready.service` and the mount before
+prevents promotion. Check `phone-storage-ready.service` and the mount before
 the next backup. The check never starts a stopped volume.
 Compare a known changed canary against each restore. Unchanged exports alone
 cannot distinguish a quiet app from an offline device.

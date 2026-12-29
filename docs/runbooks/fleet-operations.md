@@ -17,12 +17,53 @@ for routine commands. Treat missing or stale [telemetry](monitoring.md) as unkno
 A successful upload can contain an incomplete export. Keep the last
 verified snapshot tagged `pre-migration` during a change of backup layout.
 A failed upload or repository check can leave a `fleet-incomplete` snapshot.
-Protect any such snapshot needed for recovery before the next successful
-run rotates failed attempts. Untagged history needs separate review.
+Protect any such snapshot needed for recovery before maintenance. Untagged
+history needs separate review.
 
 Check the export report for the same run before pruning. If it is missing,
 stale or degraded, preserve the last complete snapshot. Verify the affected
 [service data](restore-service-backups.md) in isolation before replacing anything.
+
+## Drive maintenance with a read-only replica
+
+Drive capture never runs retention. Budget for growth between reviews,
+including failed uploads. Review repository size and free quota weekly.
+Assign one operator for the whole window. Restic cannot publish a source
+lock through a Viewer account. The Claro lock protects only Claro.
+
+1. Before any Drive forget, prune, repair or manual retag, confirm all
+   producers have retired automatic retention. On Epsilon as root, create
+   the persistent fence. Stop if it already exists or Epsilon is unreachable.
+
+   ```sh
+   set -eu
+   mountpoint -q /persist
+   mkdir /persist/restic-drive-maintenance
+   systemctl show restic-copy-claro.service -p ActiveState -p SubState -p ControlGroup
+   ```
+
+   Confirm the fence was created. It prevents new service starts, including
+   retries and starts after reboot. Let active copies finish. Require an
+   inactive unit, no pending start and no manual copies or seeds. Exclude
+   other lockless readers for the entire window. Leave the fence in place
+   on interruption.
+
+2. On each producer, work between captures. Verify a recent complete
+   recovery point on both targets and use the local wrapper with normal
+   Restic locking. Review both selections before requesting deletion approval.
+
+   ```sh
+   restic-offsite forget --dry-run --tag fleet-incomplete --group-by host --keep-last 3 --keep-tag pre-migration
+   restic-offsite forget --dry-run --tag fleet-complete --group-by host,tags --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --keep-tag pre-migration
+   ```
+
+   Only after explicit approval, apply the reviewed selections without
+   `--dry-run`, then run one approved `restic-offsite prune`. Stop on lock
+   conflicts. Check each repository and verify the retained IDs.
+
+3. After every maintenance command has exited, the same operator can
+   remove the empty fence with `rmdir /persist/restic-drive-maintenance`
+   on Epsilon. Start the copy service and confirm fresh per-host timestamps.
 
 ## Cut over to Claro replication
 
@@ -36,10 +77,15 @@ IDs while legacy Claro still runs. Never deploy the final topology first.
    `claroReplicaPassword` and `replicaRcloneConfig`. Test provider permissions
    with dedicated accounts. Require read-only Drive access to the encrypted
    backup subtree and write access confined to the new Claro repositories.
-   A client-side path prefix cannot enforce this. Verify offline key recovery.
+   Use a dedicated Viewer identity shared only into the encrypted backup
+   folder. Neither `drive.readonly` nor `root_folder_id` limits account
+   visibility. Test sibling denial and failed writes with disposable objects
+   before rollout. Verify offline key recovery.
 3. After approval, bootstrap each **empty** destination once from a trusted
    shell using the matching credentials. Use the full promoted ID from the
-   successful run. Avoid concurrent Drive maintenance with lockless reads.
+   successful run. Retire automatic Drive retention on every host first,
+   including legacy jobs that could start after reboot. Exclude maintenance
+   and scheduled replication while seeding.
 
 ```sh
 src="rclone:gd-crypt:restic/$host"

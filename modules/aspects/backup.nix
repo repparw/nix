@@ -60,16 +60,12 @@
           '';
           postStart = ''
             ${prepare} --check ${exportReport}
+            # Drive retention is offline only. The read-only replica cannot lock Drive.
             # Exit 3 can leave a snapshot. Only promote this successful invocation.
             run="run-''${INVOCATION_ID:?}"
             set -o pipefail
             ${resticCommand} tag --json --tag "fleet-incomplete,$run" --remove "fleet-incomplete,$run" --add fleet-complete \
               | ${lib.getExe pkgs.jq} -es 'last | select(.changed_snapshots == 1)' >/dev/null
-            ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
-              ${resticCommand} unlock
-              ${resticCommand} forget --prune --tag fleet-incomplete --group-by host --keep-last 3 --keep-tag pre-migration
-              ${resticCommand} forget --tag fleet-complete --keep-tag pre-migration --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
-            ''}
           '';
           serviceConfig = {
             StateDirectory = [ "backup-exports" ];
@@ -84,17 +80,6 @@
             type = lib.types.bool;
             default = true;
             description = "Select home backup paths directly from the live home directory instead of a host-managed snapshot.";
-          };
-          retentionArgs = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [
-              # Path lists vary with optional files. Keep named recovery checkpoints separate.
-              "--group-by host,tags"
-              "--keep-daily 7"
-              "--keep-weekly 4"
-              "--keep-monthly 12"
-            ];
-            description = "Restic forget arguments, applied only after a complete export and successful upload.";
           };
           requiredServiceDatabases = lib.mkOption {
             type = lib.types.listOf lib.types.str;

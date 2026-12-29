@@ -7,8 +7,6 @@ pkgs.testers.runNixOSTest {
       (import ../aspects/backup.nix { den = null; }).den.aspects.backup.nixos
       (import ../aspects/persistence.nix { inputs = { }; }).den.aspects.persistence.provides.schema.nixos
     ];
-    # Keep both test revisions despite running them within the same minute.
-    modules.backup.retentionArgs = [ "--keep-last 2" ];
     modules.phoneBackup.publicKeyFile = "/run/phone.pub";
     virtualisation.memorySize = 2304;
     virtualisation.diskSize = 4096;

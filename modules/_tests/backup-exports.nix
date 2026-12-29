@@ -1,6 +1,6 @@
 { pkgs }:
 let
-  # Render the same retention hook as the service, using a disposable local repository.
+  # Render the same promotion hook as the service, using a disposable local repository.
   machine = pkgs.nixos {
     imports = [
       (import ../aspects/backup.nix { den = null; }).den.aspects.backup.nixos
@@ -17,12 +17,15 @@ let
   job = machine.config.services.restic.backups.offsite;
   report = builtins.head job.paths;
 in
+assert job.pruneOpts == [ ];
+assert !(pkgs.lib.hasInfix "forget" hook || pkgs.lib.hasInfix "prune" hook);
 pkgs.runCommandLocal "backup-exports"
   {
     nativeBuildInputs = [
       pkgs.python3
       pkgs.restic
       pkgs.jq
+      pkgs.rclone
     ];
     pendingTag = builtins.head job.extraBackupArgs;
     postBackup = pkgs.writeText "post-backup" (
@@ -32,5 +35,6 @@ pkgs.runCommandLocal "backup-exports"
   ''
     python3 -B ${./backup-exports.py} ${../scripts/prepare-backup-exports.py}
     bash ${./restic-copy.sh} ${../scripts/backup/copy.sh}
+    bash ${./restic-rclone.sh} ${../scripts/backup/copy.sh}
     touch "$out"
   ''

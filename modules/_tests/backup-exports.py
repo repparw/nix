@@ -102,27 +102,27 @@ class ExportsTest(unittest.TestCase):
         good = next(k for k, v in initial.items() if v == ["fleet-complete"])
         failed = upload(16, 2, failed=True, checkpoint=True)
         self.assertTrue(initial.keys() < failed.keys())
-        # This retry alone owns the extra pack. No complete snapshot expires on day 17.
+        # No scheduled capture may rotate packs out from under a lockless reader.
         before = set(restic("list", "packs").splitlines())
         upload(16, 3, failed=True)
-        expired = set(restic("list", "packs").splitlines()) - before
-        self.assertTrue(expired)
+        extra_packs = set(restic("list", "packs").splitlines()) - before
+        self.assertTrue(extra_packs)
         for hour in range(4, 7):
             upload(16, hour, failed=True)
         partial = upload(16, 7, partial=True)
         recovered = upload(17, 1)
         self.assertTrue(failed.keys() < recovered.keys())
-        self.assertTrue(expired.isdisjoint(restic("list", "packs").splitlines()))
-        self.assertEqual(sum("fleet-incomplete" in v for v in recovered.values()), 4)
+        self.assertTrue(extra_packs <= set(restic("list", "packs").splitlines()))
+        self.assertEqual(sum("fleet-incomplete" in v for v in recovered.values()), 6)
         self.assertTrue(any("run-1607" in v for v in recovered.values()))
         self.assertEqual(
             json.loads(restic("dump", good, "/report.json"))["status"], "complete"
         )
         (superseded,) = recovered.keys() - partial.keys()
         retry = upload(17, 2)
-        self.assertNotIn(superseded, retry)
+        self.assertIn(superseded, retry)
         self.assertIn(good, retry)
-        # A missing invocation must fail before retention, even though restic tag exits 0.
+        # A missing invocation must fail, even though restic tag exits 0.
         result = subprocess.run(
             ["bash", "-e", env["postBackup"]], cwd=self.root, env=env
         )
