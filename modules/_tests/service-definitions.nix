@@ -167,6 +167,13 @@ let
     && !(sparsePolicy.tunnel.services ? paperless)
     && localHealthchecksMatch;
 
+  traefikEdgeMatches =
+    pi.services.traefik.staticConfigOptions.entryPoints.websecure.address == ":443"
+    && epsilon.sops.secrets.cloudflare.owner == epsilon.users.users.repparw.name
+    && pi.sops.secrets.cloudflare.owner == null
+    && !(epsilon.services.traefik.staticConfigOptions.certificatesResolvers.cloudflare.acme ? storage)
+    && pi.services.traefik.staticConfigOptions.certificatesResolvers.cloudflare.acme ? storage;
+
   glanceListenerMatches =
     epsilon.services.traefik.staticConfigOptions.entryPoints.websecure.address
     == "${epsilon.containers.glance.hostAddress}:443"
@@ -177,5 +184,6 @@ assert fleetRegistryMatches;
 assert validationMatches;
 assert ingressPolicyMatches;
 assert headerContractMatches;
+assert traefikEdgeMatches;
 assert glanceListenerMatches;
 pkgs.runCommandLocal "check-service-definitions" { } "touch $out"
