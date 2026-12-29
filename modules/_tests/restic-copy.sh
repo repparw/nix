@@ -20,7 +20,7 @@ capture() {
 capture "48 hours"
 reject "${copy[@]}"
 test ! -e dst
-"${dst[@]}" init --no-lock --from-repo src --from-password-file drive --copy-chunker-params
+"${dst[@]}" init --from-repo src --from-password-file drive --copy-chunker-params
 reject "${copy[@]}"
 test ! -e pi
 capture "3 hours"
@@ -50,10 +50,8 @@ if "${src[@]}" backup --host pi --tag fleet-incomplete,run-exit3 data denied; th
 "${src[@]}" backup --host pi --tag fleet-incomplete,run-interrupted data
 reject "${src[@]}" backup --host pi --stdin-from-command -- bash -c 'echo fragment; exit 1'
 "${src[@]}" snapshots --json | jq -e 'length == 6'
-chmod 500 src/locks
 "${copy[@]}"
 "${copy[@]}"
-chmod 700 src/locks
 "${dst[@]}" snapshots --json | jq -e --arg id "$old" 'length == 2 and all(.id != $id and .tags == ["fleet-complete"])'
 for repo in src dst; do
     if [[ $repo == src ]]; then key=drive; other=dst; else key=claro; other=src; fi

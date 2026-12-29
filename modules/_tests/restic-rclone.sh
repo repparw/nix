@@ -14,6 +14,7 @@ servers=()
 cleanup() {
     if [[ -n ${pid:-} ]]; then kill -CONT "$pid" || true; kill "$pid" || true; fi
     kill "${servers[@]}" || true
+    chmod -R u+w account/backups
 }
 trap cleanup EXIT
 serve() {
@@ -36,7 +37,7 @@ pass = $(rclone obscure fixture)
 vendor = other
 CONF
 }
-serve viewer account/backups --read-only
+serve viewer account/backups
 serve claro claro-root
 secret=$(rclone obscure crypt-fixture)
 cat > owner.conf <<CONF
@@ -60,19 +61,26 @@ dd if=/dev/urandom of=data bs=1M count=2 status=none
 owner backup --host pi --tag fleet-complete data
 id=$(owner snapshots --json | jq -er '.[0].id')
 echo readable > account/backups/probe
+# The encrypted locks directory is the only writable subtree.
+locks="account/backups/$(rclone --config owner.conf backend encode gd-crypt: restic/pi/locks)"
+mkdir -p "$locks"
+chmod -R a-w account/backups
+chmod u+w "$locks"
 rclone cat viewer:probe | cmp - account/backups/probe
 rclone lsf viewer: | grep -Fx probe
 deny() { if rclone --retries 1 --low-level-retries 1 "$@"; then exit 1; fi; }
 deny copyto data viewer:write
 deny copyto --ignore-times data viewer:probe
 deny deletefile viewer:probe
+deny copyto data gd-crypt:restic/pi/data/new
+deny deletefile gd-crypt:restic/pi/config
 deny cat viewer:sibling/canary
 deny cat viewer:../sibling/canary
 grep -Fx readable account/backups/probe
 test ! -e account/backups/write
 rclone lsf gd-crypt:restic/pi/locks >before
 test ! -s before
-from=(--no-lock --from-repo "$src" --from-password-file drive)
+from=(--from-repo "$src" --from-password-file drive)
 "${target[@]}" init "${from[@]}" --copy-chunker-params
 # Freeze the actual copy after it publishes its destination lock.
 "${target[@]}" copy "${from[@]}" "$id" --limit-upload 256 &
@@ -82,13 +90,22 @@ for _ in {1..300}; do
     sleep .05
 done
 kill -STOP "$pid"
-rclone lsf gd-crypt:restic/pi/locks | cmp - before
-"${target[@]}" list locks | grep -E '^[0-9a-f]{64}$'
-if "${target[@]}" prune --dry-run; then exit 1; else test $? = 11; fi
+for repo in src dst; do
+    if [[ $repo == src ]]; then cmd=(owner); else cmd=("${target[@]}"); fi
+    "${cmd[@]}" list locks | grep -E '^[0-9a-f]{64}$'
+    if "${cmd[@]}" forget --prune --keep-last 1; then exit 1; else test $? = 11; fi
+done
+kill -TERM "$pid"
 kill -CONT "$pid"
-wait "$pid"
+if wait "$pid"; then exit 1; fi
 unset pid
+owner list locks | cmp - before
+"${target[@]}" list locks | cmp - before
+"${target[@]}" snapshots --json | jq -e 'length == 0'
 bash "$script" pi "$src" "$dst"
+bash "$script" pi "$src" "$dst"
+owner list locks | cmp - before
+"${target[@]}" list locks | cmp - before
 kill "${servers[0]}"
 wait "${servers[0]}" || true
 servers=("${servers[1]}")

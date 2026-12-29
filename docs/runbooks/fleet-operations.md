@@ -17,53 +17,15 @@ for routine commands. Treat missing or stale [telemetry](monitoring.md) as unkno
 A successful upload can contain an incomplete export. Keep the last
 verified snapshot tagged `pre-migration` during a change of backup layout.
 A failed upload or repository check can leave a `fleet-incomplete` snapshot.
-Protect any such snapshot needed for recovery before maintenance. Untagged
-history needs separate review.
+Protect any failed attempt needed for recovery before the next successful
+capture rotates it. Untagged history needs separate review. Confirm the
+archived export report for the chosen ID and verify the affected
+[service data](restore-service-backups.md) in isolation.
 
-Check the export report for the same run before pruning. If it is missing,
-stale or degraded, preserve the last complete snapshot. Verify the affected
-[service data](restore-service-backups.md) in isolation before replacing anything.
-
-## Drive maintenance with a read-only replica
-
-Drive capture never runs retention. Budget for growth between reviews,
-including failed uploads. Review repository size and free quota weekly.
-Assign one operator for the whole window. Restic cannot publish a source
-lock through a Viewer account. The Claro lock protects only Claro.
-
-1. Before any Drive forget, prune, repair or manual retag, confirm all
-   producers have retired automatic retention. On Epsilon as root, create
-   the persistent fence. Stop if it already exists or Epsilon is unreachable.
-
-   ```sh
-   set -eu
-   mountpoint -q /persist
-   mkdir /persist/restic-drive-maintenance
-   systemctl show restic-copy-claro.service -p ActiveState -p SubState -p ControlGroup
-   ```
-
-   Confirm the fence was created. It prevents new service starts, including
-   retries and starts after reboot. Let active copies finish. Require an
-   inactive unit, no pending start and no manual copies or seeds. Exclude
-   other lockless readers for the entire window. Leave the fence in place
-   on interruption.
-
-2. On each producer, work between captures. Verify a recent complete
-   recovery point on both targets and use the local wrapper with normal
-   Restic locking. Review both selections before requesting deletion approval.
-
-   ```sh
-   restic-offsite forget --dry-run --tag fleet-incomplete --group-by host --keep-last 3 --keep-tag pre-migration
-   restic-offsite forget --dry-run --tag fleet-complete --group-by host,tags --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --keep-tag pre-migration
-   ```
-
-   Only after explicit approval, apply the reviewed selections without
-   `--dry-run`, then run one approved `restic-offsite prune`. Stop on lock
-   conflicts. Check each repository and verify the retained IDs.
-
-3. After every maintenance command has exited, the same operator can
-   remove the empty fence with `rmdir /persist/restic-drive-maintenance`
-   on Epsilon. Start the copy service and confirm fresh per-host timestamps.
+Leave normal Restic locks enabled on both repositories. On contention,
+let the bounded retry finish. If a unit fails, check the lock owner and
+the failed unit before retrying. Never force an unlock to make a copy run.
+A failed copy or check leaves the last verified replica timestamp unchanged.
 
 ## Cut over to Claro replication
 
@@ -74,32 +36,39 @@ IDs while legacy Claro still runs. Never deploy the final topology first.
 1. Verify free quota for an independent seed, growth and repacking. Keep
    legacy repositories intact. Obtain extra capacity if the seed cannot fit.
 2. Provision `secrets/epsilon/replica.sops.yaml` with a distinct
-   `claroReplicaPassword` and `replicaRcloneConfig`. Test provider permissions
-   with dedicated accounts. Require read-only Drive access to the encrypted
-   backup subtree and write access confined to the new Claro repositories.
-   Use a dedicated Viewer identity shared only into the encrypted backup
-   folder. Neither `drive.readonly` nor `root_folder_id` limits account
-   visibility. Test sibling denial and failed writes with disposable objects
-   before rollout. Verify offline key recovery.
-3. After approval, bootstrap each **empty** destination once from a trusted
-   shell using the matching credentials. Use the full promoted ID from the
-   successful run. Retire automatic Drive retention on every host first,
-   including legacy jobs that could start after reboot. Exclude maintenance
-   and scheduled replication while seeding.
+   `claroReplicaPassword` and `replicaRcloneConfig`. Restrict Claro writes
+   to the new repositories. Verify offline key recovery.
+3. Use a dedicated Google OAuth identity with a write-capable scope.
+   Grant Viewer on the encrypted backup folder and elevated access only
+   on each encrypted `locks/` child. Locate each child using
+   `rclone backend encode gd-crypt: "restic/$host/locks"` with the producer's
+   config. Keep the same crypt root and password. A folder ID is only a
+   starting path. Never reuse the personal token. A read-only OAuth scope
+   cannot create locks. Epsilon root still controls the producer credentials
+   on that host.
+4. **Block cutover until the live provider permissions pass.** On authorized
+   disposable objects under the same ACLs, verify reads, denied sibling
+   access and denied create, overwrite and delete outside `locks/`. Hold a
+   copy through a lock refresh, verify conflicting retention is refused on
+   both sides and confirm lock removal after exit. Repeat for each host.
+   If a provider cannot enforce this boundary, keep the direct jobs.
+5. After approval, bootstrap each **empty** destination once from a trusted
+   shell with the replica config. Use the full promoted ID from the
+   successful run. Check available space again before copying.
 
 ```sh
 src="rclone:gd-crypt:restic/$host"
 dst="rclone:claro:restic-v2/$host"
-restic -r "$dst" --password-file "$dst_pass" init --no-lock \
+restic -r "$dst" --password-file "$dst_pass" init \
   --from-repo "$src" --from-password-file "$src_pass" --copy-chunker-params
-restic -r "$dst" --password-file "$dst_pass" copy --no-lock \
+restic -r "$dst" --password-file "$dst_pass" copy --retry-lock=10m \
   --from-repo "$src" --from-password-file "$src_pass" "$id"
 ```
 
-4. Compare original ID, host, tree, tags and time. Follow [host recovery](host-recovery.md)
+6. Compare original ID, host, tree, tags and time. Follow [host recovery](host-recovery.md)
    on each side with the other provider unavailable. Test real application
    reads and a second incremental copy before retiring the direct jobs.
-5. In Grafana Cloud alert per expected source on
+7. In Grafana Cloud alert per expected source on
    `time() - fleet_backup_replica_timestamp_seconds{source="pi"} > 129600`
    and `absent(fleet_backup_replica_timestamp_seconds{source="pi"})`, substituting
    each host. Exercise failure delivery. A Drive outage blocks new replicas.

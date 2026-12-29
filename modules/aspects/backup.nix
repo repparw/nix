@@ -41,7 +41,10 @@
         exportReport = "/var/lib/backup-exports/offsite.json";
         backup = config.services.restic.backups.offsite;
         resticCommand = lib.escapeShellArgs (
-          [ (lib.getExe backup.package) ]
+          [
+            (lib.getExe backup.package)
+            "--retry-lock=10m"
+          ]
           ++ lib.concatMap (option: [
             "-o"
             option
@@ -60,12 +63,15 @@
           '';
           postStart = ''
             ${prepare} --check ${exportReport}
-            # Drive retention is offline only. The read-only replica cannot lock Drive.
             # Exit 3 can leave a snapshot. Only promote this successful invocation.
             run="run-''${INVOCATION_ID:?}"
             set -o pipefail
             ${resticCommand} tag --json --tag "fleet-incomplete,$run" --remove "fleet-incomplete,$run" --add fleet-complete \
               | ${lib.getExe pkgs.jq} -es 'last | select(.changed_snapshots == 1)' >/dev/null
+            # Failed runs have unique tags. Rotate them separately from verified history.
+            ${resticCommand} forget --prune --tag fleet-incomplete --group-by host --keep-last 3 --keep-tag pre-migration
+            ${resticCommand} forget --prune --tag fleet-complete --group-by host,tags --keep-tag pre-migration \
+              --keep-last 2 --keep-daily 7 --keep-weekly 4 --keep-monthly 12
           '';
           serviceConfig = {
             StateDirectory = [ "backup-exports" ];
@@ -185,12 +191,18 @@
               "**/Service Worker/**"
             ]
             ++ bcfg.excludes;
-            extraBackupArgs = [ "--one-file-system" ];
+            extraBackupArgs = [
+              "--one-file-system"
+              "--retry-lock=10m"
+            ];
             extraOptions = [
               "rclone.program=${lib.getExe pkgs.rclone}"
               "rclone.connections=2"
             ];
-            checkOpts = [ "--read-data-subset=5%" ];
+            checkOpts = [
+              "--read-data-subset=5%"
+              "--retry-lock=10m"
+            ];
             timerConfig = {
               OnCalendar = "*-*-* 01:00:00";
               RandomizedDelaySec = "15min";

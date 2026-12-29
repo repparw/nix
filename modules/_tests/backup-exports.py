@@ -102,7 +102,7 @@ class ExportsTest(unittest.TestCase):
         good = next(k for k, v in initial.items() if v == ["fleet-complete"])
         failed = upload(16, 2, failed=True, checkpoint=True)
         self.assertTrue(initial.keys() < failed.keys())
-        # No scheduled capture may rotate packs out from under a lockless reader.
+        # An expired failed run must release its pack even if no complete run expires.
         before = set(restic("list", "packs").splitlines())
         upload(16, 3, failed=True)
         extra_packs = set(restic("list", "packs").splitlines()) - before
@@ -112,8 +112,8 @@ class ExportsTest(unittest.TestCase):
         partial = upload(16, 7, partial=True)
         recovered = upload(17, 1)
         self.assertTrue(failed.keys() < recovered.keys())
-        self.assertTrue(extra_packs <= set(restic("list", "packs").splitlines()))
-        self.assertEqual(sum("fleet-incomplete" in v for v in recovered.values()), 6)
+        self.assertTrue(extra_packs.isdisjoint(restic("list", "packs").splitlines()))
+        self.assertEqual(sum("fleet-incomplete" in v for v in recovered.values()), 4)
         self.assertTrue(any("run-1607" in v for v in recovered.values()))
         self.assertEqual(
             json.loads(restic("dump", good, "/report.json"))["status"], "complete"
@@ -122,6 +122,9 @@ class ExportsTest(unittest.TestCase):
         retry = upload(17, 2)
         self.assertIn(superseded, retry)
         self.assertIn(good, retry)
+        third = upload(17, 4)
+        self.assertNotIn(superseded, third)
+        self.assertTrue(failed.keys() < third.keys())
         # A missing invocation must fail, even though restic tag exits 0.
         result = subprocess.run(
             ["bash", "-e", env["postBackup"]], cwd=self.root, env=env

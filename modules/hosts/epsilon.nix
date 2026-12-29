@@ -40,8 +40,8 @@
         sops.secrets.claroReplicaPassword.sopsFile = ../../secrets + "/epsilon/replica.sops.yaml";
         sops.secrets.replicaRcloneConfig.sopsFile = ../../secrets + "/epsilon/replica.sops.yaml";
         systemd.services.restic-copy-claro = {
-          # Persist the fence across reboots and block timer, retry and manual starts.
-          unitConfig.ConditionPathExists = "!/persist/restic-drive-maintenance";
+          startLimitIntervalSec = 12 * 60 * 60;
+          startLimitBurst = 3;
           description = "Copy verified Drive captures to independent Claro repositories";
           after = [ "network-online.target" ];
           wants = [ "network-online.target" ];

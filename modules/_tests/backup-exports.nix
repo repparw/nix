@@ -18,7 +18,6 @@ let
   report = builtins.head job.paths;
 in
 assert job.pruneOpts == [ ];
-assert !(pkgs.lib.hasInfix "forget" hook || pkgs.lib.hasInfix "prune" hook);
 pkgs.runCommandLocal "backup-exports"
   {
     nativeBuildInputs = [
