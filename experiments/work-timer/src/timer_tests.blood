@@ -1,0 +1,70 @@
+namespace timer
+
+// 2026-12-23 05:00 ART
+priv const FIVE: i64 = 1798012800
+
+test "rollover clips daily totals but preserves the stretch and call deferral" {
+    let s = State { updated: FIVE - 1800 }
+    toggle(mut s, FIVE - 1800, .Work)
+    probe(mut s, FIVE, .Call)
+    assert s.active == 0 && s.first is .None
+    let d = display(s, FIVE + 1800, .Call)
+    assert d.work == 1800 && d.active == 1800 && d.minutes == 60
+    assert d.cue == .Quiet
+    assert display(s, FIVE + 1800, .Present).cue == .BreakDue
+    assert s.updated == FIVE && s.stretch == 1800
+    toggle(mut s, FIVE + 1800, .Work)
+    assert s.work == 1800 && s.mode == .Off
+}
+
+test "break target uses the session while elapsed uses the day" {
+    let s = State { updated: FIVE - 3600 }
+    toggle(mut s, FIVE - 3600, .Work)
+    toggle(mut s, FIVE - 1800, .Break)
+    assert !display(s, FIVE - 1381, .Unknown).target_met
+    assert display(s, FIVE - 1380, .Unknown).target_met
+    let d = display(s, FIVE + 1800, .Unknown)
+    assert d.minutes == 60 && d.elapsed == 1800 && d.work == 0
+    toggle(mut s, FIVE + 1800, .Break)
+    toggle(mut s, FIVE + 3600, .Work)
+    assert s.rest == 1800 && s.work == 1800 && s.active == 1800
+}
+
+test "four hours from first start includes off time and cues once" {
+    let s = State { updated: FIVE }
+    toggle(mut s, FIVE, .Work)
+    toggle(mut s, FIVE + 7200, .Work)
+    toggle(mut s, FIVE + 10800, .Work)
+    assert display(s, FIVE + 14399, .Present).cue == .BreakDue
+    probe(mut s, FIVE + 14400, .Present)
+    let d = display(s, FIVE + 14400, .Present)
+    assert d.work == 10800 && d.cue == .MiddayDue
+    toggle(mut s, FIVE + 14401, .Work)
+    toggle(mut s, FIVE + 14420, .Work)
+    assert s.cued && !s.visible
+}
+
+test "lock overrides mic and mic overrides idle" {
+    assert presence(Signals { locked: true, mic: true, afk: false }) == .Away
+    assert presence(Signals { locked: false, mic: true, afk: true }) == .Call
+    assert presence(Signals { locked: false, mic: false, afk: true }) == .Away
+}
+
+test "stale tick is inert and away only pauses active counters" (seed: u64, mut t: std.Tape) {
+    let duration = t.pick(86400).to_i64()
+    let s = State { updated: FIVE }
+    toggle(mut s, FIVE, .Work)
+    let before = s.clone()
+    tick(mut s, FIVE - 1 - duration, .Present)
+    assert s == before
+    probe(mut s, FIVE + duration, .Away)
+    assert s.active == 0 && s.stretch == 0
+    assert display(s, s.updated, .Away).work == duration
+}
+
+test "the caller supplies the effective toggle time" {
+    let s = State { updated: FIVE }
+    toggle(mut s, FIVE + 60, .Work)
+    assert s.started == .Some(FIVE + 60)
+    assert display(s, FIVE + 61, .Present).work == 1
+}

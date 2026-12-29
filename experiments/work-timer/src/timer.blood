@@ -1,0 +1,138 @@
+namespace timer
+
+@derive(Copy, Eq)
+pub enum Mode { Off, Working, Break }
+
+@derive(Copy, Eq)
+pub enum Presence { Unknown, Present, Away, Call }
+
+@derive(Copy)
+pub struct Signals { locked: bool, mic: bool, afk: bool }
+
+pub fn presence(signals: Signals) -> Presence {
+    if signals.locked { return .Away }
+    if signals.mic { return .Call }
+    if signals.afk { return .Away }
+    .Present
+}
+
+// Whole Unix seconds for modern ART (UTC-3). 05:00 local is 08:00 UTC.
+priv fn boundary(now: i64) -> i64 {
+    now - (now - 28800) % 86400
+}
+
+@derive(Eq)
+pub struct State {
+    mode: Mode = .Off
+    updated: i64
+    started: Option<i64> = .None
+    first: Option<i64> = .None
+    stretch: i64 = 0
+    work: i64 = 0
+    rest: i64 = 0
+    active: i64 = 0
+    cued: bool = false
+    visible: bool = false
+    last: Presence = .Unknown
+}
+
+priv fn clipped(start: i64, now: i64) -> i64 {
+    let day = boundary(now)
+    if start > now { 0 } else if start < day { now - day } else { now - start }
+}
+
+pub fn tick(mut s: State, now: i64, p: Presence) {
+    if now < s.updated { return }
+    if boundary(now) != boundary(s.updated) {
+        s.work = 0
+        s.rest = 0
+        s.active = 0
+        s.first = .None
+        s.cued = false
+        s.visible = false
+    }
+    if s.mode == .Working && p != .Away {
+        s.stretch += now - s.updated
+        s.active += clipped(s.updated, now)
+    }
+    s.updated = now
+    if s.first is .Some(first) {
+        if !s.cued && now >= first + 14400 {
+            s.cued = true
+            s.visible = s.mode != .Off
+        }
+    }
+}
+
+pub fn probe(mut s: State, now: i64, p: Presence) {
+    tick(mut s, now, p)
+    // daemon_step remembers even a delayed sample after tick ignores its time.
+    s.last = p
+}
+
+@derive(Copy, Eq)
+pub enum Key { Work, Break }
+
+pub fn toggle(mut s: State, now: i64, key: Key) {
+    let p = s.last
+    tick(mut s, now, p)
+    let next: Mode = match key {
+        .Work => if s.mode == .Off { .Working } else { .Off },
+        .Break => match s.mode {
+            .Off => return,
+            .Working => .Break,
+            .Break => .Working,
+        },
+    }
+    if s.started is .Some(start) {
+        if s.mode == .Working { s.work += clipped(start, now) }
+        else { s.rest += clipped(start, now) }
+    }
+    s.mode = next
+    s.stretch = 0
+    s.started = if next == .Off { .None } else { .Some(now) }
+    if next == .Off { s.visible = false }
+    if next == .Working && s.first is .None { s.first = .Some(now) }
+}
+
+@derive(Copy, Eq)
+pub enum Cue { Quiet, BreakDue, MiddayDue }
+
+@derive(Copy, Eq)
+pub struct Display {
+    work: i64
+    elapsed: i64
+    active: i64
+    tenths: i64
+    minutes: i64
+    target_met: bool
+    cue: Cue
+}
+
+pub fn display(state: State, now: i64, p: Presence) -> Display {
+    let s = state.clone()
+    tick(mut s, now, p)
+    // A stale view can precede the last update by a reporting day.
+    if boundary(now) != boundary(s.updated) {
+        s.work = 0
+        s.rest = 0
+    }
+    let start = s.started ?? now
+    let open = clipped(start, now)
+    let work = s.work + if s.mode == .Working { open } else { 0 }
+    let elapsed = s.work + s.rest + open
+    let minutes = match s.mode {
+        .Working => s.stretch / 60,
+        .Break => if now > start { (now - start) / 60 } else { 0 },
+        .Off => 0,
+    }
+    let cue = Cue.Quiet
+    if s.mode == .Working {
+        if s.visible { cue = .MiddayDue }
+        else if s.stretch >= 2700 && p != .Call && p != .Away { cue = .BreakDue }
+    }
+    Display {
+        work, elapsed, active: s.active, tenths: elapsed / 360, minutes,
+        target_met: s.mode == .Break && minutes >= 7, cue,
+    }
+}
