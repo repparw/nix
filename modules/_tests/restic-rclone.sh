@@ -4,9 +4,10 @@ set -euo pipefail
 script=$1
 cd "$(mktemp -d)"
 export CREDENTIALS_DIRECTORY=$PWD STATE_DIRECTORY=$PWD RESTIC_CACHE_DIR=$PWD/cache
-export RCLONE_CONFIG=$PWD/viewer.conf
+export RCLONE_CONFIG=$PWD/source.conf
 mkdir -p account/backups account/sibling claro-root
 echo hidden > account/sibling/canary
+echo readable > account/backups/probe
 echo source-key > drive
 echo destination-key > claro
 touch "$RCLONE_CONFIG"
@@ -29,14 +30,11 @@ serve() {
     test -n "$url"
     rclone config create "$name" webdav url "$url" user "$name" pass fixture vendor other --obscure --non-interactive >/dev/null
 }
-serve viewer account/backups
-serve claro claro-root
+serve source account/backups
 secret=$(rclone obscure crypt-fixture)
-crypt() {
-    printf '[gd-crypt]\ntype = crypt\nremote = %s\npassword = %s\n' "$1" "$secret"
-}
-crypt "$PWD/account/backups" > owner.conf
-crypt viewer: >>"$RCLONE_CONFIG"
+printf '[gd-crypt]\ntype = crypt\nremote = source:\npassword = %s\n' "$secret" >>"$RCLONE_CONFIG"
+cp "$RCLONE_CONFIG" owner.conf
+serve claro claro-root
 src=rclone:gd-crypt:restic/pi
 dst=rclone:claro:restic-v2/pi
 owner() { RCLONE_CONFIG=$PWD/owner.conf restic -r "$src" --password-file drive -o "rclone.program=$(command -v rclone)" -o rclone.connections=2 "$@"; }
@@ -45,44 +43,61 @@ owner init
 dd if=/dev/urandom of=data bs=1M count=2 status=none
 owner backup --host pi --tag fleet-complete data
 id=$(owner snapshots --json | jq -er '.[0].id')
-echo readable > account/backups/probe
-# The encrypted locks directory is the only writable subtree.
+# Each invocation uses the same source account. Neither config shares refresh writes.
 locks="account/backups/$(rclone --config owner.conf backend encode gd-crypt: restic/pi/locks)"
 mkdir -p "$locks"
-chmod -R a-w account/backups
-chmod u+w "$locks"
-rclone cat viewer:probe | cmp - account/backups/probe
-rclone lsf viewer: | grep -Fx probe
-deny() { if rclone --retries 1 --low-level-retries 1 "$@"; then exit 1; fi; }
-deny copyto data viewer:write
-deny copyto --ignore-times data viewer:probe
-deny deletefile viewer:probe
-deny copyto data gd-crypt:restic/pi/data/new
-deny deletefile gd-crypt:restic/pi/config
-deny cat viewer:sibling/canary
-deny cat viewer:../sibling/canary
-grep -Fx readable account/backups/probe
-test ! -e account/backups/write
 rclone lsf gd-crypt:restic/pi/locks >before
 test ! -s before
 from=(--from-repo "$src" --from-password-file drive)
 restic init "${from[@]}" --copy-chunker-params
-# Freeze the actual copy after it publishes its destination lock.
+freeze() {
+    pid=$!
+    for _ in {1..300}; do
+        if [[ -n $(find "$1" -type f -size +0c -print -quit) ]]; then break; fi
+        sleep .05
+    done
+    kill -STOP "$pid"
+}
+interrupt() {
+    kill -KILL "$pid"
+    if wait "$pid"; then exit 1; fi
+    unset pid
+}
+# A killed producer leaves a reader lock. The copier can clear it once stale.
+dd if=/dev/urandom of=fresh bs=1M count=2 status=none
+RCLONE_CONFIG=$PWD/owner.conf restic -r "$src" --password-file drive backup --limit-upload 128 fresh &
+freeze "$locks"
+source_repo=(restic -r "$src" --password-file drive)
+"${source_repo[@]}" unlock
+owner list locks | grep -E '^[0-9a-f]{64}$'
+interrupt
+"${source_repo[@]}" unlock
+owner list locks | cmp - before
+# Restrict this fixture after capture to catch accidental source writes.
+chmod -R a-w account/backups
+chmod u+w "$locks"
+rclone cat source:probe | cmp - account/backups/probe
+rclone lsf source: | grep -Fx probe
+deny() { if rclone --retries 1 --low-level-retries 1 "$@"; then exit 1; fi; }
+deny copyto data source:write
+deny copyto --ignore-times data source:probe
+deny deletefile source:probe
+deny copyto data gd-crypt:restic/pi/data/new
+deny deletefile gd-crypt:restic/pi/config
+deny cat source:sibling/canary
+deny cat source:../sibling/canary
+grep -Fx readable account/backups/probe
+test ! -e account/backups/write
 restic copy "${from[@]}" "$id" --limit-upload 256 &
-pid=$!
-for _ in {1..300}; do
-    if find claro-root -path '*/locks/*' -type f | grep -Eq '/[0-9a-f]{64}$'; then break; fi
-    sleep .05
-done
-kill -STOP "$pid"
+freeze claro-root/restic-v2/pi/locks
 for cmd in owner restic; do
     "$cmd" list locks | grep -E '^[0-9a-f]{64}$'
     if "$cmd" forget --prune --keep-last 1; then exit 1; else test $? = 11; fi
 done
-kill -KILL "$pid"
-if wait "$pid"; then exit 1; fi
-unset pid
+interrupt
 for cmd in owner restic; do "$cmd" list locks | grep -E '^[0-9a-f]{64}$'; done
+owner unlock
+owner list locks | cmp - before
 restic snapshots --json | jq -e 'length == 0'
 bash "$script" pi "$src" "$dst"
 bash "$script" pi "$src" "$dst"

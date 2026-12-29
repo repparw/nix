@@ -23,7 +23,6 @@ if (( age < 0 || age > 36*3600 )); then
     exit 1
 fi
 
-# Both repositories must lock. Drive grants this identity writes only under locks/.
 "${target[@]}" copy --from-repo "$source_repo" --from-password-file "$source_password" "$id"
 # Both tag and copy rewrite IDs. Reject skipped copies and a newer destination.
 "${target[@]}" "${verified[@]}" | jq -er --argjson src "$snapshot" '

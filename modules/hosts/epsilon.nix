@@ -38,7 +38,17 @@
       }:
       {
         sops.secrets.claroReplicaPassword.sopsFile = ../../secrets + "/epsilon/replica.sops.yaml";
-        sops.secrets.replicaRcloneConfig.sopsFile = ../../secrets + "/epsilon/replica.sops.yaml";
+        sops.secrets.rcloneClarodrive.sopsFile = ../../secrets/rclone.sops.yaml;
+        sops.secrets.rcloneClarodriveUser.sopsFile = ../../secrets/rclone.sops.yaml;
+        sops.secrets.rcloneClarodriveUrl.sopsFile = ../../secrets/rclone.sops.yaml;
+        sops.templates."claro.conf".content = ''
+          [claro]
+          type = webdav
+          vendor = nextcloud
+          url = ${config.sops.placeholder.rcloneClarodriveUrl}
+          user = ${config.sops.placeholder.rcloneClarodriveUser}
+          pass = ${config.sops.placeholder.rcloneClarodrive}
+        '';
         systemd.services.restic-copy-claro = {
           startLimitIntervalSec = 12 * 60 * 60;
           startLimitBurst = 3;
@@ -68,14 +78,15 @@
             LoadCredential = [
               "drive:${config.sops.secrets.resticPassword.path}"
               "claro:${config.sops.secrets.claroReplicaPassword.path}"
-              "rclone:${config.sops.secrets.replicaRcloneConfig.path}"
+              "producer:${config.services.restic.backups.offsite.rcloneConfigFile}"
+              "webdav:${config.sops.templates."claro.conf".path}"
             ];
           };
           script = ''
             # OAuth refresh needs a writable config. Discard it with the runtime directory.
             export RCLONE_CONFIG="$RUNTIME_DIRECTORY/rclone.conf"
             export TMPDIR="$RUNTIME_DIRECTORY"
-            install -m 0600 "$CREDENTIALS_DIRECTORY/rclone" "$RCLONE_CONFIG"
+            cat "$CREDENTIALS_DIRECTORY/producer" "$CREDENTIALS_DIRECTORY/webdav" > "$RCLONE_CONFIG"
             failed=0
             for host in pi epsilon alpha; do
               timeout -k 1m 110m ${pkgs.runtimeShell} ${../scripts/backup/copy.sh} "$host" \

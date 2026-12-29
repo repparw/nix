@@ -15,7 +15,7 @@ with each provider alone. Use the private files below on a surviving backup host
 | Repository for host `$host`    | `RESTIC_PASSWORD_FILE`              | `RCLONE_CONFIG`                     |
 | ------------------------------ | ----------------------------------- | ----------------------------------- |
 | `rclone:gd-crypt:restic/$host` | `/run/secrets/resticPassword`       | `/run/secrets/rendered/rclone.conf` |
-| `rclone:claro:restic-v2/$host` | `/run/secrets/claroReplicaPassword` | `/run/secrets/replicaRcloneConfig`  |
+| `rclone:claro:restic-v2/$host` | `/run/secrets/claroReplicaPassword` | `/run/secrets/rendered/claro.conf`  |
 
 ## Recovery after losing the whole fleet
 
@@ -36,22 +36,20 @@ trap 'rm -rf -- "$rescue"' EXIT
 decrypt() { env -i PATH="$PATH" HOME="$rescue" SOPS_AGE_KEY_FILE="$identity" sops decrypt "$@"; }
 export RESTIC_PASSWORD_FILE="$rescue/password" RCLONE_CONFIG="$rescue/rclone.conf"
 case "$provider" in
-  claro)
-    file=secrets/epsilon/replica.sops.yaml
-    decrypt --extract '["claroReplicaPassword"]' "$file" > "$RESTIC_PASSWORD_FILE"
-    decrypt --extract '["replicaRcloneConfig"]' "$file" > "$RCLONE_CONFIG" ;;
-  drive|legacy)
-    decrypt --extract '["resticPassword"]' secrets/backup.sops.yaml > "$RESTIC_PASSWORD_FILE"
-    decrypt --output-type json secrets/rclone.sops.yaml | jq -er --arg p "$provider" '
-      if $p == "legacy" then
-        "[claro]
+  claro) decrypt --extract '["claroReplicaPassword"]' secrets/epsilon/replica.sops.yaml ;;
+  drive|legacy) decrypt --extract '["resticPassword"]' secrets/backup.sops.yaml ;;
+  *) exit 2 ;;
+esac > "$RESTIC_PASSWORD_FILE"
+decrypt --output-type json secrets/rclone.sops.yaml | jq -er --arg p "$provider" '
+  if $p != "drive" then
+    "[claro]
 type = webdav
 vendor = nextcloud
 url = \(.rcloneClarodriveUrl)
 user = \(.rcloneClarodriveUser)
 pass = \(.rcloneClarodrive)"
-      else
-        "[gdrive]
+  else
+    "[gdrive]
 type = drive
 scope = drive
 client_id = \(.rcloneDriveId)
@@ -61,9 +59,7 @@ token = \(.rcloneDriveToken)
 type = crypt
 remote = gdrive:nixos-backups
 password = \(.rcloneCrypt)"
-      end' > "$RCLONE_CONFIG" ;;
-  *) exit 2 ;;
-esac
+  end' > "$RCLONE_CONFIG"
 ```
 
 ## Restore into an isolated directory
