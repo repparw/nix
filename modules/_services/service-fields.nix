@@ -28,7 +28,6 @@ in
       "bypass"
       "one_factor"
       "two_factor"
-      "external"
     ];
     default = "one_factor";
   };
