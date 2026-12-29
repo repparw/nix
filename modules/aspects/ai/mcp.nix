@@ -64,6 +64,9 @@
   perSystem =
     { pkgs, system, ... }:
     let
+      withoutContext =
+        value:
+        lib.mkForce (builtins.fromJSON (builtins.unsafeDiscardStringContext (builtins.toJSON value)));
       # Inspect the JSON Home Manager actually merges, without building a whole home.
       checkSettings =
         host:
@@ -71,18 +74,16 @@
           machine = inputs.self.nixosConfigurations.${host};
           user = machine.config.home-manager.users.repparw;
           home =
-            if host == "alpha" then
-              (machine.extendModules {
-                modules = [
-                  {
-                    home-manager.users.repparw.programs.mcp.servers.browse.command = lib.mkForce (
-                      builtins.unsafeDiscardStringContext user.programs.mcp.servers.browse.command
-                    );
-                  }
-                ];
-              }).config.home-manager.users.repparw
-            else
-              user;
+            (machine.extendModules {
+              modules = [
+                {
+                  home-manager.users.repparw.programs = {
+                    t3code.userSettings = withoutContext user.programs.t3code.userSettings;
+                    mcp.servers = withoutContext user.programs.mcp.servers;
+                  };
+                }
+              ];
+            }).config.home-manager.users.repparw;
           activation = home.home.activation.t3codeSettingsActivation.data;
           match = builtins.match ".*(${builtins.storeDir}/[a-z0-9]+-t3code-user-settings).*" activation;
           settings = lib.addContextFrom activation (builtins.head match);
