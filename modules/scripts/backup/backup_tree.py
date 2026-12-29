@@ -85,9 +85,20 @@ def copy_tree(source, destination, *, required=(), exclude=(), live_excludes=Non
             if name in skip_sidecars:
                 continue
             output = target / name
-            attrs = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            try:
+                attrs = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                if stat.S_ISDIR(attrs.st_mode):
+                    child = open_child(parent, name, os.O_RDONLY | os.O_DIRECTORY)
+                elif stat.S_ISREG(attrs.st_mode):
+                    child = open_child(parent, name, os.O_RDONLY)
+            except FileNotFoundError:
+                if strict:
+                    raise
+                # A disappearing temporary file must not drop the whole service tree.
+                # Required databases are checked after the scan.
+                live_excludes.append(path)
+                continue
             if stat.S_ISDIR(attrs.st_mode):
-                child = open_child(parent, name, os.O_RDONLY | os.O_DIRECTORY)
                 try:
                     copy_directory(child, path)
                 finally:
@@ -103,7 +114,7 @@ def copy_tree(source, destination, *, required=(), exclude=(), live_excludes=Non
                 continue
             if not stat.S_ISREG(attrs.st_mode):
                 raise ValueError(f"unsupported backup file: {path}")
-            with os.fdopen(open_child(parent, name, os.O_RDONLY), "rb") as reader:
+            with os.fdopen(child, "rb") as reader:
                 attrs = os.fstat(reader.fileno())
                 header = reader.read(len(SQLITE_HEADER))
                 if header == SQLITE_HEADER:

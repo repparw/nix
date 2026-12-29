@@ -86,7 +86,7 @@
                 | ${lib.getExe pkgs.jq} -es 'last | select(.changed_snapshots == 1)' >/dev/null
               ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
                 ${resticCommand} unlock
-                ${resticCommand} forget --tag fleet-incomplete --group-by host --keep-last 3 --keep-tag pre-migration
+                ${resticCommand} forget --prune --tag fleet-incomplete --group-by host --keep-last 3 --keep-tag pre-migration
                 ${resticCommand} forget --tag fleet-complete --keep-tag pre-migration --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
               ''}
             '';
@@ -155,11 +155,13 @@
           }
         ];
         config.systemd.services.restic-backups-offsite = mkBackupHooks "offsite";
-        config.systemd.services.restic-backups-claro = lib.mkIf (config.services.restic.backups ? claro) (
-          mkBackupHooks "claro"
-        );
-        config.services.restic.backups.offsite.paths = lib.mkIf (exports != { }) (
-          lib.mkAfter [ (mkExportReport "offsite") ]
+        config.systemd.services.restic-backups-claro = mkBackupHooks "claro";
+        config.services.restic.backups = lib.genAttrs [ "offsite" "claro" ] (
+          name:
+          lib.mkIf (exports != { }) {
+            paths = lib.mkAfter [ (mkExportReport name) ];
+            extraBackupArgs = [ "--tag=fleet-incomplete,run-\${INVOCATION_ID}" ];
+          }
         );
       };
 
@@ -223,7 +225,6 @@
             {
               repository,
               onCalendar,
-              extraPaths ? [ ],
             }:
             {
               inherit repository;
@@ -231,7 +232,7 @@
               rcloneConfigFile = config.sops.templates."rclone.conf".path;
               initialize = true;
               inhibitsSleep = true;
-              paths = bcfg.paths ++ extraPaths;
+              paths = bcfg.paths;
               dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
               exclude = [
                 "**/cache/**"
@@ -246,10 +247,7 @@
                 "**/Service Worker/**"
               ]
               ++ bcfg.excludes;
-              extraBackupArgs = [
-                "--one-file-system"
-              ]
-              ++ lib.optional (bcfg.exports != { }) "--tag=fleet-incomplete,run-\${INVOCATION_ID}";
+              extraBackupArgs = [ "--one-file-system" ];
               extraOptions = [
                 "rclone.program=${lib.getExe pkgs.rclone}"
                 "rclone.connections=2"
@@ -354,7 +352,6 @@
             claro = mkResticBackup {
               repository = "rclone:claro:restic/${config.networking.hostName}";
               onCalendar = "*-*-* 05:00:00";
-              extraPaths = lib.optionals (bcfg.exports != { }) [ "/var/lib/backup-exports/claro.json" ];
             };
           };
 

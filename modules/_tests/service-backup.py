@@ -68,6 +68,31 @@ class ServicesExport(unittest.TestCase):
         )
         return json.loads(result.splitlines()[-1])["snapshot_id"]
 
+    def test_unlink_during_scan_skips_only_transient_entries(self):
+        transient = self.source / "session.tmp"
+        transient.touch()
+        real_open = export.open_child
+
+        def unlink_before_open(parent, name, flags):
+            if name == transient.name:
+                transient.unlink()
+            return real_open(parent, name, flags)
+
+        with patch.object(export, "open_child", unlink_before_open):
+            self.prepare()
+            self.assertTrue(
+                (self.state / "services/hass/home-assistant_v2.db").is_file()
+            )
+            transient.touch()
+            with self.assertRaises(FileNotFoundError):
+                export.copy_tree(self.source, self.root / "strict")
+            transient = self.source / "hass/home-assistant_v2.db"
+            self.database.close()
+            retry = self.root / "retry"
+            retry.mkdir()
+            with self.assertRaisesRegex(ValueError, "missing required SQLite"):
+                self.prepare(retry)
+
     def test_rejects_redirected_source(self):
         self.source.rename(self.root / "other")
         self.source.symlink_to("other")

@@ -32,10 +32,7 @@ pkgs.testers.runNixOSTest {
       timerConfig = null;
       paths = config.modules.backup.paths ++ [ "/var/lib/unrelated-fixture" ];
       exclude = config.modules.backup.excludes;
-      extraBackupArgs = [
-        "--one-file-system"
-        "--tag=fleet-incomplete,run-\${INVOCATION_ID}"
-      ];
+      extraBackupArgs = [ "--one-file-system" ];
     });
     environment.systemPackages = with pkgs; [
       rclone

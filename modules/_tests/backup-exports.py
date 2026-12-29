@@ -67,10 +67,13 @@ class ExportsTest(unittest.TestCase):
                 "backup",
                 "--time",
                 f"2026-12-{day:02} {hour:02}:00:00",
-                "--tag",
-                f"fleet-incomplete,run-{invocation}",
+                env["pendingTag"].replace("${INVOCATION_ID}", invocation),
                 self.report.name,
             ]
+            if hour == 3:
+                extra = self.root / "only-on-failed-retry"
+                extra.write_bytes(os.urandom(65536))
+                command.append(extra.name)
             if checkpoint:
                 command += ["--tag", "pre-migration"]
             if partial:
@@ -99,11 +102,17 @@ class ExportsTest(unittest.TestCase):
         good = next(k for k, v in initial.items() if v == ["fleet-complete"])
         failed = upload(16, 2, failed=True, checkpoint=True)
         self.assertTrue(initial.keys() < failed.keys())
-        for hour in range(3, 7):
+        # This retry alone owns the extra pack. No complete snapshot expires on day 17.
+        before = set(restic("list", "packs").splitlines())
+        upload(16, 3, failed=True)
+        expired = set(restic("list", "packs").splitlines()) - before
+        self.assertTrue(expired)
+        for hour in range(4, 7):
             upload(16, hour, failed=True)
         partial = upload(16, 7, partial=True)
         recovered = upload(17, 1)
         self.assertTrue(failed.keys() < recovered.keys())
+        self.assertTrue(expired.isdisjoint(restic("list", "packs").splitlines()))
         self.assertEqual(sum("fleet-incomplete" in v for v in recovered.values()), 4)
         self.assertTrue(any("run-1607" in v for v in recovered.values()))
         self.assertEqual(
