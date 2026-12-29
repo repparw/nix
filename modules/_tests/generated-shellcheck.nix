@@ -31,24 +31,13 @@ let
     lib.filterAttrs (_: isGeneratedShellPackage) config.packages
   );
   generatedShellRecords = homePackageRecords ++ flakePackageRecords;
-  generatedShellsByScript = lib.foldl' (
-    scripts: record:
-    let
-      key = builtins.unsafeDiscardStringContext record.script;
-      previous =
-        scripts.${key} or {
-          inherit (record) script;
-          labels = [ ];
-        };
-    in
-    scripts
-    // {
-      ${key} = previous // {
-        labels = previous.labels ++ [ record.label ];
-      };
-    }
-  ) { } generatedShellRecords;
-  entries = lib.attrValues generatedShellsByScript;
+  generatedShellsByScript = builtins.groupBy (
+    record: builtins.unsafeDiscardStringContext record.script
+  ) generatedShellRecords;
+  entries = lib.mapAttrsToList (_: records: {
+    script = (builtins.head records).script;
+    labels = map (record: record.label) records;
+  }) generatedShellsByScript;
   scriptLabels = lib.concatMapStringsSep "\n" (
     entry:
     let
