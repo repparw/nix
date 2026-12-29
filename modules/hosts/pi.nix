@@ -92,9 +92,10 @@
           serviceConfig = {
             Type = "oneshot";
             RuntimeDirectory = "eth0-rp1-recovery";
+            RuntimeDirectoryPreserve = "yes";
             ExecStart = pkgs.writeShellScript "eth0-rp1-recovery" ''
               set -eu
-              stamp=/run/eth0-rp1-recovery/last-bounce
+              stamp="$RUNTIME_DIRECTORY/last-bounce"
               if [ -e "$stamp" ]; then
                 last=$(cat "$stamp" 2>/dev/null || echo 0)
                 now=$(date +%s)
