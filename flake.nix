@@ -12,6 +12,10 @@
       };
     };
     den.url = "github:denful/den/latest";
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     firefox-addons = {
       url = "github:petrkozorezov/firefox-addons-nix";
       inputs = {
