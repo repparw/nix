@@ -173,8 +173,6 @@
           "/home/containers/media/seagate"
         ];
 
-        modules.vanta.enable = true;
-
         boot = {
           kernelPackages = pkgs.linuxPackages_latest;
           initrd = {

@@ -29,7 +29,6 @@
       }:
       {
         modules.phoneBackup.publicKeyFile = ./phone-backup.pub;
-        modules.reddit-proxy.enable = true;
         modules.monitoring.health.disks = [
           {
             mount = "/persist";
