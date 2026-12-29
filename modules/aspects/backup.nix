@@ -47,7 +47,7 @@
               pkgs.systemd
             ];
             text = ''
-              exec python3 ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name}
+              exec python3 -P ${../scripts/prepare-backup-exports.py} ${pkgs.writeText "backup-exports.json" (builtins.toJSON exports)} ${mkExportReport name}
             '';
           };
         mkBackupHooks =
@@ -77,7 +77,7 @@
               (lib.mkAfter "${resticCommand} unlock\n")
             ];
             postStart = lib.mkIf (exports != { }) ''
-              ${lib.getExe pkgs.python3} ${../scripts/prepare-backup-exports.py} --check ${exportReport}
+              ${lib.getExe pkgs.python3} -P ${../scripts/prepare-backup-exports.py} --check ${exportReport}
               ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
                 ${resticCommand} unlock
                 ${resticCommand} forget --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
@@ -385,17 +385,21 @@
 
           systemd.services.restic-size-report = {
             description = "Report offsite restic repository size to Discord";
+            startAt = "Mon *-*-* 07:00:00";
             after = [ "network-online.target" ];
             wants = [ "network-online.target" ];
             path = [
               pkgs.rclone
-              pkgs.restic
+              config.services.restic.backups.offsite.package
               pkgs.jq
               pkgs.gawk
             ];
             environment = {
-              RCLONE_CONFIG = config.sops.templates."rclone.conf".path;
-              RESTIC_PASSWORD_FILE = config.sops.secrets.resticPassword.path;
+              inherit (config.systemd.services.restic-backups-offsite.environment)
+                RESTIC_REPOSITORY
+                RESTIC_PASSWORD_FILE
+                RCLONE_CONFIG
+                ;
             };
             serviceConfig = {
               Type = "oneshot";
@@ -408,29 +412,20 @@
                     config.modules.services.discordChannelId;
               in
               ''
-                host="${config.networking.hostName}"
-                repo="rclone:gd-crypt:restic/$host"
-                rclone_remote="gd-crypt:restic/$host"
-
-                size_json=$(rclone size "$rclone_remote" --json)
-                bytes=$(jq -r .bytes <<<"$size_json")
-                objects=$(jq -r .count <<<"$size_json")
-                gib=$(awk -v b="$bytes" 'BEGIN{printf "%.1f", b/1073741824}')
-
-                snaps=$(RESTIC_REPOSITORY="$repo" ${lib.getExe pkgs.restic} snapshots --json | jq length)
-
-                ${lib.getExe discordNotify} post \
-                  "*$host* offsite: ''${gib} GiB across $snaps snapshots ($objects objects)" >/dev/null || true
+                set -o pipefail
+                snaps=$(restic snapshots --json | jq -e 'arrays | length')
+                report="$snaps snapshots"
+                if [[ $RESTIC_REPOSITORY == rclone:* ]]; then
+                  size=$(rclone size "''${RESTIC_REPOSITORY#rclone:}" --json | jq -er '[.bytes, .count] | select(all(.[]; type == "number")) | @tsv')
+                  report=$(awk -v snaps="$snaps" '{printf "%.1f GiB across %d snapshots (%s objects)", $1/1073741824, snaps, $2}' <<<"$size")
+                fi
+                ${lib.getExe discordNotify} post "*${config.networking.hostName}* offsite: $report" >/dev/null || true
               '';
           };
 
-          systemd.timers.restic-size-report = {
-            wantedBy = [ "timers.target" ];
-            timerConfig = {
-              OnCalendar = "Mon *-*-* 07:00:00";
-              Persistent = true;
-              RandomizedDelaySec = "10min";
-            };
+          systemd.timers.restic-size-report.timerConfig = {
+            Persistent = true;
+            RandomizedDelaySec = "10min";
           };
         };
     };

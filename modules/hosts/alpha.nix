@@ -14,8 +14,6 @@
       den.aspects.notifications
       den.aspects.workstation
       den.aspects.nixos-services._.firmware
-      den.aspects.nixos-services._.coredump-watch
-      den.aspects.nixos-services._.free-model-watch
       den.aspects.nixos-services._.vanta
     ];
 
@@ -130,7 +128,6 @@
           paths = [
             "/var/lib/bluetooth"
             "/var/lib/fail2ban"
-            "/var/lib/fleet-health"
             "/var/lib/fleet-unit-state"
             "/var/lib/home-state-backup"
             "/var/lib/iwd"
@@ -147,11 +144,6 @@
               "**/*-shm"
             ]
           );
-        };
-
-        modules.coredump-watch = {
-          enable = true;
-          mute = [ "wine64-preloader" ];
         };
 
         modules.monitoring.health.disks = [
@@ -180,8 +172,6 @@
           "/home/containers/media/hdd"
           "/home/containers/media/seagate"
         ];
-
-        modules.free-model-watch.enable = true;
 
         modules.vanta.enable = true;
 
@@ -300,13 +290,18 @@
         };
 
         nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
+        hardware.amdgpu.overdrive = {
+          enable = true;
+          # Preserve the driver's 0xfff7bfff defaults and add only Overdrive (0x4000).
+          ppfeaturemask = "0xfff7ffff";
+        };
         hardware.cpu.amd.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
         powerManagement.cpuFreqGovernor = "powersave";
 
         swapDevices = [
           {
             device = "/.swap/swapfile";
-            size = 4096;
+            size = 16384;
           }
         ];
 
@@ -314,6 +309,7 @@
 
         services = {
           displayManager.autoLogin.user = "repparw";
+          lact.enable = true;
           moonshine.user = "repparw";
           udev.extraRules = ''
             # Disable USB autosuspend for Intel AX210 Bluetooth to fix sleep/wake

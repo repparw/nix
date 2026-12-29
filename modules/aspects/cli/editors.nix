@@ -23,6 +23,10 @@
             curl
             wget
             jq
+            file
+            binutils
+            sqlite
+            openssl
             libnotify
             nodejs_24
             (python3.withPackages (ps: [ ps.pyyaml ]))

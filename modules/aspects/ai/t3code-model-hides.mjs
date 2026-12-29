@@ -154,7 +154,6 @@ async function main(args) {
   // Health and usage probes also rewrite provider caches. Only react to model changes.
   const changed = Object.keys(catalogs).filter(id =>
     !watch || !isDeepStrictEqual(last.catalogs?.[id], catalogs[id]));
-  if (watch && !changed.length) return;
   let snapshot = last.snapshot;
   if (!watch) {
     try {
@@ -167,6 +166,10 @@ async function main(args) {
 
   const { picks, decisions, roles } = plan(policy, catalogs, snapshot);
   if (dry) return console.log(JSON.stringify({ picks, roles }, null, 2));
+  if (watch && !changed.length && isDeepStrictEqual(last.roles, roles)) return;
+  const pending = Object.entries(roles).filter(([key, value]) =>
+    !watch || !isDeepStrictEqual(last.roles?.[key], value));
+
   const path = join(base, "userdata/settings.json");
   const settings = read(path, {});
   const prefs = settings.providerModelPreferences ??= {};
@@ -185,19 +188,18 @@ async function main(args) {
   }
   if (dirty) write(path, settings);
   mkdirSync(dir, { recursive: true });
-  const published = { ...last.roles };
-  for (const [key, value] of Object.entries(roles)) {
-    if (watch && isDeepStrictEqual(published[key], value)) continue;
+  // A killed publisher may have already changed T3. Never skip a retry on stale acknowledgments.
+  if (pending.length) write(state, { snapshot });
+  for (const [key, value] of pending) {
     try {
       execFileSync(t3, ["workflow", "store", "set", "roles/" + key, JSON.stringify(value)],
         { timeout: 10000, stdio: "pipe" });
-      published[key] = value;
     } catch {
       console.warn("Could not publish roles/" + key + ". Retry after T3 starts.");
-      break;
+      delete roles[key];
     }
   }
-  write(state, { snapshot, catalogs: { ...last.catalogs, ...catalogs }, roles: published });
+  write(state, { snapshot, catalogs, roles });
 }
 
 await main(process.argv.slice(2));
