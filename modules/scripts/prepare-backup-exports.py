@@ -7,8 +7,6 @@ import subprocess
 import sys
 import time
 
-MAX_WORKERS = 4
-
 
 def run_export(name, command):
     try:
@@ -21,35 +19,19 @@ def run_export(name, command):
         return {"status": "failed", "error": str(error)}
 
 
-def prepare(exports, report_path, max_workers=MAX_WORKERS):
-    report = {"startedAt": int(time.time()), "exports": {}, "status": "complete"}
-    if exports:
-        with ThreadPoolExecutor(max_workers=min(max_workers, len(exports))) as pool:
-            for name, result in zip(
-                exports, pool.map(run_export, exports, exports.values())
-            ):
-                if result["status"] != "complete":
-                    report["status"] = "incomplete"
-                report["exports"][name] = result
-    report["finishedAt"] = int(time.time())
+def prepare(exports, report_path):
+    started = int(time.time())
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = dict(zip(exports, pool.map(run_export, exports, exports.values())))
+    complete = all(result["status"] == "complete" for result in results.values())
+    report = {
+        "startedAt": started,
+        "finishedAt": int(time.time()),
+        "exports": results,
+        "status": "complete" if complete else "incomplete",
+    }
     report_path.write_text(json.dumps(report, indent=2) + "\n")
 
 
-def check(report_path):
-    report = json.loads(report_path.read_text())
-    if report["status"] != "complete":
-        failed = ", ".join(
-            name
-            for name, result in report["exports"].items()
-            if result["status"] != "complete"
-        )
-        sys.exit(
-            f"Offsite snapshot uploaded but incomplete; failed/degraded exports: {failed}"
-        )
-
-
 if __name__ == "__main__":
-    if sys.argv[1] == "--check":
-        check(Path(sys.argv[2]))
-    else:
-        prepare(json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]))
+    prepare(json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]))

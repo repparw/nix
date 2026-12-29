@@ -132,8 +132,8 @@
           max-free = 130 * 1024 * 1024 * 1024;
         };
 
-        modules.backup = {
-          liveHome = false;
+        modules.backup.liveHome = false;
+        services.restic.backups.offsite = homeSnapshotBackup // {
           paths = [
             "/var/lib/bluetooth"
             "/var/lib/fail2ban"
@@ -142,7 +142,7 @@
             "/var/lib/iwd"
             "/var/lib/tailscale"
           ];
-          excludes = map (suffix: "${snapshotHome}/${suffix}") (
+          exclude = map (suffix: "${snapshotHome}/${suffix}") (
             homeBackup.excludes
             ++ [
               "Documents/Memorias/**"
@@ -325,7 +325,6 @@
 
         };
 
-        services.restic.backups.offsite = homeSnapshotBackup;
         systemd.services.restic-backups-offsite.unitConfig.RequiresMountsFor = [
           "/home"
           "/persist"

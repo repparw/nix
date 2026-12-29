@@ -83,8 +83,8 @@
             ${lanIp} = lanNames;
           };
         }
-        (lib.optionalAttrs (options ? modules.backup.paths) {
-          modules.backup.paths =
+        (lib.optionalAttrs (options ? modules.backup.exports) {
+          services.restic.backups.offsite.paths =
             lib.optional config.modules.backup.liveHome configDir ++ localExternalBackupPaths;
         })
       ];

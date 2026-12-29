@@ -125,7 +125,7 @@
           };
         };
 
-        modules.backup.paths = [
+        services.restic.backups.offsite.paths = [
           "/var/lib/bluetooth"
           "/var/lib/systemd/rfkill"
         ];

@@ -1,7 +1,7 @@
 { pkgs, phone }:
 pkgs.testers.runNixOSTest {
   name = "phone-backup";
-  nodes.machine = { config, ... }: {
+  nodes.machine = {
     imports = [
       phone
       (import ../aspects/backup.nix { den = null; }).den.aspects.backup.nixos
@@ -28,8 +28,7 @@ pkgs.testers.runNixOSTest {
       passwordFile = "/run/restic-password";
       initialize = true;
       timerConfig = null;
-      paths = config.modules.backup.paths ++ [ "/var/lib/unrelated-fixture" ];
-      exclude = config.modules.backup.excludes;
+      paths = [ "/var/lib/unrelated-fixture" ];
       extraBackupArgs = [ "--one-file-system" ];
     };
     environment.systemPackages = with pkgs; [

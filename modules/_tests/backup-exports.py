@@ -46,7 +46,6 @@ class ExportsTest(unittest.TestCase):
             machine_spec,
             check=True,
         )
-        exports.check(self.report)
 
     def test_incomplete_upload_keeps_last_good_snapshot_until_recovery(self):
         env = dict(
@@ -63,6 +62,10 @@ class ExportsTest(unittest.TestCase):
             invocation = f"{day:02}{hour:02}"
             env["INVOCATION_ID"] = invocation
             self.run_exports({"app": ["false" if failed else "true"]})
+            if failed and hour == 4:
+                # A second JSON document must never override the failure.
+                with self.report.open("a") as report:
+                    report.write('{"status":"complete"}')
             command = [
                 "backup",
                 "--time",
@@ -150,8 +153,6 @@ class ExportsTest(unittest.TestCase):
             [(k, v["status"]) for k, v in report["exports"].items()],
             [("first", "complete"), ("broken", "failed"), ("last", "complete")],
         )
-        with self.assertRaises(SystemExit):
-            exports.check(self.report)
 
 
 unittest.main()

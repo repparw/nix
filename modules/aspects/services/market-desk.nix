@@ -1,10 +1,14 @@
 { ... }:
+let
+  state = "/var/lib/market-desk";
+in
 {
   den.aspects.nixos-services.provides.market-desk = {
     service-registry = {
       name = "market-desk";
       definition = {
         hostname = "market";
+        backup.path = "${state}/market/thesis";
         port = 18129;
         auth = "two_factor";
         monitor = true;
@@ -17,7 +21,6 @@
       let
         port = toString config.modules.services.definitions.market-desk.port;
         release = "/persist/market-desk/releases/71a89eb8bbbb54bd8a4ca17bd8c413223e34d184";
-        state = "/var/lib/market-desk";
       in
       {
         users.users.market-desk = {
@@ -39,7 +42,6 @@
           "d ${state}/market 0700 market-desk market-desk -"
           "d ${state}/market/thesis 0700 market-desk market-desk -"
         ];
-        modules.backup.paths = [ "${state}/market/thesis" ];
 
         systemd.services.market-desk = {
           description = "Market Desk";

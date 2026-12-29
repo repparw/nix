@@ -40,20 +40,9 @@
         exports = config.modules.backup.exports;
         exportReport = "/var/lib/backup-exports/offsite.json";
         backup = config.services.restic.backups.offsite;
-        resticCommand = lib.escapeShellArgs (
-          lib.optionals backup.inhibitsSleep [
-            "${pkgs.systemd}/bin/systemd-inhibit"
-            "--what=sleep"
-          ]
-          ++ [
-            (lib.getExe backup.package)
-            "--retry-lock=2h"
-          ]
-          ++ lib.concatMap (option: [
-            "-o"
-            option
-          ]) backup.extraOptions
-        );
+        inhibit = lib.optionalString backup.inhibitsSleep "systemd-inhibit --what=sleep ";
+        options = lib.concatMapStrings (arg: " -o ${lib.escapeShellArg arg}") backup.extraOptions;
+        resticCommand = "${inhibit}${lib.getExe backup.package}${options} --retry-lock=2h";
         prepare = "${lib.getExe pkgs.python3} -P ${../scripts/prepare-backup-exports.py}";
         declarations = pkgs.writeText "backup-exports.json" (builtins.toJSON exports);
         hooks = {
@@ -66,7 +55,7 @@
             ${resticCommand} unlock
           '';
           postStart = ''
-            ${prepare} --check ${exportReport}
+            ${lib.getExe pkgs.jq} -es 'length == 1 and .[0].status == "complete"' ${exportReport} >/dev/null
             # Exit 3 can leave a snapshot. Only promote this successful invocation.
             run="run-''${INVOCATION_ID:?}"
             set -o pipefail
@@ -100,16 +89,6 @@
             description = "Commands that must succeed for an offsite snapshot to be complete.";
             default = { };
             type = lib.types.attrsOf (lib.types.nonEmptyListOf lib.types.str);
-          };
-          paths = lib.mkOption {
-            description = "Directories the offsite restic job covers on this host.";
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-          };
-          excludes = lib.mkOption {
-            description = "Host-specific paths or globs excluded from the offsite backup.";
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
           };
         };
         config.modules.persistence.directories = [
@@ -161,8 +140,8 @@
           ...
         }:
         let
-          bcfg = config.modules.backup;
-          hasHomeBackup = bcfg.liveHome && (options ? home-manager) && (config.home-manager.users ? repparw);
+          hasHomeBackup =
+            config.modules.backup.liveHome && (options ? home-manager) && (config.home-manager.users ? repparw);
           home = config.users.users.repparw.home;
           homeBackup = config.home-manager.users.repparw.home.backup;
           liveHomeFilesFrom = import ../_home-backup.nix {
@@ -175,48 +154,14 @@
             "rcloneDriveToken"
             "rcloneCrypt"
           ];
-          offsite = {
+        in
+        {
+          services.restic.backups.offsite = {
             repository = "rclone:gd-crypt:restic/${config.networking.hostName}";
             passwordFile = config.sops.secrets.resticPassword.path;
             rcloneConfigFile = config.sops.templates."rclone.conf".path;
             inhibitsSleep = true;
-            paths = bcfg.paths;
             dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
-            exclude = [
-              "**/cache/**"
-              "**/Cache/**"
-              "**/Code Cache/**"
-              "**/GPUCache/**"
-              "**/DawnGraphiteCache/**"
-              "**/DawnWebGPUCache/**"
-              "**/ShaderCache/**"
-              "**/CachedData/**"
-              "**/Crashpad/**"
-              "**/Service Worker/**"
-            ]
-            ++ bcfg.excludes;
-            extraBackupArgs = [
-              "--one-file-system"
-              "--retry-lock=10m"
-            ];
-            extraOptions = [
-              "rclone.program=${lib.getExe pkgs.rclone}"
-              "rclone.connections=2"
-            ];
-            checkOpts = [
-              "--read-data-subset=5%"
-              # One copy may hold a shared Drive lock for up to 110 minutes.
-              "--retry-lock=2h"
-            ];
-            timerConfig = {
-              OnCalendar = "*-*-* 01:00:00";
-              RandomizedDelaySec = "15min";
-              Persistent = true;
-            };
-          };
-        in
-        {
-          modules.backup = {
             paths = [
               "/etc"
               "/boot"
@@ -240,7 +185,17 @@
               )
             )
             ++ lib.optional config.services.traefik.enable "/var/lib/traefik";
-            excludes = [
+            exclude = [
+              "**/cache/**"
+              "**/Cache/**"
+              "**/Code Cache/**"
+              "**/GPUCache/**"
+              "**/DawnGraphiteCache/**"
+              "**/DawnWebGPUCache/**"
+              "**/ShaderCache/**"
+              "**/CachedData/**"
+              "**/Crashpad/**"
+              "**/Service Worker/**"
               "**/.cache/**"
               "**/node_modules/**"
               "**/.direnv/**"
@@ -255,6 +210,24 @@
               "tmp"
             ]
             ++ lib.optionals hasHomeBackup (map (suffix: "${home}/${suffix}") homeBackup.excludes);
+            extraBackupArgs = [
+              "--one-file-system"
+              "--retry-lock=10m"
+            ];
+            extraOptions = [
+              "rclone.program=${lib.getExe pkgs.rclone}"
+              "rclone.connections=2"
+            ];
+            checkOpts = [
+              "--read-data-subset=5%"
+              # One copy may hold a shared Drive lock for up to 110 minutes.
+              "--retry-lock=2h"
+            ];
+            timerConfig = {
+              OnCalendar = "*-*-* 01:00:00";
+              RandomizedDelaySec = "15min";
+              Persistent = true;
+            };
           };
 
           systemd.tmpfiles.rules = [ "d /var/lib/host-recovery 0700 root root -" ];
@@ -288,7 +261,6 @@
               password = ${config.sops.placeholder.rcloneCrypt}
             '';
           };
-          services.restic.backups = { inherit offsite; };
 
           systemd.services.restic-size-report = {
             description = "Report offsite restic repository size to Discord";
