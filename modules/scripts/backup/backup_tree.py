@@ -2,6 +2,7 @@
 
 from contextlib import closing
 import os
+import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -167,9 +168,10 @@ def prepare(source, runtime, required):
         for relative in ignored:
             # Restic expands environment variables and treats lines as globs.
             path = str(source / relative)
-            if path != path.strip() or any(c in path for c in "\r\n$*?[\\"):
+            if path != path.rstrip() or "\r" in path or "\n" in path:
                 raise ValueError("unsafe Restic exclusion path")
-            print(path, file=file)
+            literal = re.sub(r"([\\*?\[\]])", r"\\\1", path.replace("$", "$$"))
+            print(literal, file=file)
     pending = runtime / "services.pending"
     pending.write_text(f"{source}\n{snapshots}\n")
     os.replace(pending, include)

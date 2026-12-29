@@ -121,6 +121,10 @@ else:
         script.write_text("fixture")
         script.chmod(0o751)
         (nested / "empty").touch()
+        special = "test[1]*?$HOME.db"
+        with closing(sqlite3.connect(self.source / special)) as dbfile:
+            dbfile.execute("CREATE TABLE sample(id)")
+        (self.source / "test1-other.db").write_text("ordinary")
         (self.source / "alias").symlink_to(db)
         (self.source / "alias-wal").write_bytes(b"not a valid WAL")
         (self.source / "loop").symlink_to(".")
@@ -165,7 +169,10 @@ else:
             self.assertEqual((executable.parent / "empty").read_bytes(), b"")
             self.assertEqual(os.readlink(files / "outside"), "/missing-target")
             self.assertEqual(os.readlink(files / "loop"), ".")
+            self.assertTrue((staged / special).is_file())
+            self.assertEqual((files / "test1-other.db").read_text(), "ordinary")
             for name in [
+                special,
                 db,
                 "extensionless",
                 "alias-wal",
@@ -211,6 +218,17 @@ else:
             with self.assertRaisesRegex(OSError, "no space"):
                 self.prepare()
         self.assertEqual((self.state / "services.include").read_bytes(), b"")
+
+    def test_wal_without_shared_memory(self):
+        source = self.source / "hass/home-assistant_v2.db"
+        for suffix in ("", "-wal"):
+            shutil.copyfile(str(source) + suffix, self.source / ("stopped.db" + suffix))
+        self.prepare()
+        with closing(sqlite3.connect(self.state / "services/stopped.db")) as db:
+            self.assertEqual(
+                db.execute("SELECT value FROM messages").fetchone(),
+                ("committed WAL record",),
+            )
 
     def test_database_name_cannot_inject_exclusions(self):
         with closing(sqlite3.connect(self.source / "bad\n*")) as db:
