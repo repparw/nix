@@ -8,6 +8,8 @@ description: "Diagnose running NixOS hosts or perform authorized backups, restor
 Identify the target hosts and inspect first. Diagnosis is read-only. Get authorization
 for each state-changing operation, including service starts, restores and reboots.
 Use [verify-fleet-change](../verify-fleet-change/SKILL.md) for proposed changes.
+Read journals as the login user first. If access is denied in a noninteractive
+session, use `sudo -n` and report any remaining permission gap.
 
 - **Health.** Check Grafana and live failed units with `systemctl --failed`.
   If telemetry lags, compare the timestamp in `/var/lib/fleet-metrics/textfile/fleet-host.prom`
