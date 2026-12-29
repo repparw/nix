@@ -59,6 +59,11 @@
         screenshotArea = screenshotAction "Screenshot Area" "screenshot" {
           show-pointer = false;
         };
+        # A cast shows whatever is behind a hidden overlay.
+        hideFromScreencast = {
+          _args = [ "screencast" ];
+          _props.kind = "hide";
+        };
         titledSpawn = title: command: {
           _props.hotkey-overlay-title = title;
           spawn = command;
@@ -341,6 +346,7 @@
               {
                 window-rule = {
                   match._props.app-id = "^io[.]github[.]nokse22[.]teleprompter$";
+                  block-out-from = hideFromScreencast;
                   open-floating = true;
                   open-on-output = "DP-1";
                   default-column-width.fixed = 600;
@@ -350,6 +356,12 @@
                     y = 0;
                     relative-to = "top";
                   };
+                };
+              }
+              {
+                layer-rule = {
+                  match._props.namespace = "^ashell-toast-layer$";
+                  block-out-from = hideFromScreencast;
                 };
               }
               {
