@@ -194,9 +194,6 @@ jobs:
         env:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
       - name: Require every validation group
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
@@ -205,4 +202,17 @@ jobs:
           PERSISTENCE_RESULT: ${{ needs.persistence-vm.result }}
           EXTRA_BUILDS: ${{ needs.changes.outputs.extra_builds }}
           EXTRA_RESULT: ${{ needs.extra-builds.result }}
-        run: bash .github/scripts/ci-gate.sh
+        shell: bash
+        run: |
+          set -eu
+          test "$CHANGES_RESULT" = success
+          test "$CHECKS_RESULT" = success
+          case "$PERSISTENCE_ENABLED:$PERSISTENCE_RESULT" in
+            true:success|false:skipped) ;;
+            *) exit 1 ;;
+          esac
+          case "$EXTRA_BUILDS" in
+            '') exit 1 ;;
+            '[]') test "$EXTRA_RESULT" = skipped ;;
+            *) test "$EXTRA_RESULT" = success ;;
+          esac
