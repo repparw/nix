@@ -277,7 +277,7 @@
               "Ctrl+Alt+Shift+E" = spawn [ "Discord" ];
               "Ctrl+Alt+Shift+F" = spawn [
                 "wpctl"
-                "set-source-mute"
+                "set-mute"
                 "@DEFAULT_SOURCE@"
                 "toggle"
               ];
