@@ -1,7 +1,5 @@
 { ... }:
 let
-  # Epsilon runs Miniflux without Stylix. Read the shared scheme at build time
-  # because the YAML comes from a derivation.
   style = import ../_style.nix;
 
   mkStylixCss =
