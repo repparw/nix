@@ -47,10 +47,9 @@
           }
         ];
         nix.settings = {
-          min-free = 6 * 1024 * 1024 * 1024;
-          max-free = 12 * 1024 * 1024 * 1024;
+          min-free = 5 * 1024 * 1024 * 1024;
+          max-free = 8 * 1024 * 1024 * 1024;
         };
-        programs.nh.clean.extraArgs = "--keep 2";
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
 
