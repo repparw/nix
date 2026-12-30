@@ -80,23 +80,18 @@ _: {
           firewall.checkReversePath = false;
           firewall.trustedInterfaces = [ "tailscale0" ];
           nameservers = [
-            "1.1.1.1#cloudflare-dns.com"
-            "1.0.0.1#cloudflare-dns.com"
             "9.9.9.9#dns.quad9.net"
+            "1.1.1.2#security.cloudflare-dns.com"
+            "149.112.112.112#dns.quad9.net"
           ];
         };
 
-        # Strict DoT stalled queries 5s per server when the idle 853 session
-        # silently died across NAT/idle drops (#325: headless hosts now use
-        # plain DNS, alpha keeps DoT). TimeoutSec bounds each attempt so a
-        # dead session costs ~2s per server instead of 5s — with three
-        # upstreams the worst case is ~6s, inside the glance monitor's 10s
-        # check timeout.
         services.resolved = {
           enable = true;
           settings.Resolve = {
             DNSOverTLS = lib.mkDefault false;
-            TimeoutSec = "2s";
+            # Disable resolved's compiled-in unfiltered resolvers.
+            FallbackDNS = "";
             StaleRetentionSec = "15min";
           };
         };

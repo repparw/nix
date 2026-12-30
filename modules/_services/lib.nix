@@ -118,6 +118,7 @@ in
         {
           inherit imports;
           config = lib.mkMerge [
+            { services.resolved.settings.Resolve.FallbackDNS = ""; }
             {
               services = serviceConfig;
               networking.useHostResolvConf = false;
