@@ -57,7 +57,6 @@ def default_state(now=None):
         "today_break_seconds": 0,
         "today_active_seconds": 0,
         "break_notified": False,
-        "day": local_day(now),
         "day_clock_in_at": None,
         "midday_cued": False,
         "midday_visible": False,
@@ -71,6 +70,7 @@ def load_state(now=None):
         loaded = json.loads(STATE_PATH.read_text())
         if isinstance(loaded, dict):
             state.update(loaded)
+            state.pop("day", None)
     except (OSError, ValueError):
         pass
     return state
@@ -102,7 +102,8 @@ def record(event, now):
 def seconds_today(state, now, mode):
     day_start = work_day_start(now)
     key = "today_work_seconds" if mode == "working" else "today_break_seconds"
-    total = state[key] if state["day"] == day_start.date().isoformat() else 0
+    same_day = local_day(state["updated_at"]) == day_start.date().isoformat()
+    total = state[key] if same_day else 0
     if state["state"] == mode and state.get("started_at") is not None:
         total += seconds_in_work_day(state["started_at"], now, day_start)
     return total
@@ -118,22 +119,27 @@ def elapsed_today(state, now):
     )
 
 
+def active_today(state, now):
+    if local_day(state["updated_at"]) != local_day(now):
+        return 0
+    return int(state["today_active_seconds"])
+
+
 def daily_summary(state, now):
     def duration(seconds):
         minutes = int(seconds // 60)
         return f"{minutes // 60}h {minutes % 60}m"
 
-    return f"elapsed {duration(elapsed_today(state, now))}, active {duration(state['today_active_seconds'])}"
+    return f"elapsed {duration(elapsed_today(state, now))}, active {duration(active_today(state, now))}"
 
 
 def tick(state, now, presence=None):
     # A daemon probe can finish after a newer keypress has saved the state.
     if now < state["updated_at"]:
         return state
-    day = local_day(now)
-    if state["day"] != day:
+    previous = state["updated_at"]
+    if local_day(previous) != local_day(now):
         state.update(
-            day=day,
             today_work_seconds=0,
             today_break_seconds=0,
             today_active_seconds=0,
@@ -141,7 +147,6 @@ def tick(state, now, presence=None):
             midday_cued=False,
             midday_visible=False,
         )
-    previous = state["updated_at"]
     if state["state"] == "working" and presence != "away":
         state["stretch_seconds"] += now - previous
         state["today_active_seconds"] += seconds_in_work_day(
@@ -172,11 +177,12 @@ def transition(state, action, now):
     }
     target = targets.get((action, current))
     if target is None:
-        return state
+        return state, []
+    events = []
     if current != "off" and state.get("started_at") is not None:
         kind = "work" if current == "working" else "break"
         duration = max(0, int(now - state["started_at"]))
-        record({"kind": kind, "duration_seconds": duration}, now)
+        events.append({"kind": kind, "duration_seconds": duration})
         state[f"today_{kind}_seconds"] = seconds_today(state, now, current)
     state.update(
         state=target,
@@ -189,8 +195,8 @@ def transition(state, action, now):
     else:
         if target == "working" and state.get("day_clock_in_at") is None:
             state["day_clock_in_at"] = now
-        record({"kind": "work-start" if target == "working" else "break-start"}, now)
-    return state
+        events.append({"kind": "work-start" if target == "working" else "break-start"})
+    return state, events
 
 
 def run(command, timeout=2):
@@ -403,11 +409,11 @@ def daemon_step(now, presence_event=None):
         state = tick(dict(before), now, presence)
         state["presence"] = presence
         maybe_notify_break(state, presence)
-        changed = any(
+        day_changed = local_day(state["updated_at"]) != local_day(before["updated_at"])
+        changed = day_changed or any(
             state[k] != before.get(k)
             for k in (
                 "state",
-                "day",
                 "day_clock_in_at",
                 "midday_cued",
                 "midday_visible",
@@ -470,7 +476,10 @@ def main():
     elif command in ("work-toggle", "break-toggle"):
         with state_lock():
             now = time.time()
-            save_state(transition(load_state(now), command, now))
+            state, events = transition(load_state(now), command, now)
+            for event in events:
+                record(event, now)
+            save_state(state)
     else:
         raise SystemExit(
             "Usage: work-timer {work-toggle|break-toggle|status|watch|daemon}"
