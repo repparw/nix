@@ -74,11 +74,19 @@ pkgs.runCommandLocal "check-home-state-backup"
     mkdir -p "$TMPDIR${snapshot}/containers/config" "$home/Documents/Memorias" "$home/$work"
     touch "$home/Documents/Memorias/private" "$home/Documents/db-shm"
     touch "$home/$work/keep.md" "$home/$work/.env.local"
+    listings=.local/state/rclone/obsidian-bisync
+    mkdir -p "$home/Documents/obsidian" "$home/$listings"
+    echo baseline > "$home/Documents/obsidian/note"
+    cp "$home/Documents/obsidian/note" "$home/$listings/vault.path1.lst"
+    cp "$home/Documents/obsidian/note" "$home/$listings/vault.path2.lst"
     ${restore "alpha" snapshot}
     test ! -e "$restored/Documents/Memorias/private"
     test ! -e "$restored/Documents/db-shm"
     test -f "$restored/$work/keep.md"
     test ! -e "$restored/$work/.env.local"
+    for side in 1 2; do
+      cmp "$restored/Documents/obsidian/note" "$restored/$listings/vault.path$side.lst"
+    done
 
     home="$TMPDIR/home/repparw"
     mkdir -p "$home/services" "$home/.ssh"
