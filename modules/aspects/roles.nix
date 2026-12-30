@@ -25,10 +25,6 @@
       zramSwap.enable = true;
       nix.daemonIOSchedClass = "idle";
       systemd.services.nix-daemon.serviceConfig.Nice = 10;
-      systemd.services.nixos-upgrade.serviceConfig = {
-        Nice = 10;
-        IOSchedulingClass = "idle";
-      };
     };
 
     # Always select the CLI on headless hosts.
