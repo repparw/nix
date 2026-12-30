@@ -86,7 +86,15 @@ assert require "alpha persistence disabled by default" (
 assert require "alpha persistence enabled layout"
   (
     alphaEnabled.fileSystems."/".fsType == "tmpfs"
-    && lib.elem "subvol=@" alphaEnabled.fileSystems."/persist".options
+    && alphaEnabled.fileSystems."/".device == "tmpfs"
+    &&
+      alphaEnabled.fileSystems."/".options == [
+        "x-initrd.mount"
+        "mode=0755"
+        "size=50%"
+      ]
+    && alphaEnabled.fileSystems."/persist".device == alpha.fileSystems."/".device
+    && alphaEnabled.fileSystems."/persist".options == alpha.fileSystems."/".options
     && alphaEnabled.fileSystems."/persist".neededForBoot
     && alphaEnabled.environment.persistence."/persist".enable
     &&
