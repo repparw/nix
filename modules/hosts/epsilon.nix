@@ -59,6 +59,12 @@
 
         services.journald.settings.Journal.SystemMaxUse = "512M";
 
+        zramSwap = {
+          memoryPercent = 100;
+          priority = 100;
+        };
+        boot.kernel.sysctl."vm.page-cluster" = 0;
+
         modules.persistence.directories = [
           {
             directory = "/var/lib/credential-remediation";
