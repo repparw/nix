@@ -31,18 +31,5 @@
         environment.etc."speech-dispatcher/clients".source = "${defaults}/clients";
         environment.etc."speech-dispatcher/modules".source = "${defaults}/modules/*.conf";
       };
-
-    homeManager =
-      { pkgs, ... }:
-      {
-        home.packages = [ (pkgs.callPackage ../../_packages/fono.nix { }) ];
-        xdg.configFile."fono/config.toml".source = (pkgs.formats.toml { }).generate "fono.toml" {
-          general.languages = [
-            "en"
-            "es"
-          ];
-          mcp.enabled = false;
-        };
-      };
   };
 }
