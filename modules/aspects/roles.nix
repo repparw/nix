@@ -21,22 +21,15 @@
       den.aspects.passwordless-sudo
     ];
 
-    nixos =
-      let
-        batchServiceConfig = {
-          Nice = 10;
-          CPUWeight = 20;
-          IOWeight = 20;
-        };
-      in
-      {
-        zramSwap.enable = true;
-        nix.daemonIOSchedClass = "idle";
-        systemd.services.nix-daemon.serviceConfig = batchServiceConfig;
-        systemd.services.nixos-upgrade.serviceConfig = batchServiceConfig // {
-          IOSchedulingClass = "idle";
-        };
+    nixos = {
+      zramSwap.enable = true;
+      nix.daemonIOSchedClass = "idle";
+      systemd.services.nix-daemon.serviceConfig.Nice = 10;
+      systemd.services.nixos-upgrade.serviceConfig = {
+        Nice = 10;
+        IOSchedulingClass = "idle";
       };
+    };
 
     # Always select the CLI on headless hosts.
     provides.to-users.homeManager =
@@ -50,11 +43,6 @@
           "Pictures"
         ];
         programs.t3code.package = pkgs.t3code-cli;
-        systemd.user.services.t3code.Service = {
-          CPUWeight = 50;
-          MemoryHigh = "6G";
-          MemoryMax = "8G";
-        };
       };
   };
 }

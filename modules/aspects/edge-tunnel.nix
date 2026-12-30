@@ -33,9 +33,6 @@
           ExecStart = "${lib.getExe config.services.cloudflared.package} tunnel --no-autoupdate --disable-path-normalization=false run --token-file %d/token";
           Restart = "on-failure";
           RestartSec = "10s";
-          CPUWeight = 500;
-          IOWeight = 500;
-          MemoryLow = "256M";
         };
       };
 

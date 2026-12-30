@@ -20,14 +20,7 @@ in
 
   sops.secrets.cloudflare.owner = config.users.users.repparw.name;
 
-  systemd.services.traefik = {
-    after = [ "container@glance.service" ];
-    serviceConfig = {
-      CPUWeight = 500;
-      IOWeight = 500;
-      MemoryLow = "256M";
-    };
-  };
+  systemd.services.traefik.after = [ "container@glance.service" ];
 
   services.traefik = {
     staticConfigOptions = {
