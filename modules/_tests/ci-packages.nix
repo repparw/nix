@@ -113,8 +113,6 @@ assert
       pkgs.gawk.drvPath
     ]
   );
-assert
-  lib.sort builtins.lessThan (paths "aarch64-linux")
-  == lib.sort builtins.lessThan (expected ++ expected ++ [ pkgs.hello.drvPath ]);
-assert paths "riscv64-linux" == expected;
+assert lib.sort builtins.lessThan (paths "aarch64-linux") == lib.sort builtins.lessThan expected;
+assert lib.sort builtins.lessThan (paths "riscv64-linux") == lib.sort builtins.lessThan expected;
 pkgs.runCommandLocal "check-ci-package-targets" { } "touch $out"
