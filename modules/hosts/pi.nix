@@ -46,6 +46,10 @@
             crit = 93;
           }
         ];
+        nix.settings = {
+          min-free = 5 * 1024 * 1024 * 1024;
+          max-free = 8 * 1024 * 1024 * 1024;
+        };
         modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
 
