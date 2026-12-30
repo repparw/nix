@@ -146,6 +146,61 @@
           );
         };
 
+        sops.secrets.nut-monitor = {
+          sopsFile = ../../secrets/alpha/nut.sops.yaml;
+          key = "password";
+          restartUnits = [
+            "upsd.service"
+            "upsmon.service"
+          ];
+        };
+
+        power.ups = {
+          enable = true;
+          mode = "standalone";
+          ups.trv = {
+            description = "TRV Sinus 1000";
+            driver = "nutdrv_qx";
+            port = "auto";
+            # Check lsusb and nut-scanner -U before pinning vendorid/productid
+            # in directives. Only set subdriver or protocol if upsc shows
+            # that automatic Q1/QX detection fails.
+          };
+          users.monitor = {
+            passwordFile = config.sops.secrets.nut-monitor.path;
+            upsmon = "primary";
+          };
+          upsmon.monitor.trv = {
+            system = "trv@localhost";
+            user = "monitor";
+            type = "primary";
+          };
+        };
+
+        services.prometheus.exporters.nut = {
+          enable = true;
+          listenAddress = "127.0.0.1";
+          nutVariables = [
+            "battery.charge"
+            "battery.runtime"
+            "battery.voltage"
+            "input.voltage"
+            "output.voltage"
+            "ups.load"
+            "ups.status"
+          ];
+        };
+
+        environment.etc."alloy/config.alloy".text = lib.mkAfter ''
+          prometheus.scrape "nut" {
+            targets         = [{ "__address__" = "127.0.0.1:${toString config.services.prometheus.exporters.nut.port}" }]
+            metrics_path    = "/ups_metrics"
+            forward_to      = [prometheus.remote_write.cloud.receiver]
+            job_name        = "nut"
+            scrape_interval = "60s"
+          }
+        '';
+
         modules.monitoring.health.disks = [
           {
             mount = "/";
