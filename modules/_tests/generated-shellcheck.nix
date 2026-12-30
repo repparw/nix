@@ -11,10 +11,12 @@ let
     lib.isDerivation package && package ? text && package ? checkPhase && package.executable or false;
   packageRecord = source: package: {
     label = "${source}:${package.meta.mainProgram or package.name}";
-    script = pkgs.writeText "${package.meta.mainProgram or package.name}-generated.sh" ''
-      #!${pkgs.runtimeShell}
-      ${builtins.unsafeDiscardStringContext package.text}
-    '';
+    script = builtins.toFile "${package.meta.mainProgram or package.name}-generated.sh" (
+      builtins.unsafeDiscardStringContext ''
+        #!${pkgs.runtimeShell}
+        ${package.text}
+      ''
+    );
   };
   homePackageRecords = lib.concatMap (
     host:
