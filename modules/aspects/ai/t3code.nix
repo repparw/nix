@@ -25,7 +25,25 @@
       ) den.aspects.style.provides.t3code-theme)
     ];
 
-    nixos = { pkgs, ... }: {
+    nixos = { config, pkgs, ... }: {
+      sops.secrets.munitoApiKey =
+        let
+          host = config.networking.hostName;
+          sopsFile = ../../../secrets + "/${host}/munito.sops.yaml";
+        in
+        lib.mkIf
+          (
+            builtins.elem host [
+              "alpha"
+              "epsilon"
+            ]
+            && builtins.pathExists sopsFile
+          )
+          {
+            inherit sopsFile;
+            owner = config.users.users.repparw.name;
+          };
+
       nixpkgs.overlays = [
         (final: _: {
           t3code = if final.stdenv.hostPlatform.isx86_64 then final.t3code-desktop else final.t3code-cli;
@@ -208,6 +226,16 @@
           mutableSettings = true;
           settings = {
             disabled_providers = [ "opencode-go" ];
+            # A distinct ID avoids importing the built-in catalog, including paid models.
+            provider.munito-free = lib.mkIf (osConfig.sops.secrets ? munitoApiKey) {
+              npm = "@ai-sdk/openai-compatible";
+              name = "Munito (Free)";
+              options = {
+                baseURL = "https://api.eu.munito.ai/inference/v1";
+                apiKey = "{file:${osConfig.sops.secrets.munitoApiKey.path}}";
+              };
+              models."deepseek-ai/deepseek-v4.1-flash-1214".name = "DeepSeek V4.1 Flash 1214";
+            };
             permission = {
               "*" = {
                 "*" = "allow";
