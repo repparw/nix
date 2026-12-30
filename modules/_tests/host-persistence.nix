@@ -11,7 +11,12 @@ let
   alpha = hosts.alpha.config;
   alphaEnabled =
     (hosts.alpha.extendModules {
-      modules = [ { modules.persistence.enable = true; } ];
+      modules = [
+        {
+          modules.persistence.enable = true;
+          modules.persistence.files = [ "/var/alpha-test" ];
+        }
+      ];
     }).config;
   pi = hosts.pi.config;
   sameFs =
@@ -87,7 +92,9 @@ assert require "alpha persistence enabled layout"
     && lib.elem "subvol=@" alphaEnabled.fileSystems."/persist".options
     && alphaEnabled.fileSystems."/persist".neededForBoot
     && alphaEnabled.environment.persistence."/persist".enable
-    && alphaEnabled.environment.persistence."/persist".files == [ ]
+    &&
+      map (entry: entry.file) alphaEnabled.environment.persistence."/persist".files
+      == [ "/var/alpha-test" ]
     && alphaEnabled.boot.initrd.systemd.services ? check-persistence-state
     && (builtins.head alphaEnabled.swapDevices).device == "/.swap/swapfile"
     && lib.elem "/persist" alphaEnabled.services.btrfs.autoScrub.fileSystems

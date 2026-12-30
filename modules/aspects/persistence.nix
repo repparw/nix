@@ -180,7 +180,7 @@ in
             ++ cfg.directories;
             files =
               lib.optional (!cfg.mutableAccounts) "/etc/machine-id"
-              ++ lib.optional persistSeed {
+              ++ lib.optional (persistSeed && !coveredByDirectory randomSeed) {
                 file = randomSeed;
                 method = "symlink";
               }

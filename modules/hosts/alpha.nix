@@ -7,7 +7,7 @@
     includes = [
       den.aspects.locations._.home
       den.aspects.backup
-      den.aspects.alpha-persistence
+      den.aspects.persistence
       den.aspects.btrfs-maintenance
       den.aspects.logid
       den.aspects.media-stack
@@ -217,6 +217,22 @@
         virtualisation.vmVariant = {
           boot.zswap.enable = lib.mkForce false;
           boot.initrd.luks.devices = lib.mkForce { };
+        };
+
+        assertions = [
+          {
+            assertion = !config.modules.persistence.enable || config.fileSystems."/".fsType == "tmpfs";
+            message = "Alpha persistence requires the tmpfs-root layout in modules/hosts/alpha.nix.";
+          }
+        ];
+
+        modules.persistence = {
+          mutableAccounts = true;
+          directories = [
+            "/var/lib"
+            "/var/log"
+            "/git"
+          ];
         };
 
         fileSystems = lib.mkMerge [
