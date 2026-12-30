@@ -234,7 +234,14 @@
                 baseURL = "https://api.eu.munito.ai/inference/v1";
                 apiKey = "{file:${osConfig.sops.secrets.munitoApiKey.path}}";
               };
-              models."deepseek-ai/deepseek-v4.1-flash-1214".name = "DeepSeek V4.1 Flash 1214";
+              models."deepseek-ai/deepseek-v4.1-flash-1214" = {
+                name = "DeepSeek V4.1 Flash 1214";
+                # Free tier counts prompt and completion together.
+                limit = {
+                  context = 256000;
+                  output = 8192;
+                };
+              };
             };
             permission = {
               "*" = {
@@ -244,6 +251,27 @@
                 "*" = "ask";
               };
             };
+          };
+        };
+
+        # Use with OPENCODE_CONFIG and --standalone for Munito-only tasks.
+        # Applying this policy globally would block the other specialists.
+        xdg.configFile."opencode/munito-only.json" = lib.mkIf (osConfig.sops.secrets ? munitoApiKey) {
+          text = builtins.toJSON {
+            model = "munito-free/deepseek-ai/deepseek-v4.1-flash-1214";
+            provider = { inherit (config.programs.opencode.settings.provider) munito-free; };
+            policies = [
+              {
+                action = "provider.use";
+                resource = "*";
+                effect = "deny";
+              }
+              {
+                action = "provider.use";
+                resource = "munito-free";
+                effect = "allow";
+              }
+            ];
           };
         };
 
