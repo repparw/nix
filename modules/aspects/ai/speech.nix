@@ -10,8 +10,6 @@
       {
         services.speechd = {
           enable = true;
-          # Keep Heart as the only advertised voice while Chromium loads its voice list.
-          # Speech Dispatcher still routes Spanish to its built-in eSpeak NG fallback.
           config = ''
             Include "${defaults}/speechd.conf"
             AudioOutputMethod "pipewire"
