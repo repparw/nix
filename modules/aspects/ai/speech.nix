@@ -14,11 +14,10 @@
             Include "${defaults}/speechd.conf"
             AudioOutputMethod "pipewire"
             AddModule "heart" "${heart}/libexec/sd_heart" "kokoro-heart.conf"
-            AddModule "espeak-ng" "sd_espeak-ng" "espeak-ng.conf"
             DefaultModule heart
             DefaultVolume 0
             LanguageDefaultModule "en" "heart"
-            LanguageDefaultModule "es" "espeak-ng"
+            LanguageDefaultModule "es" "espeak-ng-fallback"
           '';
           modules.kokoro-heart = ''
             HeartModelDir "${heart.model}"
