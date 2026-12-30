@@ -205,3 +205,11 @@ test('manual dispatch extra builds are validated JSON with a runner allowlist', 
     '[{"name":"dup","runner":"ubuntu-24.04","command":"true"},{"name":"dup","runner":"ubuntu-24.04-arm","command":"true"}]',
   ]) assert.throws(() => parseExtraBuilds(raw), Error, raw);
 });
+
+test('cached nix-setup extends tarball-ttl while lock-update opts out', () => {
+  const action = readFileSync(join(root, '.github/actions/nix-setup/action.yml'), 'utf8');
+  const extraConf = action.match(/^        extra-conf: \|\n((?:          .*\n)+)/m)?.[1] ?? '';
+  assert.match(extraConf, /\$\{\{\s*inputs\.cache-inputs == 'true' && 'tarball-ttl = 604800' \|\| ''\s*\}\}/);
+  const lockUpdate = readFileSync(join(root, '.github/workflows/lock-update.yml'), 'utf8');
+  assert.match(lockUpdate, /uses:\s*\.\/\.github\/actions\/nix-setup\n\s+with:\n\s+cache-inputs:\s*'false'/);
+});
