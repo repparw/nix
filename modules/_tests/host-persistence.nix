@@ -12,10 +12,8 @@ let
   alphaEnabled =
     (hosts.alpha.extendModules {
       modules = [
-        {
-          modules.persistence.enable = true;
-          modules.persistence.files = [ "/var/alpha-test" ];
-        }
+        (import ../aspects/persistence.nix { inherit inputs; }).den.aspects.persistence.nixos
+        { modules.persistence.files = [ "/var/alpha-test" ]; }
       ];
     }).config;
   pi = hosts.pi.config;
@@ -42,7 +40,6 @@ let
       modules = [
         {
           fileSystems."/persist".neededForBoot = lib.mkForce false;
-          modules.persistence.enable = true;
           modules.persistence.mutableAccounts = lib.mkForce false;
           modules.persistence.directories = [
             "/var/lib/fleet-unit-state"
@@ -78,10 +75,10 @@ assert require "pi without random seed" (
   && lib.all (a: a.assertion) withExtra.assertions
 ) "aspect-declared files and directories must persist when the random seed is disabled";
 assert require "alpha persistence disabled by default" (
-  !alpha.modules.persistence.enable
-  && alpha.fileSystems."/".fsType == "btrfs"
+  alpha.fileSystems."/".fsType == "btrfs"
   && lib.elem "subvol=@persist" alpha.fileSystems."/persist".options
-  && !alpha.environment.persistence."/persist".enable
+  && !(alpha.environment ? persistence)
+  && lib.elem "/var/lib" (map (entry: entry.directory) alpha.modules.persistence.directories)
   && !(alpha.boot.initrd.systemd.services ? check-persistence-state)
   && (builtins.head alpha.swapDevices).device == "/.swap/swapfile"
   && lib.elem "/" alpha.services.btrfs.autoScrub.fileSystems

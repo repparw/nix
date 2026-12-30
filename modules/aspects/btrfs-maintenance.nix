@@ -4,25 +4,17 @@
     nixos =
       {
         config,
-        lib,
         pkgs,
         ...
       }:
       let
-        root = if config.modules.persistence.enable then "/persist" else "/";
+        root = if config.fileSystems."/".fsType == "tmpfs" then "/persist" else "/";
         hdd = "/mnt/hdd";
         minUnallocatedGiB = 10;
         metadataCriticalPercent = 97;
         globalReserveMaxConsecutive = 3;
       in
       {
-        fileSystems."/".options = lib.mkIf (!config.modules.persistence.enable) [
-          "subvol=@"
-          "noatime"
-          "compress=zstd"
-          "discard=async"
-        ];
-
         services.btrfs.autoScrub = {
           enable = true;
           fileSystems = [

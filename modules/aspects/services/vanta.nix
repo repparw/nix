@@ -34,7 +34,7 @@
       environment.systemPackages = [ pkgs.vanta-agent ];
 
       modules.persistence = {
-        files = lib.optional (!(config.modules.persistence.mutableAccounts or false)) conf;
+        files = lib.optional (!config.modules.persistence.mutableAccounts) conf;
         directories = [
           {
             directory = state;

@@ -30,7 +30,6 @@ let
       inputs.sops-nix.nixosModules.sops
     ];
     modules.persistence = {
-      enable = true;
       mutableAccounts = true;
       files = [ "/var/lib/persistence-schema-test" ];
     };
