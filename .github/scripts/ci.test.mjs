@@ -213,3 +213,15 @@ test('cached nix-setup extends tarball-ttl while lock-update opts out', () => {
   const lockUpdate = readFileSync(join(root, '.github/workflows/lock-update.yml'), 'utf8');
   assert.match(lockUpdate, /uses:\s*\.\/\.github\/actions\/nix-setup\n\s+with:\n\s+cache-inputs:\s*'false'/);
 });
+
+test('lock PRs restore the same inputs without publishing a PR cache', () => {
+  const action = readFileSync(join(root, '.github/actions/nix-setup/action.yml'), 'utf8');
+  assert.equal(action.match(/^\s*(?:-\s+)?uses:\s*['"]?actions\/cache(?:\/\w+)?@/gim)?.length, 2);
+  const caches = [...action.matchAll(/^      if: (.+)\n      uses: actions\/cache(\/restore)?@\S+.*\n      with:\n((?:        .+\n)+)/gm)];
+  assert.equal(caches.length, 2);
+  const restore = caches.find(match => match[2] === '/restore');
+  const save = caches.find(match => !match[2]);
+  assert.equal(restore[1], "inputs.cache-inputs == 'true' && github.head_ref == 'automation/flake-lock'");
+  assert.equal(save[1], "inputs.cache-inputs == 'true' && github.head_ref != 'automation/flake-lock'");
+  assert.equal(restore[3], save[3]);
+});
