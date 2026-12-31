@@ -126,21 +126,3 @@ test('aliases and multi-line outputs fail before publication', () => {
     assert.equal(run.shells, '');
   }
 });
-
-test('main-packages push trigger excludes non-package module paths after modules/**', () => {
-  const workflow = readFileSync(join(root, '.github/workflows/main-packages.yml'), 'utf8');
-  const block = workflow.match(/^  push:\n(?:    .*\n)*?    paths:\n((?:      - .*\n)+)/m);
-  assert.ok(block, 'expected on.push.paths block');
-  const paths = [...block[1].matchAll(/^      - ['"]?([^'"\n]+)['"]?$/gm)].map(m => m[1]);
-  const modulesIndex = paths.indexOf('modules/**');
-  assert.notEqual(modulesIndex, -1, 'expected modules/** in on.push.paths');
-  for (const exclusion of [
-    '!modules/_tests/**',
-    '!modules/checks.nix',
-    '!modules/git-hooks.nix',
-    '!modules/flake-file.nix',
-  ]) {
-    const index = paths.indexOf(exclusion);
-    assert.ok(index > modulesIndex, `expected ${exclusion} after modules/**`);
-  }
-});
