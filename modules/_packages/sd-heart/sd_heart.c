@@ -208,4 +208,5 @@ const TtsEngine tts_engine = {
   .max_piece = 180, .config = configure, .init = init, .load = load,
   .unload = unload, .speak = speak, .text_profile = profile,
   .close = cleanup, .cancel = cancel, .sonic_pitch = TRUE,
+  .trim_lead = TRUE,
 };

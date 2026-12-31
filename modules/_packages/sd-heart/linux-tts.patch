@@ -1,8 +1,24 @@
 diff --git a/common/tts-module.c b/common/tts-module.c
-index 5d3d988..d5dad79 100644
+index 5d3d988..a3f3c0a 100644
 --- a/common/tts-module.c
 +++ b/common/tts-module.c
-@@ -1652,6 +1652,8 @@ speed_up (const gint16 *in, gsize n, int sample_rate, double factor, gsize *out_
+@@ -57,6 +57,7 @@
+ #include <sonic.h>
+ #endif
+
++#include "lead-in.h"
+ #include "tts-config.h"
+ #include "tts-copy.h"
+ #include "tts-module.h"
+@@ -123,6 +124,7 @@ typedef struct
+   gint state;             /* RUN, STOP, PAUSE (atomic) */
+   /* 701 / the final event sent; guarded by module_stdout_mutex */
+   gboolean began, finished;
++  bool audio_started;      /* worker only */
+ } Msg;
+
+ static GMutex q_lock;
+@@ -1652,6 +1654,8 @@ speed_up (const gint16 *in, gsize n, int sample_rate, double factor, gsize *out_
    if (st == NULL)
      return NULL;
    sonicSetSpeed (st, (float) factor);
@@ -11,7 +27,7 @@ index 5d3d988..d5dad79 100644
    for (gsize i = 0; i < n; i += 1 << 20)
      sonicWriteShortToStream (st, (short *) in + i, (int) MIN (n - i, (gsize) 1 << 20));
    sonicFlushStream (st);
-@@ -1771,7 +1773,8 @@ tts_audio_s16 (const gint16 *samples, gsize n, int sample_rate)
+@@ -1771,10 +1775,13 @@ tts_audio_s16 (const gint16 *samples, gsize n, int sample_rate)
        double done = piece_model_speed > 0 ? piece_model_speed : tts_model_speed (&current->s);
        double factor = total_speed (current->s.rate) / done;
        gsize m;
@@ -21,7 +37,21 @@ index 5d3d988..d5dad79 100644
          samples = scaled, n = m;
      }
  #endif
-@@ -2271,6 +2274,8 @@ stop_all (int how)
++  gsize skip = current && E->trim_lead
++               ? heart_leading_skip (&current->audio_started, samples, n, sample_rate) : 0;
+   if (volume != 0)
+     {
+       /* below 0 quieter, down to silence */
+@@ -1784,7 +1791,7 @@ tts_audio_s16 (const gint16 *samples, gsize n, int sample_rate)
+         v[i] = volume < 0 ? (gint16) (samples[i] * gain) : louder (samples[i], gain);
+       samples = scaled = v;
+     }
+-  for (gsize i = 0; i < n; i += chunk)
++  for (gsize i = skip; i < n; i += chunk)
+     {
+       gsize k = MIN (chunk, n - i);
+       if (!send_chunk (samples + i, k, sample_rate))
+@@ -2271,6 +2278,8 @@ stop_all (int how)
          g_atomic_int_set (&current->state, STOP);
        else
          g_atomic_int_compare_and_exchange (&current->state, RUN, how);
@@ -31,16 +61,17 @@ index 5d3d988..d5dad79 100644
        if (current->began)
          finish_locked (current);
 diff --git a/common/tts-module.h b/common/tts-module.h
-index 157c142..60c2a1b 100644
+index 157c142..4452c6b 100644
 --- a/common/tts-module.h
 +++ b/common/tts-module.h
-@@ -152,6 +152,10 @@ typedef struct
+@@ -152,6 +152,11 @@ typedef struct
     * the provider, a plugin's version (newly allocated); may be NULL.  The
     * program and the libraries it runs are taken into account anyway. */
    gchar *(*probe_salt) (void);
 +  /* Called under q_lock after marking the current request stopped. Must not
 +   * wait for the worker or call back into the module. */
 +  void (*cancel) (void);
++  gboolean trim_lead;
 +  gboolean sonic_pitch;       /* the engine has no pitch control of its own */
  } TtsEngine;
 
@@ -156,7 +187,7 @@ index 5a75032..af7a005 100644
                      # the dummy's samples are all 0x7d0a (a newline and the
                      # escape byte); volume and rate change them
                      same = REAL or data == b"\x0a\x7d" * (len(data) // 2)
-@@ -1047,6 +1049,43 @@ def r_char_key(m):
+@@ -1047,6 +1049,44 @@ def r_char_key(m):
          check(n > 1000, "%s %r: %d samples" % (kind, text, n))
 
 
@@ -186,6 +217,7 @@ index 5a75032..af7a005 100644
 +        return memoryview(bytes(m.pcm)).cast("h")
 +
 +    normal = samples()
++    check(any(normal[:481]), "excess leading silence after STOP")
 +    check(len(samples(rate=50)) < len(normal) * .7, "rate ignored")
 +    pitched = samples(pitch=25)
 +    check(.95 < len(pitched) / len(normal) < 1.05 and pitched != normal, "pitch")
@@ -200,7 +232,7 @@ index 5a75032..af7a005 100644
  REAL_TESTS = [(r_speak, ""), (r_rate, ""), (r_char_key, ""), (r_stop_during_load, ""), (r_stop_speak, ""),
                (r_quit_during_load, ""), (t_quit, ""), (t_eof_during_speech, "")]
 
-@@ -1054,7 +1093,10 @@ REAL_TESTS = [(r_speak, ""), (r_rate, ""), (r_char_key, ""), (r_stop_during_load
+@@ -1054,7 +1094,10 @@ REAL_TESTS = [(r_speak, ""), (r_rate, ""), (r_char_key, ""), (r_stop_during_load
  def main():
      want = WANT
      failed = 0

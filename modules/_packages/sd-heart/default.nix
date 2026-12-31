@@ -63,6 +63,7 @@ stdenv.mkDerivation {
   patches = [ ./linux-tts.patch ];
   postPatch = ''
     mkdir heart
+    cp ${./lead-in.h} common/lead-in.h
     cp -r ${./src} heart/src
     cp ${./sd_heart.c} heart/sd_heart.c
     cp ${./Cargo.toml} heart/Cargo.toml
@@ -100,6 +101,8 @@ stdenv.mkDerivation {
   '';
   doInstallCheck = true;
   installCheckPhase = ''
+    "$CC" -I../common ${./test-lead-in.c} -o test-lead-in
+    ./test-lead-in
     env -u LD_LIBRARY_PATH python3 ../tests/module-protocol.py --real "$out/libexec/sd_heart" "HeartModelDir ${model}" heart
   '';
   passthru = { inherit model; };
