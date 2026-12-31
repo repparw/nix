@@ -1,0 +1,86 @@
+--- a/crates/nh-clean/src/clean.rs
++++ b/crates/nh-clean/src/clean.rs
+@@ -658,6 +658,17 @@
+     }
+   }
+
++  if profile == Path::new("/nix/var/nix/profiles/system") && !delete_current {
++    protect_system(
++      &mut result,
++      selected.as_deref().context("Missing system profile")?,
++      keep,
++      Path::new("/run/booted-system"),
++      Path::new("/nix/var/nix/gcroots/persistent"),
++    )?;
++    return Ok(result);
++  }
++
+   for (_, tbr) in result.iter_mut().rev().take(keep as _) {
+     *tbr = false;
+   }
+@@ -666,6 +677,35 @@
+   Ok(result)
+ }
+
++fn protect_system(
++  generations: &mut GenerationsTagged,
++  selected: &Path,
++  keep: u32,
++  booted: &Path,
++  pins: &Path,
++) -> Result<()> {
++  let mut protected = vec![booted.canonicalize()?];
++  if pins.try_exists()? {
++    for pin in pins.read_dir()? {
++      protected.push(pin?.path().canonicalize()?);
++    }
++  }
++
++  let current = generations.keys()
++    .find(|g| g.path.file_name() == selected.file_name())
++    .context("Unknown system generation")?.number;
++  let mut previous = keep.saturating_sub(1);
++  for (generation, remove) in generations.iter_mut().rev() {
++    if generation.number < current && previous > 0 {
++      previous -= 1;
++      *remove = false;
++    } else if protected.contains(&generation.path.canonicalize()?) {
++      *remove = false;
++    }
++  }
++  Ok(())
++}
++
+ fn is_nix_store_direct_child(path: &Path) -> bool {
+   path
+     .strip_prefix("/nix/store")
+@@ -723,6 +763,29 @@
+   use super::*;
+
+   #[test]
++  fn system_recovery_links_survive_cleanup() {
++    let dir = tempfile::tempdir().unwrap();
++    let root = dir.path();
++    for n in [1, 2, 3, 5, 6, 7, 8] {
++      let target = root.join(format!("store-{n}"));
++      fs::create_dir(&target).unwrap();
++      symlink(target, root.join(format!("system-{n}-link"))).unwrap();
++    }
++    let profile = root.join("system");
++    symlink("system-7-link", &profile).unwrap();
++    let pins = root.join("persistent");
++    fs::create_dir(&pins).unwrap();
++    symlink(root.join("store-2"), pins.join("recovery")).unwrap();
++    let mut generations = profile_generations(&profile).unwrap();
++    let selected = profile.read_link().unwrap();
++    protect_system(&mut generations, &selected, 3, &root.join("store-1"), &pins).unwrap();
++    remove_tagged_generations(&profile, &generations, false).unwrap();
++    let kept: Vec<_> = profile_generations(&profile).unwrap()
++      .keys().map(|g| g.number).collect();
++    assert_eq!(kept, [1, 2, 5, 6, 7]);
++  }
++
++  #[test]
+   fn cleaning_rolled_back_profile_requires_opt_in_to_delete_selected() {
+     let dir = tempfile::tempdir().expect("tempdir");
+     let profile = dir.path().join("profile");
