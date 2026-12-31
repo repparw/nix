@@ -2,22 +2,19 @@
 {
   den.aspects.btrfs-maintenance = {
     nixos =
-      { pkgs, ... }:
+      {
+        config,
+        pkgs,
+        ...
+      }:
       let
-        root = "/";
+        root = if config.fileSystems."/".fsType == "tmpfs" then "/persist" else "/";
         hdd = "/mnt/hdd";
         minUnallocatedGiB = 10;
         metadataCriticalPercent = 97;
         globalReserveMaxConsecutive = 3;
       in
       {
-        fileSystems.${root}.options = [
-          "subvol=@"
-          "noatime"
-          "compress=zstd"
-          "discard=async"
-        ];
-
         services.btrfs.autoScrub = {
           enable = true;
           fileSystems = [

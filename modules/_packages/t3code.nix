@@ -105,6 +105,7 @@ rec {
       hash = "sha512-${deb.sha512}";
     };
     nativeBuildInputs = common.nativeBuildInputs ++ [
+      pkgs.desktop-file-utils
       pkgs.dpkg
       pkgs.wrapGAppsHook3
     ];
@@ -149,6 +150,11 @@ rec {
       mkdir -p "$out"/{bin,libexec,share}
       mv opt/T3*/ "$out/libexec/t3code"
       mv usr/share/icons "$out/share/"
+      desktop-file-install --dir="$out/share/applications" \
+        --set-key=Exec --set-value="t3code-desktop-connect %U" \
+        --set-key=StartupNotify --set-value=true \
+        --remove-mime-type=x-scheme-handler/t3code-dev \
+        usr/share/applications/t3code.desktop
       # Home Manager starts the server from the selected desktop package.
       ln -s ${lib.getExe t3code-cli} "$out/bin/t3"
       runHook postInstall
@@ -160,6 +166,10 @@ rec {
         --set T3CODE_DISABLE_AUTO_UPDATE true \
         --set-default T3CODE_DESKTOP_LAUNCHER_PATH "$out/bin/t3code-desktop" \
         ${wrapperArgs}
+      makeShellWrapper "$out/bin/t3code-desktop" "$out/bin/t3code-desktop-connect" \
+        --run 'export CODEX_HOME="''${XDG_CONFIG_HOME:-$HOME/.config}/codex"' \
+        --run 'export T3CODE_DESKTOP_LAUNCHER_PATH="$0"' \
+        --add-flags --enable-speech-dispatcher
     '';
     installCheckPhase = ''
       export HOME="$TMPDIR"

@@ -315,6 +315,13 @@ class WorkTimerTests(unittest.TestCase):
         )
         self.assertFalse(timer.all_outputs_off("{}"))
 
+    def test_idle_mic_skips_source_lookup(self):
+        with patch.object(timer, "run", return_value="[]") as run:
+            self.assertFalse(timer.mic_active())
+            run.assert_called_once_with(
+                ["pactl", "-f", "json", "list", "source-outputs"]
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

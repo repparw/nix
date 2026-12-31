@@ -191,16 +191,21 @@ def prepare(source, runtime, required):
 
 def verify(source, runtime, listing):
     # A live rescan misses databases removed between upload and promotion.
-    staged = runtime / "services"
-    missing = {path for path in staged.rglob("*") if path.is_file()}
+    def sizes(directory):
+        return {
+            path: path.stat().st_size for path in directory.rglob("*") if path.is_file()
+        }
+
+    missing = sizes(runtime / "services")
     if not missing:
         raise ValueError("no staged SQLite databases")
+    missing.update(sizes(runtime / "home"))
     for node in map(json.loads, listing):
         if node.get("type") != "file":
             continue
         path = Path(node["path"])
-        if path in missing:
-            missing.remove(path)
+        if missing.get(path) == node.get("size", 0):
+            del missing[path]
         elif path.is_relative_to(source):
             with os.fdopen(secure_open(path, os.O_RDONLY), "rb") as file:
                 if os.fstat(file.fileno()).st_ino != node["inode"]:
@@ -208,7 +213,9 @@ def verify(source, runtime, listing):
                 if file.read(len(SQLITE_HEADER)) == SQLITE_HEADER:
                     raise ValueError(f"unstaged SQLite database: {path}")
     if missing:
-        raise ValueError(f"missing archived SQLite databases: {sorted(missing)}")
+        raise ValueError(
+            f"missing archived SQLite databases or size mismatch: {sorted(missing)}"
+        )
 
 
 if __name__ == "__main__":

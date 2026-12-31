@@ -24,6 +24,12 @@ capture() {
     if [[ $INVOCATION_ID == malformed ]]; then echo '{"status":"complete"}' >>report.json; fi
     local placeholder="\${INVOCATION_ID}"
     restic backup --host pi --time "$time" "${PENDING_TAG/$placeholder/$INVOCATION_ID}" data report.json "$@"
+    if [[ $INVOCATION_ID == first ]]; then
+        cp report.json saved
+        echo >>report.json
+        reject bash -e "$POST_BACKUP"
+        mv saved report.json
+    fi
     if [[ $command == true ]]; then bash -e "$POST_BACKUP"; else reject bash -e "$POST_BACKUP"; fi
 }
 check_stamp() { test "$(cat pi)" = "$(date -d "$yesterday $1" +%s)"; }

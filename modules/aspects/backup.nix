@@ -59,14 +59,16 @@
           postStart = ''
             ${lib.getExe pkgs.jq} -es 'length == 1 and .[0].status == "complete"' ${exportReport} >/dev/null
             # Exit 3 can leave a snapshot. Only promote this successful invocation.
-            run="run-''${INVOCATION_ID:?}"
             set -o pipefail
+            pending="fleet-incomplete,run-''${INVOCATION_ID:?}"
+            id=$(${resticCommand} snapshots --json --tag "$pending" | ${lib.getExe pkgs.jq} -er 'select(length == 1) | .[0].id')
+            ${resticCommand} dump "$id" ${exportReport} | ${pkgs.diffutils}/bin/cmp - ${exportReport}
             ${lib.optionalString (exports ? services) ''
-              ${resticCommand} ls --json --recursive --tag "fleet-incomplete,$run" latest \
-                ${serviceHome} "$RUNTIME_DIRECTORY/services" \
+              ${resticCommand} ls --json --recursive "$id" \
+                ${serviceHome} "$RUNTIME_DIRECTORY" \
                 | ${lib.getExe pkgs.python3} -P ${../scripts/backup}/backup_tree.py ${serviceHome} --verify
             ''}
-            ${resticCommand} tag --json --tag "fleet-incomplete,$run" --remove "fleet-incomplete,$run" --add fleet-complete \
+            ${resticCommand} tag --json --remove "$pending" --add fleet-complete "$id" \
               | ${lib.getExe pkgs.jq} -es 'last | select(.changed_snapshots == 1)' >/dev/null
             # Failed runs have unique tags. Rotate them separately from verified history.
             ${resticCommand} forget --prune --tag fleet-incomplete --group-by host --keep-last 3 --keep-tag pre-migration

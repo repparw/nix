@@ -30,14 +30,8 @@ let
       inputs.sops-nix.nixosModules.sops
     ];
     modules.persistence = {
-      enable = true;
       mutableAccounts = true;
-      files = [
-        {
-          file = "/var/lib/persistence-schema-test";
-          method = "symlink";
-        }
-      ];
+      files = [ "/var/lib/persistence-schema-test" ];
     };
     virtualisation.diskImage = null;
     virtualisation.memorySize = 1024;
@@ -184,10 +178,14 @@ let
         machine.wait_for_unit("multi-user.target")
         machine.succeed("getent shadow repparw | cut -d: -f2 > /run/actual-password; cmp -s /persist/expected-password /run/actual-password")
         machine.succeed("test -s /run/secrets-for-users/bootstrap; test -e /var/lib/auto-update/PAUSE")
+  '';
 
+  identity = ''
     with subtest("A missing age identity stops activation even when the SSH host key is present"):
         check_offline_recovery("/etc/sops/age/keys.txt", "Missing or unsafe persistent SOPS identity")
+  '';
 
+  readiness = ''
     with subtest("An unprepared volume fails before activation and can be rescued offline"):
         check_offline_recovery("/.host-persistence-ready", "Persistence state is not prepared for this host")
   '';
@@ -202,5 +200,6 @@ let
 in
 pkgs.linkFarm "host-persistence-vm" {
   boot = run "boot" boot;
-  recovery = run "recovery" recovery;
+  identity = run "identity" (recovery + identity);
+  readiness = run "readiness" (recovery + readiness);
 }

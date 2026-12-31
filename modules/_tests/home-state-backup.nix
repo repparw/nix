@@ -35,6 +35,8 @@ let
       test ! -e "$restored/Projects/nixpkgs/untracked"
       db="$restored/.t3/userdata/statev2.sqlite"
       ${lib.optionalString (host == "epsilon") ''
+        test ! -e "$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite-wal"
+        test ! -e "$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite-shm"
         test ! -e "$db"
         test ! -e "$db-wal"
         db="restored-epsilon$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite"

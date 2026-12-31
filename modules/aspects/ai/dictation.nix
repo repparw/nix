@@ -112,7 +112,12 @@ in
       };
   };
 
-  perSystem = { pkgs, ... }: {
+  perSystem = { pkgs, system, ... }: {
+    # The installed binary's closure omits the vendor tree shared by source-only Hex updates.
+    packages = pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+      hex-cargo-deps = inputs.anomaly-hex.packages.${system}.hex.cargoDeps;
+    };
+
     checks.hex-annotate-t3 = pkgs.runCommandLocal "hex-annotate-t3-tests" { } ''
       cd ${./hex-annotate}
       ${pythonFor pkgs}/bin/python -B -m unittest discover -v

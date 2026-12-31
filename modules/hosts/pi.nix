@@ -46,7 +46,10 @@
             crit = 93;
           }
         ];
-        modules.persistence.enable = true;
+        nix.settings = {
+          min-free = 5 * 1024 * 1024 * 1024;
+          max-free = 8 * 1024 * 1024 * 1024;
+        };
         modules.persistence.mutableAccounts = true;
 
         # RP1's Cadence GEM (macb over PCIe) silently stalls its TX ring: a
@@ -230,13 +233,10 @@
           "/home/repparw" = {
             device = "/dev/disk/by-partuuid/7fd52c5b-02";
             fsType = "ext4";
-            neededForBoot = config.modules.persistence.enable;
+            neededForBoot = true;
             options = [
               "defaults"
               "noatime"
-            ]
-            ++ lib.optional (!config.modules.persistence.enable) "nofail"
-            ++ [
               # BCM2712 PCIe link training can take >90s on this board;
               # default device timeout aborted the boot first.
               "x-systemd.device-timeout=5min"

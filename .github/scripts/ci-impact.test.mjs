@@ -8,7 +8,7 @@ import { changedPaths, classifyChanges, detect } from './ci-impact.mjs';
 
 function verify(result, { vm, tofu }) {
   assert.equal(result.runPersistenceVm, vm);
-  assert.equal(result.runTofu, tofu);
+  assert.deepEqual(result.checkMatrix.include.filter(g => g.tofu).map(g => g.group), tofu ? ['lightweight'] : []);
   assert.deepEqual(result.checkMatrix.include.map(g => g.group), ['lightweight', 'configuration']);
 }
 
@@ -19,7 +19,6 @@ test('documentation-only PRs select only formatting and documentation checks', (
   for (const paths of [['docs/guide.md', 'README.md'], ['AGENTS.md'], ['.agents/skills/example/SKILL.md']]) {
     const result = classifyChanges(paths);
     assert.equal(result.runPersistenceVm, false);
-    assert.equal(result.runTofu, false);
     assert.deepEqual(result.checkMatrix.include, [{ group: 'documentation', checks: 'formatting agent-docs' }]);
   }
 });
@@ -53,8 +52,8 @@ test('infra PRs keep OpenTofu and ingress drift without evaluating the configura
   ]) {
     const impact = classifyChanges(paths);
     assert.equal(impact.runPersistenceVm, false);
-    assert.equal(impact.runTofu, true);
-    assert.deepEqual(impact.checkMatrix.include.map(g => g.group), ['lightweight']);
+    assert.deepEqual(impact.checkMatrix.include.map(g => g.group), ['lightweight', 'opentofu']);
+    assert.deepEqual(impact.checkMatrix.include.filter(g => g.tofu), [{ group: 'opentofu', tofu: true }]);
     const checks = impact.checkMatrix.include[0].checks.split(' ');
     for (const name of ['cloudflare-ingress-drift', 'formatting', 'agent-docs']) assert.ok(checks.includes(name));
   }
@@ -102,7 +101,7 @@ test('the merge diff includes both sides of renames and preserves unusual paths'
 test('a complete local diff has no GitHub comparison limit', () => {
   const docs = Array.from({ length: 301 }, (_, i) => `docs/${i}.md`);
   assert.equal(classifyChanges(docs).runPersistenceVm, false);
-  assert.equal(classifyChanges([...docs, 'infra/main.tf']).runTofu, true);
+  assert.ok(classifyChanges([...docs, 'infra/main.tf']).checkMatrix.include.some(g => g.tofu));
 });
 
 test('unavailable Git history and non-PR events run full validation', () => {

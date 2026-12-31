@@ -1,0 +1,11 @@
+[package]
+name = "heart-ipa"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+espeak-ng = { version = "=0.1.2", default-features = false }

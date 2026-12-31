@@ -24,7 +24,6 @@ jobs:
       extra_builds: ${{ steps.plan.outputs.extra_builds }}
       check_matrix: ${{ steps.impact.outputs.check_matrix }}
       run_persistence_vm: ${{ steps.impact.outputs.run_persistence_vm }}
-      run_tofu: ${{ steps.impact.outputs.run_tofu }}
     steps:
       - name: Verify requested revision
         if: inputs.expected_sha != ''
@@ -82,25 +81,29 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
+        if: matrix.group != 'opentofu'
+        with:
+          cache-scope: checks-${{ matrix.group }}
       - name: Run attributed checks
+        if: matrix.group != 'opentofu'
         env:
           CI_CHECKS: ${{ matrix.checks }}
         run: bash .github/scripts/run-checks.sh
       - name: Set up OpenTofu
-        if: matrix.group == 'lightweight' && needs.changes.outputs.run_tofu == 'true'
+        if: matrix.tofu
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_version: '1.13.12'
           tofu_wrapper: false
           github_token: ${{ github.token }}
       - name: Cache OpenTofu providers
-        if: matrix.group == 'lightweight' && needs.changes.outputs.run_tofu == 'true'
+        if: matrix.tofu
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tofu-plugin-cache
           key: tofu-plugins-${{ runner.os }}-${{ hashFiles('infra/**/.terraform.lock.hcl') }}
       - name: Validate OpenTofu modules
-        if: matrix.group == 'lightweight' && needs.changes.outputs.run_tofu == 'true'
+        if: matrix.tofu
         env:
           TF_IN_AUTOMATION: '1'
           TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/tofu-plugin-cache
@@ -143,10 +146,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
+        with:
+          cache-scope: persistence-vm
       - name: Exercise persistence in disposable VMs
         env:
           CI_CHECKS: host-persistence-vm
-          NIX_CONFIG: max-jobs = 2
+          NIX_CONFIG: max-jobs = 3
         run: bash .github/scripts/run-checks.sh
       - name: Upload VM logs
         if: failure()
@@ -177,6 +182,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
+        with:
+          cache-scope: extra-builds-${{ matrix.name }}
       - name: Run extra build
         env:
           EXTRA_COMMAND: ${{ matrix.command }}

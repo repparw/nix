@@ -120,7 +120,7 @@ class ServicesExport(unittest.TestCase):
             "--recursive",
             snapshot,
             self.source,
-            self.state / "services",
+            self.state,
         )
         export.verify(self.source, self.state, listing.splitlines())
 
@@ -172,6 +172,16 @@ class ServicesExport(unittest.TestCase):
             self.database.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             snapshot = self.upload()
             self.verify(snapshot)
+            home = self.state / "home"
+            home.mkdir()
+            staged = home / "state.sqlite"
+            staged.touch()
+            with self.assertRaisesRegex(ValueError, "home/state.sqlite"):
+                self.verify(snapshot)
+            staged.unlink()
+            (self.state / "services" / db).write_bytes(b"wrong size")
+            with self.assertRaisesRegex(ValueError, "size mismatch"):
+                self.verify(snapshot)
         self.database.close()
         shutil.rmtree(self.source)
         shutil.rmtree(self.state)
