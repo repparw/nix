@@ -1,0 +1,7 @@
+{
+  "extra-substituters": ["https://repparw.cachix.org", "https://nix-community.cachix.org"],
+  "extra-trusted-public-keys": [
+    "repparw.cachix.org-1:QMnZnrTTNgO9m8cewBLWaPK9bLyvSI2GrLpzOpbJVrw=",
+    "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
+  ]
+}

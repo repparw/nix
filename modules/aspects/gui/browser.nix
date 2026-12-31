@@ -70,6 +70,8 @@ in
 
   den.aspects.gui.provides.browser = {
     nixos = {
+      nix.settings = lib.importJSON ./helium-cache.json;
+
       nixpkgs.overlays = [
         inputs.firefox-addons.overlays.default
         (final: prev: {
