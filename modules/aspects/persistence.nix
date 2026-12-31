@@ -28,58 +28,24 @@ let
           };
         }
       );
-      fileType = lib.types.coercedTo lib.types.str (file: { inherit file; }) (
-        lib.types.submodule {
-          options = {
-            file = lib.mkOption {
-              type = lib.types.str;
-              description = "Absolute path of the file to persist.";
-            };
-            method = lib.mkOption {
-              type = lib.types.enum [
-                "auto"
-                "symlink"
-              ];
-              default = "auto";
-              description = "Linking method passed to impermanence.";
-            };
-            parentDirectory = lib.mkOption {
-              type = lib.types.nullOr (
-                lib.types.submodule {
-                  options = {
-                    user = lib.mkOption {
-                      type = lib.types.str;
-                      default = "root";
-                    };
-                    group = lib.mkOption {
-                      type = lib.types.nullOr lib.types.str;
-                      default = "root";
-                    };
-                    mode = lib.mkOption {
-                      type = lib.types.str;
-                      default = "0755";
-                    };
-                  };
-                }
-              );
-              default = null;
-              description = "Optional permissions for the parent directory of the persisted file.";
-            };
-          };
-        }
-      );
     in
     {
       key = "modules/aspects/persistence.nix#schema";
 
       options.modules.persistence = {
+        mutableAccounts = lib.mkEnableOption "whole-/etc persistence for mutable account files";
+        persistRandomSeed = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Whether to persist /var/lib/systemd/random-seed when root and /persist are on separate filesystems.";
+        };
         directories = lib.mkOption {
           type = lib.types.listOf directoryType;
           default = [ ];
           description = "Directories declared by aspects or hosts to persist when host persistence is enabled.";
         };
         files = lib.mkOption {
-          type = lib.types.listOf fileType;
+          type = lib.types.listOf lib.types.str;
           default = [ ];
           description = "Files declared by aspects or hosts to persist when host persistence is enabled.";
         };
@@ -106,17 +72,7 @@ in
         cfg = config.modules.persistence;
         randomSeed = "/var/lib/systemd/random-seed";
         persistSeed =
-          cfg.enable
-          && cfg.persistRandomSeed
-          && config.fileSystems."/".device != config.fileSystems."/persist".device;
-        toImpermanenceFile =
-          entry:
-          {
-            inherit (entry) file method;
-          }
-          // lib.optionalAttrs (entry.parentDirectory != null) {
-            inherit (entry) parentDirectory;
-          };
+          cfg.persistRandomSeed && config.fileSystems."/".device != config.fileSystems."/persist".device;
         persistence = config.environment.persistence."/persist";
         directories = map (entry: entry.directory) persistence.directories;
         files = map (entry: entry.file) persistence.files;
@@ -141,22 +97,14 @@ in
           (inputs.impermanence + "/nixos.nix")
         ];
 
-        options.modules.persistence.enable = lib.mkEnableOption "the prepared host persistence mounts";
-        options.modules.persistence.mutableAccounts = lib.mkEnableOption "whole-/etc persistence for mutable account files";
-        options.modules.persistence.persistRandomSeed = lib.mkOption {
-          type = lib.types.bool;
-          default = true;
-          description = "Whether to persist /var/lib/systemd/random-seed when root and /persist are on separate filesystems.";
-        };
-
         config = {
           assertions = [
             {
-              assertion = !cfg.enable || (config.fileSystems."/persist".neededForBoot or false);
+              assertion = config.fileSystems."/persist".neededForBoot or false;
               message = "Host persistence requires a migrated /persist filesystem with neededForBoot = true; see docs/runbooks/host-persistence.md.";
             }
             {
-              assertion = !cfg.enable || !config.users.mutableUsers || cfg.mutableAccounts;
+              assertion = !config.users.mutableUsers || cfg.mutableAccounts;
               message = "Mutable passwords require modules.persistence.mutableAccounts = true, which retains all of /etc. Review this explicit tradeoff before enabling persistence.";
             }
             {
@@ -168,8 +116,7 @@ in
               message = "Persisted files conflict with persisted directories: ${lib.concatStringsSep ", " coveredFiles}";
             }
             {
-              assertion =
-                !cfg.enable || persistSeed || !(lib.elem randomSeed files || coveredByDirectory randomSeed);
+              assertion = persistSeed || !(lib.elem randomSeed files || coveredByDirectory randomSeed);
               message = "Cannot persist ${randomSeed} when random seed persistence is disabled.";
             }
             {
@@ -183,7 +130,6 @@ in
           ];
 
           environment.persistence."/persist" = {
-            enable = cfg.enable;
             hideMounts = true;
             directories = [
               # passwd/PAM and NixOS atomically replace account files. Individual
@@ -228,16 +174,16 @@ in
             ++ cfg.directories;
             files =
               lib.optional (!cfg.mutableAccounts) "/etc/machine-id"
-              ++ lib.optional persistSeed {
+              ++ lib.optional (persistSeed && !coveredByDirectory randomSeed) {
                 file = randomSeed;
                 method = "symlink";
               }
-              ++ map toImpermanenceFile cfg.files;
+              ++ cfg.files;
           };
 
-          sops.age.keyFile = lib.mkIf cfg.enable "/persist/etc/sops/age/keys.txt";
-          fileSystems."/".neededForBoot = lib.mkIf cfg.enable true;
-          boot.initrd.systemd.services.check-persistence-state = lib.mkIf cfg.enable {
+          sops.age.keyFile = "/persist/etc/sops/age/keys.txt";
+          fileSystems."/".neededForBoot = true;
+          boot.initrd.systemd.services.check-persistence-state = {
             requiredBy = [ "initrd-nixos-activation.service" ];
             before = [ "initrd-nixos-activation.service" ];
             after = [ "sysroot-persist.mount" ];
@@ -261,7 +207,7 @@ in
               fi
             '';
           };
-          boot.initrd.systemd.services.initrd-nixos-activation = lib.mkIf cfg.enable {
+          boot.initrd.systemd.services.initrd-nixos-activation = {
             requires = [
               "sysroot-var-lib-nixos.mount"
             ]

@@ -2,10 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { changedPaths } from './ci-impact.mjs';
 
-// Caller-side policy for generic extra builds. revision-validation only
-// executes the JSON this planner emits; automation branch names and the
-// native package attributes are translated here, not in the reusable workflow.
 const runners = new Set(['ubuntu-24.04', 'ubuntu-24.04-arm']);
 
 // Build the fleet's selected, patched Hermes derivations natively on each
@@ -57,7 +55,8 @@ export function parseExtraBuilds(raw) {
 export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged = () => false, paths = [] } = {}) {
   if (eventName === 'workflow_dispatch') return parseExtraBuilds(extraBuilds);
   if (eventName !== 'pull_request') return [];
-  const builds = inputChanged('hermes-agent') ? [...hermesBuilds] : [];
+  const hermesChanged = inputChanged('hermes-agent') || paths.includes('modules/_packages/hermes-agent.nix');
+  const builds = hermesChanged ? [...hermesBuilds] : [];
   if (inputChanged('anomaly-hex')) {
     builds.push({
       name: 'hex-alpha',
@@ -87,9 +86,12 @@ export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged 
       name: 'alpha-packages',
       runner: 'ubuntu-24.04',
       command: 'nix build --no-link --print-build-logs --no-update-lock-file ' +
-        '.#nixosConfigurations.alpha.pkgs.tasks-org .#nixosConfigurations.alpha.config.modules.vanta.package .#nixosConfigurations.alpha.pkgs.wpaperd',
+        '.#nixosConfigurations.alpha.pkgs.tasks-org .#nixosConfigurations.alpha.pkgs.vanta-agent .#nixosConfigurations.alpha.pkgs.wpaperd .#opencode-browse',
     });
     arm.push('.#nixosConfigurations.epsilon.config.containers.glance.config.services.glance.package');
+  }
+  if (packagesChanged || inputChanged('freepackages') || paths.includes('modules/_packages/freepackages.nix') || paths.includes('modules/aspects/services/archisteamfarm.nix')) {
+    arm.push('.#packages.aarch64-linux.freepackages');
   }
   if (packagesChanged || inputChanged('home-manager') || paths.some(path => path.startsWith('modules/aspects/ai/'))) {
     arm.push('.#checks.aarch64-linux.t3code-mcp');
@@ -108,7 +110,7 @@ export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged 
 
 function changesInMerge(headRef) {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
-  const paths = git('diff', '--name-only', 'HEAD^1', 'HEAD').trim().split('\n');
+  const paths = changedPaths();
   if (headRef === 'automation/flake-lock' && (paths.length !== 1 || paths[0] !== 'flake.lock')) {
     throw new Error('The lock updater may only change flake.lock');
   }

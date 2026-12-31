@@ -3,6 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import DEFAULT, patch
 from urllib.error import HTTPError
@@ -15,6 +16,10 @@ source = (
 spec = importlib.util.spec_from_file_location("work_timer", source)
 timer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(timer)
+
+
+def at(hour, minute=0):
+    return datetime(2026, 12, 23, hour, minute).timestamp()
 
 
 class WorkTimerTests(unittest.TestCase):
@@ -33,6 +38,130 @@ class WorkTimerTests(unittest.TestCase):
     def tearDown(self):
         self.paths.stop()
         self.temp.cleanup()
+
+    def test_midnight_keeps_prior_work_and_first_clock_in(self):
+        s = timer.default_state(at(20))
+        for t in (at(20), at(21), at(23, 30)):
+            timer.transition(s, "work-toggle", t)
+        end = at(23, 30) + 3600
+        timer.transition(s, "work-toggle", end)
+        self.assertEqual(s["day"], "2026-12-23")
+        self.assertEqual(s["today_work_seconds"], 7200)
+        self.assertEqual(s["day_clock_in_at"], at(20))
+        self.assertTrue(s["midday_cued"])
+
+    def test_work_across_five_with_restart_and_call_deferral(self):
+        start, boundary, end = at(4, 30), at(5), at(5, 30)
+        s = timer.transition(timer.default_state(start), "work-toggle", start)
+        timer.save_state(s)
+        original = timer.LOG_PATH.read_bytes()
+        with (
+            patch.object(timer, "heartbeat"),
+            patch.object(timer.subprocess, "run") as send,
+        ):
+            send.return_value.returncode = 0
+            s = timer.daemon_step(boundary, {"status": "in-call"})
+            self.assertEqual(timer.logged_today(s, boundary), 0)
+            self.assertEqual(s["today_active_seconds"], 0)
+            s = timer.daemon_step(end, {"status": "in-call"})
+            self.assertEqual(timer.logged_today(s, end), 1800)
+            self.assertEqual(s["stretch_seconds"], 3600)
+            self.assertEqual(s["today_active_seconds"], 1800)
+            self.assertEqual(s["started_at"], start)
+            self.assertEqual(timer.LOG_PATH.read_bytes(), original)
+            send.assert_not_called()
+            timer.daemon_step(end, {"status": "present"})
+            timer.daemon_step(end, {"status": "present"})
+            send.assert_called_once()
+
+        s = timer.transition(timer.load_state(end), "work-toggle", end)
+        timer.save_state(s)
+        self.assertEqual(timer.logged_today(timer.load_state(end), end), 1800)
+        self.assert_session_split("work", start, end)
+
+    def assert_session_split(self, kind, start, end):
+        entries = [json.loads(line) for line in timer.LOG_PATH.read_text().splitlines()]
+        closed = [entry for entry in entries if entry["kind"] == kind]
+        self.assertEqual(closed, [{"at": end, "kind": kind, "duration_seconds": 3600}])
+        for point in (start, end):
+            day_start = timer.work_day_start(point)
+            self.assertEqual(timer.seconds_in_work_day(start, end, day_start), 1800)
+
+    def test_first_tick_after_restart_can_be_clock_out(self):
+        s = timer.default_state(at(3))
+        for t in (at(3), at(4), at(4, 30)):
+            timer.transition(s, "work-toggle", t)
+        timer.save_state(s)
+        end = at(5, 30)
+        s = timer.load_state(end)
+        self.assertEqual(timer.logged_today(s, end), 1800)
+        self.assertIn(
+            "elapsed 0h 30m, active 0h 30m", timer.display_status(s, end)["tooltip"]
+        )
+        timer.transition(s, "work-toggle", end)
+        self.assertEqual(s["today_work_seconds"], 1800)
+        for t in (at(6), at(7)):
+            timer.transition(s, "work-toggle", t)
+        self.assertEqual(s["today_work_seconds"], 5400)
+
+    def test_break_across_five_preserves_elapsed_and_excludes_break(self):
+        s = timer.transition(timer.default_state(at(4)), "work-toggle", at(4))
+        timer.transition(s, "break-toggle", at(4, 30))
+        timer.save_state(s)
+        end = at(5, 30)
+        s = timer.load_state(end)
+        self.assertIn("B 60m", timer.display_status(s, end)["text"])
+        timer.transition(s, "break-toggle", end)
+        self.assertEqual(timer.logged_today(s, end), 0)
+        self.assertEqual(timer.elapsed_today(s, end), 1800)
+        self.assertEqual(s["today_active_seconds"], 0)
+        self.assert_session_split("break", at(4, 30), end)
+        timer.transition(s, "work-toggle", at(6))
+        self.assertEqual(s["today_work_seconds"], 1800)
+        self.assertEqual(timer.elapsed_today(s, at(6)), 3600)
+        self.assertEqual(s["today_active_seconds"], 1800)
+
+    def test_split_workday_counts_only_work_but_cue_uses_wall_clock(self):
+        s = timer.default_state(at(8))
+        for hour in (8, 10, 11):
+            timer.transition(s, "work-toggle", at(hour))
+        timer.tick(s, at(12), "present")
+        self.assertEqual(timer.logged_today(s, at(12)), 3 * 3600)
+        self.assertTrue(s["midday_visible"])
+        for hour in (13, 16, 19):
+            timer.transition(s, "work-toggle", at(hour))
+        self.assertEqual(s["today_work_seconds"], 7 * 3600)
+        self.assertEqual(timer.elapsed_today(s, at(19)), 7 * 3600)
+        self.assertEqual(s["today_active_seconds"], 7 * 3600)
+        self.assertEqual(s["day_clock_in_at"], at(8))
+        self.assertTrue(s["midday_cued"])
+        self.assertFalse(s["midday_visible"])
+
+    def test_elapsed_includes_breaks_and_away_but_active_includes_only_work_and_calls(
+        self,
+    ):
+        s = timer.transition(timer.default_state(at(8)), "work-toggle", at(8))
+        timer.tick(s, at(8, 30), "present")
+        timer.tick(s, at(9), "away")
+        timer.tick(s, at(9, 15), "in-call")
+        timer.transition(s, "break-toggle", at(9, 15))
+        timer.save_state(s)
+        s = timer.load_state(at(9, 30))
+        self.assertIn(
+            "elapsed 1h 30m, active 0h 45m",
+            timer.display_status(s, at(9, 30))["tooltip"],
+        )
+        timer.transition(s, "work-toggle", at(9, 30))
+        timer.transition(s, "work-toggle", at(11))
+        timer.transition(s, "work-toggle", at(12))
+        self.assertEqual(
+            timer.daily_summary(s, at(12)), "elapsed 2h 30m, active 1h 45m"
+        )
+        self.assertTrue(s["midday_cued"])
+        timer.tick(s, at(5) + 86400)
+        self.assertEqual(
+            timer.daily_summary(s, at(5) + 86400), "elapsed 0h 0m, active 0h 0m"
+        )
 
     def test_timer_lifecycle_away_pause_and_logging(self):
         s = timer.transition(timer.default_state(100_000), "work-toggle", 100_000)
@@ -68,6 +197,26 @@ class WorkTimerTests(unittest.TestCase):
             ],
         )
 
+    def test_toggle_starts_when_the_lock_is_acquired(self):
+        with (
+            patch.object(sys, "argv", ["work-timer", "work-toggle"]),
+            patch.object(timer.fcntl, "flock") as lock,
+            patch.object(
+                timer.time, "time", lambda: at(8, 1) if lock.called else at(8)
+            ),
+        ):
+            timer.main()
+        self.assertEqual(timer.load_state()["started_at"], at(8, 1))
+
+    def test_delayed_probe_cannot_count_time_before_clock_in(self):
+        s = timer.transition(timer.default_state(at(5)), "work-toggle", at(5))
+        timer.tick(s, at(4, 59), "present")
+        timer.tick(s, at(5, 1), "present")
+        self.assertEqual(
+            timer.daily_summary(s, at(5, 1)), "elapsed 0h 1m, active 0h 1m"
+        )
+        self.assertEqual(s["stretch_seconds"], 60)
+
     def test_break_nudge_call_deferral_and_one_shot_notify(self):
         s = timer.default_state(100_000)
         s.update(
@@ -93,7 +242,7 @@ class WorkTimerTests(unittest.TestCase):
             self.assertEqual(send.call_args.args[0][0], "notify-send")
 
     def test_four_hour_midday_cue_is_one_time_per_day(self):
-        t0 = 100_000
+        t0 = at(10)
         s = timer.transition(timer.default_state(t0), "work-toggle", t0)
         timer.tick(s, t0 + timer.SHIFT_SECONDS)
         self.assertEqual(
@@ -165,6 +314,13 @@ class WorkTimerTests(unittest.TestCase):
             )
         )
         self.assertFalse(timer.all_outputs_off("{}"))
+
+    def test_idle_mic_skips_source_lookup(self):
+        with patch.object(timer, "run", return_value="[]") as run:
+            self.assertFalse(timer.mic_active())
+            run.assert_called_once_with(
+                ["pactl", "-f", "json", "list", "source-outputs"]
+            )
 
 
 if __name__ == "__main__":

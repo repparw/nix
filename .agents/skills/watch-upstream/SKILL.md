@@ -11,7 +11,8 @@ establish that the fix shipped.
 
 Keep each workaround in one [upstream module](../../../modules/aspects/upstream/)
 with its rationale and upstream reference. Keep permanent behavior and
-regression checks in the owning aspect.
+regression checks in the owning aspect. For a containerized service, inspect
+and override the unit inside the container.
 
 Let Nix select the fallback when possible. Check packages on `prev`, probe
 upstream options without the backport, or compare against the first release

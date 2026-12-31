@@ -1,8 +1,22 @@
 {
+  inputs,
   lib,
   ...
 }:
 {
+  flake-file.inputs.freepackages = {
+    url = "file+https://github.com/Citrinate/FreePackages/releases/latest/download/FreePackages.zip";
+    flake = false;
+  };
+
+  perSystem =
+    { pkgs, ... }:
+    {
+      packages.freepackages = pkgs.callPackage ../../_packages/freepackages.nix {
+        src = inputs.freepackages;
+      };
+    };
+
   den.aspects.nixos-services.provides.archisteamfarm = {
     service-registry = {
       name = "archisteamfarm";
@@ -18,7 +32,7 @@
       let
         cfg = config.modules.services;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
-        freepackages = pkgs.callPackage ../../_packages/freepackages.nix { };
+        freepackages = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.freepackages;
         steamPasswordPath = config.sops.secrets.steamPassword.path;
         credentialPasswordPath = "/run/credentials/archisteamfarm.service/steamPassword";
       in

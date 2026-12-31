@@ -21,45 +21,22 @@ permissions:
   contents: read
 
 concurrency:
-  # Exact SHA does not identify all required checks: isolate the manifests.
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && format('{0}-{1}-{2}', github.sha, inputs.expected_sha, inputs.extra_builds || 'none') || github.run_id) }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  # A rerun of an older push must not cancel validation of the current main.
+  group: >-
+    ci-${{ github.event_name }}-${{
+      github.event.pull_request.number ||
+      github.event_name == 'workflow_dispatch' && format('{0}-{1}-{2}', github.sha, inputs.expected_sha, inputs.extra_builds || 'none') ||
+      github.run_attempt > 1 && github.run_id ||
+      github.ref
+    }}
+  cancel-in-progress: true
 
 jobs:
-  extra-builds:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      extra_builds: ${{ steps.plan.outputs.extra_builds }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          # Compare the proposed merge with its first parent on main.
-          fetch-depth: 2
-          persist-credentials: false
-      - name: Plan extra builds
-        id: plan
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          HEAD_REF: ${{ github.head_ref }}
-          EXTRA_BUILDS_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.extra_builds || '' }}
-        run: node .github/scripts/extra-builds.mjs
-      - name: Annotate new comments and summarize test changes
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
-        timeout-minutes: 1
-        shell: bash
-        run: |
-          node --test .github/scripts/pr-feedback.test.mjs
-          git -c core.quotePath=false diff --no-prefix --no-color --no-ext-diff -U0 HEAD^1 HEAD |
-            node .github/scripts/pr-feedback.mjs
-
   validate:
-    needs: extra-builds
     uses: ./.github/workflows/revision-validation.yml
     with:
       expected_sha: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_sha || '' }}
-      extra_builds: ${{ needs.extra-builds.outputs.extra_builds }}
+      extra_builds: ${{ github.event_name == 'workflow_dispatch' && inputs.extra_builds || '[]' }}
 
   promote:
     needs: validate
@@ -75,6 +52,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          # Promotion needs commit ancestry, but only the checked-out revision needs file contents.
+          filter: blob:none
       - name: Promote validated main
         run: |
           git fetch --no-tags origin refs/heads/main

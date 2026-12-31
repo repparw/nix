@@ -21,9 +21,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      extra_builds: ${{ steps.plan.outputs.extra_builds }}
       check_matrix: ${{ steps.impact.outputs.check_matrix }}
       run_persistence_vm: ${{ steps.impact.outputs.run_persistence_vm }}
-      run_tofu: ${{ steps.impact.outputs.run_tofu }}
     steps:
       - name: Verify requested revision
         if: inputs.expected_sha != ''
@@ -32,11 +32,26 @@ jobs:
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2
           persist-credentials: false
+      - name: Plan extra builds
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          EXTRA_BUILDS_INPUT: ${{ inputs.extra_builds }}
+        run: node .github/scripts/extra-builds.mjs
+      - name: Annotate new comments and summarize test changes
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          node --test .github/scripts/pr-feedback.test.mjs
+          git -c core.quotePath=false diff --no-prefix --no-color --no-ext-diff -U0 HEAD^1 HEAD |
+            node .github/scripts/pr-feedback.mjs
       - name: Detect affected validation
         id: impact
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/ci-impact.mjs
       - name: Check SOPS file names and metadata
         run: |
@@ -66,25 +81,29 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
+        if: matrix.group != 'opentofu'
+        with:
+          cache-scope: checks-${{ matrix.group }}
       - name: Run attributed checks
+        if: matrix.group != 'opentofu'
         env:
           CI_CHECKS: ${{ matrix.checks }}
         run: bash .github/scripts/run-checks.sh
       - name: Set up OpenTofu
-        if: matrix.group == 'lightweight' && needs.changes.outputs.run_tofu == 'true'
+        if: matrix.tofu
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_version: '1.13.12'
           tofu_wrapper: false
           github_token: ${{ github.token }}
       - name: Cache OpenTofu providers
-        if: matrix.group == 'lightweight' && needs.changes.outputs.run_tofu == 'true'
+        if: matrix.tofu
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tofu-plugin-cache
           key: tofu-plugins-${{ runner.os }}-${{ hashFiles('infra/**/.terraform.lock.hcl') }}
       - name: Validate OpenTofu modules
-        if: matrix.group == 'lightweight' && needs.changes.outputs.run_tofu == 'true'
+        if: matrix.tofu
         env:
           TF_IN_AUTOMATION: '1'
           TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/tofu-plugin-cache
@@ -127,9 +146,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
+        with:
+          cache-scope: persistence-vm
       - name: Exercise persistence in disposable VMs
         env:
           CI_CHECKS: host-persistence-vm
+          NIX_CONFIG: max-jobs = 3
         run: bash .github/scripts/run-checks.sh
       - name: Upload VM logs
         if: failure()
@@ -142,13 +164,14 @@ jobs:
 
   extra-builds:
     name: extra-build (${{ matrix.name }})
-    if: inputs.extra_builds != '' && inputs.extra_builds != '[]'
+    needs: changes
+    if: needs.changes.outputs.extra_builds != '[]'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.extra_builds) }}
+        include: ${{ fromJSON(needs.changes.outputs.extra_builds) }}
     steps:
       - name: Verify requested revision
         if: inputs.expected_sha != ''
@@ -159,6 +182,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/nix-setup
+        with:
+          cache-scope: extra-builds-${{ matrix.name }}
       - name: Run extra build
         env:
           EXTRA_COMMAND: ${{ matrix.command }}
@@ -176,15 +201,25 @@ jobs:
         env:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: test "$GITHUB_SHA" = "$EXPECTED_SHA"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
       - name: Require every validation group
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           CHECKS_RESULT: ${{ needs.checks.result }}
           PERSISTENCE_ENABLED: ${{ needs.changes.outputs.run_persistence_vm }}
           PERSISTENCE_RESULT: ${{ needs.persistence-vm.result }}
-          EXTRA_BUILDS: ${{ inputs.extra_builds }}
+          EXTRA_BUILDS: ${{ needs.changes.outputs.extra_builds }}
           EXTRA_RESULT: ${{ needs.extra-builds.result }}
-        run: bash .github/scripts/ci-gate.sh
+        shell: bash
+        run: |
+          set -eu
+          test "$CHANGES_RESULT" = success
+          test "$CHECKS_RESULT" = success
+          case "$PERSISTENCE_ENABLED:$PERSISTENCE_RESULT" in
+            true:success|false:skipped) ;;
+            *) exit 1 ;;
+          esac
+          case "$EXTRA_BUILDS" in
+            '') exit 1 ;;
+            '[]') test "$EXTRA_RESULT" = skipped ;;
+            *) test "$EXTRA_RESULT" = success ;;
+          esac

@@ -64,11 +64,26 @@
   perSystem =
     { pkgs, system, ... }:
     let
+      withoutContext =
+        value:
+        lib.mkForce (builtins.fromJSON (builtins.unsafeDiscardStringContext (builtins.toJSON value)));
       # Inspect the JSON Home Manager actually merges, without building a whole home.
       checkSettings =
         host:
         let
-          home = inputs.self.nixosConfigurations.${host}.config.home-manager.users.repparw;
+          machine = inputs.self.nixosConfigurations.${host};
+          user = machine.config.home-manager.users.repparw;
+          home =
+            (machine.extendModules {
+              modules = [
+                {
+                  home-manager.users.repparw.programs = {
+                    t3code.userSettings = withoutContext user.programs.t3code.userSettings;
+                    mcp.servers = withoutContext user.programs.mcp.servers;
+                  };
+                }
+              ];
+            }).config.home-manager.users.repparw;
           activation = home.home.activation.t3codeSettingsActivation.data;
           match = builtins.match ".*(${builtins.storeDir}/[a-z0-9]+-t3code-user-settings).*" activation;
           settings = lib.addContextFrom activation (builtins.head match);
@@ -93,6 +108,9 @@
       };
     in
     {
+      packages = lib.optionalAttrs (system == "x86_64-linux") {
+        inherit (inputs.self.nixosConfigurations.alpha.pkgs) opencode-browse;
+      };
       checks = {
         t3code-mcp = pkgs.runCommandLocal "check-t3code-mcp" { } ''
           ${lib.concatMapStringsSep "\n" checkSettings hosts.${system}}
@@ -100,16 +118,12 @@
         '';
       }
       // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-        browse-mcp =
-          let
-            browse = inputs.self.nixosConfigurations.alpha.pkgs.opencode-browse;
-          in
-          pkgs.runCommandLocal "check-browse-mcp" { } ''
-            BROWSE_BIN=${lib.getExe browse} \
-            BROWSE_VERSION=${browse.version} \
-              ${lib.getExe pkgs.python3} -m unittest discover -s ${../../scripts} -p test_browse_mcp_lazy.py
-            touch "$out"
-          '';
+        browse-mcp = pkgs.runCommandLocal "check-browse-mcp" { } ''
+          cp ${../../scripts/browse-mcp-lazy.py} browse-mcp-lazy.py
+          cp ${../../scripts/test_browse_mcp_lazy.py} test_browse_mcp_lazy.py
+          ${lib.getExe pkgs.python3} -B test_browse_mcp_lazy.py
+          touch "$out"
+        '';
       };
     };
 }
