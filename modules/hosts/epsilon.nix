@@ -237,9 +237,6 @@
         networking.firewall.filterForward = true;
         networking.firewall.extraForwardRules = ''
           iifname "ve-*" oifname "eth0" accept comment "container internet egress"
-          iifname "eth0" oifname "ve-*" ct state established,related accept comment "container internet replies"'';
-        networking.firewall.extraInputRules = ''
-          iifname "ve-*" ip daddr ${config.modules.services.bridgePrefix}.1 meta l4proto { tcp, udp } th dport 53 accept comment "container DNS"
         '';
         networking.nftables.tables.container-egress-nat = {
           family = "ip";
