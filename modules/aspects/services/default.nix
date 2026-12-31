@@ -91,10 +91,7 @@
     };
 
   den.aspects.media-stack = {
-    includes = with den.aspects.nixos-services._; [
-      arr
-      jellyfin
-    ];
+    includes = [ den.aspects.nixos-services._.jellyfin ];
 
     nixos =
       { config, lib, ... }:
