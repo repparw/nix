@@ -9,13 +9,7 @@ let
     lib.assertMsg condition "${case}: ${message}";
   hosts = inputs.self.nixosConfigurations;
   alpha = hosts.alpha.config;
-  alphaEnabled =
-    (hosts.alpha.extendModules {
-      modules = [
-        (import ../aspects/persistence.nix { inherit inputs; }).den.aspects.persistence.nixos
-        { modules.persistence.files = [ "/var/alpha-test" ]; }
-      ];
-    }).config;
+  alphaDirs = map (entry: entry.directory) alpha.environment.persistence."/persist".directories;
   pi = hosts.pi.config;
   sameFs =
     (hosts.pi.extendModules {
@@ -74,39 +68,35 @@ assert require "pi without random seed" (
   ) withExtra.systemd.mounts
   && lib.all (a: a.assertion) withExtra.assertions
 ) "aspect-declared files and directories must persist when the random seed is disabled";
-assert require "alpha persistence disabled by default" (
-  alpha.fileSystems."/".fsType == "btrfs"
-  && lib.elem "subvol=@persist" alpha.fileSystems."/persist".options
-  && !(alpha.environment ? persistence)
-  && lib.elem "/var/lib" (map (entry: entry.directory) alpha.modules.persistence.directories)
-  && !(alpha.boot.initrd.systemd.services ? check-persistence-state)
+assert require "alpha persistence" (
+  alpha.fileSystems."/".fsType == "tmpfs"
+  && alpha.fileSystems."/".device == "tmpfs"
+  &&
+    alpha.fileSystems."/".options == [
+      "x-initrd.mount"
+      "mode=0755"
+      "size=50%"
+    ]
+  && alpha.fileSystems."/persist".device == alpha.fileSystems."/nix".device
+  && lib.elem "subvol=@" alpha.fileSystems."/persist".options
+  && alpha.fileSystems."/persist".neededForBoot
+  && alpha.environment.persistence."/persist".enable
+  && lib.all (dir: lib.elem dir alphaDirs) [
+    "/etc"
+    "/var/lib"
+    "/var/log"
+    "/git"
+  ]
+  && lib.all (job: lib.elem "/git" alpha.services.restic.backups.${job}.paths) [
+    "offsite"
+    "claro"
+  ]
+  && alpha.boot.initrd.systemd.services ? check-persistence-state
   && (builtins.head alpha.swapDevices).device == "/.swap/swapfile"
-  && lib.elem "/" alpha.services.btrfs.autoScrub.fileSystems
-) "alpha must keep its persistent Btrfs root until the gated trial";
-assert require "alpha persistence enabled layout"
-  (
-    alphaEnabled.fileSystems."/".fsType == "tmpfs"
-    && alphaEnabled.fileSystems."/".device == "tmpfs"
-    &&
-      alphaEnabled.fileSystems."/".options == [
-        "x-initrd.mount"
-        "mode=0755"
-        "size=50%"
-      ]
-    && alphaEnabled.fileSystems."/persist".device == alpha.fileSystems."/".device
-    && alphaEnabled.fileSystems."/persist".options == alpha.fileSystems."/".options
-    && alphaEnabled.fileSystems."/persist".neededForBoot
-    && alphaEnabled.environment.persistence."/persist".enable
-    &&
-      map (entry: entry.file) alphaEnabled.environment.persistence."/persist".files
-      == [ "/var/alpha-test" ]
-    && alphaEnabled.boot.initrd.systemd.services ? check-persistence-state
-    && (builtins.head alphaEnabled.swapDevices).device == "/.swap/swapfile"
-    && lib.elem "/persist" alphaEnabled.services.btrfs.autoScrub.fileSystems
-    && !(lib.elem "/" alphaEnabled.services.btrfs.autoScrub.fileSystems)
-    && lib.all (a: a.assertion) alphaEnabled.assertions
-  )
-  "enabling alpha persistence must select the tmpfs root over the existing @ backing with all assertions passing";
+  && lib.elem "/persist" alpha.services.btrfs.autoScrub.fileSystems
+  && !(lib.elem "/" alpha.services.btrfs.autoScrub.fileSystems)
+  && lib.all (a: a.assertion) alpha.assertions
+) "alpha must boot on tmpfs with its existing @ subvolume at /persist and back up /git";
 assert require "epsilon with duplicate persisted directory"
   (lib.any (lib.hasPrefix "Duplicate persisted directories declared:") persistenceErrors)
   "duplicate persisted directories must fail assertions";
