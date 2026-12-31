@@ -109,7 +109,15 @@
             inherit lib pkgs;
             home = snapshotHome job;
             inherit (homeBackup) requiredDirectories;
-            paths = homeBackup.paths ++ projectState ++ criticalHomeState;
+            paths =
+              homeBackup.paths
+              ++ projectState
+              ++ criticalHomeState
+              ++ lib.concatMap (db: [
+                db
+                "${db}-wal"
+                "${db}-journal"
+              ]) homeBackup.sqlite;
             extraPaths = [ "${snapshot job}/containers/config" ];
           };
         };

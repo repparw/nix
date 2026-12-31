@@ -114,10 +114,7 @@ in
       in
       {
         modules = lib.optionalAttrs (options ? modules.backup.exports) {
-          backup.exports.miniflux = {
-            unit = "miniflux-backup.service";
-            machine = "miniflux";
-          };
+          backup.exports.miniflux = servicesLib.backupUnit "miniflux" "miniflux-backup.service";
         };
 
         containers.miniflux = servicesLib.mkContainer {

@@ -65,7 +65,6 @@ copy_tree(
     data_stage,
     required=expected,
     exclude={*metadata, Path("scratch"), Path("backups")},
-    strict=True,
 )
 
 for relative, contents in metadata.items():

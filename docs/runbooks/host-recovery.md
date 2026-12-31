@@ -83,6 +83,11 @@ the host, capture time and tree. Tagging and copying can change snapshot IDs.
 Check the archived export report and restored SQLite integrity on both sides.
 Never promote an incomplete capture. Keep direct Claro running throughout.
 
+Before retiring a direct job, verify fresh scheduled replication, alert delivery
+and independent restores. Preserve the last known-good direct backup and any
+unique history. Check untagged snapshots separately. A newer capture alone
+cannot prove historical coverage.
+
 ```sh
 set -euo pipefail
 case "$provider" in

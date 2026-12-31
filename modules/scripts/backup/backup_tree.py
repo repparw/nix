@@ -1,15 +1,15 @@
-"""Stage service trees privately, with standalone SQLite snapshots."""
+"""Snapshot live SQLite databases. Only Wealthfolio needs a standalone tree."""
 
 from contextlib import closing
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sqlite3
 import stat
 import subprocess
 import sys
-import tempfile
 
 
 EXCLUDED_DIRS = json.loads(
@@ -71,41 +71,14 @@ def snapshot_database(parent, name, destination):
             raise ValueError(f"SQLite snapshot failed validation: {name}")
 
 
-def reuse_file(previous, output, reader, attrs):
-    # Both generations live under the root-only staging directory. Never link
-    # the live source or update metadata on a shared inode.
-    try:
-        fd = secure_open(previous, os.O_RDONLY)
-    except (OSError, ValueError):
-        return False
-    with os.fdopen(fd, "rb") as saved:
-        old = os.fstat(fd)
-        fields = ("st_size", "st_mtime_ns", "st_mode", "st_uid", "st_gid")
-        if any(getattr(old, key) != getattr(attrs, key) for key in fields):
-            return False
-        offset = 0
-        while chunk := saved.read(1024 * 1024):
-            if os.pread(reader.fileno(), len(chunk), offset) != chunk:
-                return False
-            offset += len(chunk)
-        if (
-            offset != attrs.st_size
-            or os.fstat(reader.fileno()).st_ctime_ns != attrs.st_ctime_ns
-        ):
-            return False
-        os.link(previous, output, follow_symlinks=False)
-        return True
-
-
-def copy_tree(
-    source, destination, *, required=(), exclude=(), strict=False, previous=None
-):
-    """Copy under a private staging root. Strict mode rejects links, special files and opaque .db files."""
+def copy_tree(source, destination, *, required=(), exclude=(), live_excludes=None):
+    strict = live_excludes is None
     databases = set()
 
     def copy_directory(parent, relative):
         target = destination / relative
-        target.mkdir(mode=0o700)
+        if strict:
+            target.mkdir(mode=0o700)
         # A database sorts before its sidecars. Never copy a live journal
         # beside a standalone snapshot or an alias to a database.
         skip_sidecars = set()
@@ -116,50 +89,67 @@ def copy_tree(
             if name in skip_sidecars:
                 continue
             output = target / name
-            attrs = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            try:
+                attrs = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                if stat.S_ISDIR(attrs.st_mode):
+                    if not strict and name in EXCLUDED_DIRS:
+                        continue
+                    child = open_child(parent, name, os.O_RDONLY | os.O_DIRECTORY)
+                elif stat.S_ISREG(attrs.st_mode):
+                    child = open_child(parent, name, os.O_RDONLY)
+            except FileNotFoundError:
+                if strict:
+                    raise
+                # A disappearing temporary file must not drop the whole service tree.
+                # Required databases are checked after the scan.
+                live_excludes.append(path)
+                continue
             if stat.S_ISDIR(attrs.st_mode):
-                if not strict and name in EXCLUDED_DIRS:
-                    continue
-                child = open_child(parent, name, os.O_RDONLY | os.O_DIRECTORY)
                 try:
                     copy_directory(child, path)
                 finally:
                     os.close(child)
                 continue
             if not strict and stat.S_ISLNK(attrs.st_mode):
-                output.symlink_to(os.readlink(name, dir_fd=parent))
-                os.chown(output, attrs.st_uid, attrs.st_gid, follow_symlinks=False)
+                live_excludes.extend(
+                    path.with_name(name + suffix) for suffix in SIDECARS
+                )
                 skip_sidecars.update(name + suffix for suffix in SIDECARS)
                 continue
             if not strict and stat.S_ISSOCK(attrs.st_mode):
                 continue
             if not stat.S_ISREG(attrs.st_mode):
                 raise ValueError(f"unsupported backup file: {path}")
-            with os.fdopen(open_child(parent, name, os.O_RDONLY), "rb") as reader:
+            with os.fdopen(child, "rb") as reader:
                 attrs = os.fstat(reader.fileno())
                 header = reader.read(len(SQLITE_HEADER))
                 if header == SQLITE_HEADER:
+                    if not strict:
+                        target.mkdir(parents=True, exist_ok=True, mode=0o700)
+                        live_excludes.append(path)
+                        live_excludes.extend(
+                            path.with_name(name + suffix) for suffix in SIDECARS
+                        )
                     snapshot_database(parent, name, output)
                     databases.add(path)
                     skip_sidecars.update(name + suffix for suffix in SIDECARS)
-                else:
-                    if strict and name.endswith(".db"):
+                elif strict:
+                    if name.endswith(".db"):
                         raise ValueError(
                             f"unsupported non-plaintext SQLite database: {path}"
                         )
-                    if previous is not None and reuse_file(
-                        previous / path, output, reader, attrs
-                    ):
-                        continue
                     with output.open("xb") as writer:
                         writer.write(header)
                         shutil.copyfileobj(reader, writer)
+                else:
+                    continue
             copy_metadata(output, attrs)
 
-        copy_metadata(target, os.fstat(parent))
+        if strict:
+            copy_metadata(target, os.fstat(parent))
 
     def copy_metadata(output, attrs):
-        # The enclosing generation stays root-only even for shifted container UIDs.
+        # The job runtime directory stays root-only even for shifted container UIDs.
         if not strict:
             os.chown(output, attrs.st_uid, attrs.st_gid)
         os.chmod(
@@ -178,39 +168,64 @@ def copy_tree(
     return sorted(databases)
 
 
-def prepare(source, state, required):
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temporary = Path(tempfile.mkdtemp(prefix="snapshot-", dir=state))
-    pending = state / f".current-{temporary.name}"
-    try:
-        current = state / "current"
-        previous = current.resolve() if current.is_symlink() else None
-        if previous and (
-            previous.parent != state or not previous.name.startswith("snapshot-")
-        ):
-            raise ValueError("invalid service generation")
-        databases = copy_tree(
-            source,
-            temporary / "services",
-            required=required,
-            previous=previous / "services" if previous else None,
+def prepare(source, runtime, required):
+    # Restic also uploads unaffected sources after a failed export. Publish the
+    # two roots only after every SQLite snapshot and its exclusions are ready.
+    include = runtime / "services.include"
+    exclude = runtime / "services.exclude"
+    include.write_bytes(b"")
+    exclude.write_bytes(b"")
+    snapshots = runtime / "services"
+    snapshots.mkdir(mode=0o700)
+    ignored = []
+    databases = copy_tree(source, snapshots, required=required, live_excludes=ignored)
+    if not databases:
+        raise ValueError("no SQLite databases in service export")
+    with exclude.open("w") as file:
+        for relative in ignored:
+            # Restic expands environment variables and treats lines as globs.
+            path = str(source / relative)
+            if path != path.rstrip() or "\r" in path or "\n" in path:
+                raise ValueError("unsafe Restic exclusion path")
+            literal = re.sub(r"([\\*?\[\]])", r"\\\1", path.replace("$", "$$"))
+            print(literal, file=file)
+    pending = runtime / "services.pending"
+    pending.write_text(f"{source}\n{snapshots}\n")
+    os.replace(pending, include)
+
+
+def verify(source, runtime, listing):
+    # A live rescan misses databases removed between upload and promotion.
+    def sizes(directory):
+        return {
+            path: path.stat().st_size for path in directory.rglob("*") if path.is_file()
+        }
+
+    missing = sizes(runtime / "services")
+    if not missing:
+        raise ValueError("no staged SQLite databases")
+    missing.update(sizes(runtime / "home"))
+    for node in map(json.loads, listing):
+        if node.get("type") != "file":
+            continue
+        path = Path(node["path"])
+        if missing.get(path) == node.get("size", 0):
+            del missing[path]
+        elif path.is_relative_to(source):
+            with os.fdopen(secure_open(path, os.O_RDONLY), "rb") as file:
+                if os.fstat(file.fileno()).st_ino != node["inode"]:
+                    raise ValueError(f"replaced during backup: {path}")
+                if file.read(len(SQLITE_HEADER)) == SQLITE_HEADER:
+                    raise ValueError(f"unstaged SQLite database: {path}")
+    if missing:
+        raise ValueError(
+            f"missing archived SQLite databases or size mismatch: {sorted(missing)}"
         )
-        if not databases:
-            raise ValueError("no SQLite databases in service export")
-        manifest = temporary / "manifest.json"
-        manifest.write_text(
-            json.dumps({"sqlite": [f"services/{db}" for db in databases]}) + "\n"
-        )
-        pending.symlink_to(temporary.name)
-        os.replace(pending, current)
-    except BaseException:
-        pending.unlink(missing_ok=True)
-        shutil.rmtree(temporary)
-        raise
-    if previous is not None:
-        shutil.rmtree(previous)
-    print(f"prepared {len(databases)} SQLite snapshots", file=sys.stderr)
 
 
 if __name__ == "__main__":
-    prepare(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:])
+    runtime = Path(os.environ["RUNTIME_DIRECTORY"])
+    if sys.argv[2:] == ["--verify"]:
+        verify(Path(sys.argv[1]), runtime, sys.stdin)
+    else:
+        prepare(Path(sys.argv[1]), runtime, sys.argv[2:])

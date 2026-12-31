@@ -80,9 +80,7 @@
         config = lib.mkMerge [
           {
             modules = lib.optionalAttrs (options ? modules.backup.exports) {
-              backup.exports.jellyfin = {
-                unit = "jellyfin-backup.service";
-              };
+              backup.exports.jellyfin = servicesLib.backupUnit null "jellyfin-backup.service";
             };
 
             sops.secrets.jellyfinBackupKey = {

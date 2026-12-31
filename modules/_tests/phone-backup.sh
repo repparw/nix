@@ -113,6 +113,7 @@ for job in offsite claro; do
   mapfile -t snapshots < <(restic snapshots --json | jq -r 'sort_by(.time)[] | .id')
   test "${#snapshots[@]}" -eq 2
   for index in 0 1; do
+    restic dump "${snapshots[index]}" "/var/lib/backup-exports/$job.json" | jq -e '.status == "complete"'
     target="/restore-$job-$index"
     restic restore --verify "${snapshots[index]}" --target "$target" --include /srv/phone/s23/incoming
     expected=first

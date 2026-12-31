@@ -131,6 +131,18 @@ in
     // lib.optionalAttrs (privateUsers != null) { inherit privateUsers; }
     // extraOptions;
 
+  backupUnit =
+    machine: unit:
+    [
+      "systemctl"
+      "--wait"
+    ]
+    ++ lib.optional (machine != null) "--machine=${machine}"
+    ++ [
+      "start"
+      unit
+    ];
+
   mkBackupJob =
     {
       name,
