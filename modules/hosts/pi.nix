@@ -7,7 +7,6 @@
     includes = [
       den.aspects.locations._.home
       den.aspects.server
-      den.aspects.networking._.container-dns
       den.aspects.monitoring
       den.aspects.notifications
       den.aspects.persistence

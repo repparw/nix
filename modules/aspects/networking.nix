@@ -1,13 +1,5 @@
 _: {
   den.aspects.networking = {
-    provides.container-dns.nixos =
-      { config, ... }:
-      {
-        networking.firewall.extraInputRules = ''
-          iifname "ve-*" ip daddr ${config.modules.services.bridgePrefix}.1 meta l4proto { tcp, udp } th dport 53 accept comment "container DNS"
-        '';
-      };
-
     provides.wireless.nixos =
       { lib, ... }:
       {
@@ -105,4 +97,16 @@ _: {
         };
       };
   };
+
+  den.aspects.server.nixos =
+    { config, lib, ... }:
+    let
+      gateway = "${config.modules.services.bridgePrefix}.1";
+      hasBridgeContainers = lib.any (c: c.hostAddress == gateway) (lib.attrValues config.containers);
+    in
+    {
+      networking.firewall.extraInputRules = lib.mkIf hasBridgeContainers ''
+        iifname "ve-*" ip daddr ${gateway} meta l4proto { tcp, udp } th dport 53 accept comment "container DNS"
+      '';
+    };
 }
