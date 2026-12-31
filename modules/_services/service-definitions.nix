@@ -113,6 +113,12 @@ in
       description = "Host that serves public edge virtual hosts.";
     };
 
+    reservedContainerOctets = mkOption {
+      type = types.listOf (types.ints.between 2 254);
+      default = [ ];
+      description = "Last octets to skip when assigning local container addresses.";
+    };
+
     bridgePrefix = mkOption {
       type = types.str;
       default = "10.231.136";

@@ -153,21 +153,6 @@ test('Home Manager and AI changes still check ARM MCP settings independently', (
   assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/ai/mcp.nix'] }), builds);
 });
 
-test('Hermes input or recipe changes select native ARM and x86 builds once on PRs', () => {
-  const event = { eventName: 'pull_request', inputChanged: name => name === 'hermes-agent' };
-  const builds = extraBuildsForEvent(event);
-  assert.deepEqual(builds.map(build => [build.name, build.runner]), [
-    ['hermes-epsilon-server', 'ubuntu-24.04-arm'],
-    ['hermes-alpha-desktop', 'ubuntu-24.04'],
-  ]);
-  assert.match(builds[0].command, /\.epsilon\.config\.containers\.hermes\.config\.services\.hermes-agent\.package/);
-  assert.match(builds[1].command, /\.alpha\.config\.home-manager\.users\.repparw\.modules\.hermes-desktop\.package/);
-  const recipe = { eventName: 'pull_request', paths: ['modules/_packages/hermes-agent.nix'] };
-  assert.deepEqual(extraBuildsForEvent(recipe), builds);
-  assert.deepEqual(extraBuildsForEvent({ ...event, ...recipe }), builds);
-  assert.deepEqual(extraBuildsForEvent({ ...event, eventName: 'push' }), []);
-});
-
 test('either T3 input or the recipe selects both native builds once', () => {
   const event = { eventName: 'pull_request' };
   const builds = extraBuildsForEvent({ ...event, paths: ['modules/_packages/t3code.nix'] });

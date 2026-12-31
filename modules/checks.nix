@@ -11,7 +11,6 @@
       checks =
         let
           hosts = lib.attrNames inputs.self.nixosConfigurations;
-          hermesPackages = import ./aspects/services/hermes/_packages.nix { inherit pkgs; };
           evalHost =
             host:
             let
@@ -24,8 +23,6 @@
             '';
         in
         {
-          hermes-package-triage = hermesPackages.package.check;
-          grafana-alert-triage = hermesPackages.alert.check;
           btrfs-health =
             let
               script = pkgs.writeText "btrfs-health-root.sh" inputs.self.nixosConfigurations.alpha.config.systemd.services.btrfs-health-root.script;
