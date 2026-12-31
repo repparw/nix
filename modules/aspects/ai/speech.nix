@@ -5,7 +5,33 @@
       { config, pkgs, ... }:
       let
         defaults = "${config.services.speechd.package}/etc/speech-dispatcher";
-        pocket = pkgs.callPackage ../../_packages/pocket-eve.nix { };
+        # The installer reads the catalogue next to its script. Keep the model,
+        # attribution files and Eve, and advertise only the installed voice.
+        pocket =
+          pkgs.runCommand "pocket-en-eve"
+            {
+              nativeBuildInputs = [
+                pkgs.cacert
+                pkgs.jq
+              ];
+              outputHashMode = "recursive";
+              outputHash = "sha256-5ZJvIwGUz1sGW98K/WOfLRdwPc4NvWm+gQY9mEfKsBQ=";
+            }
+            ''
+              share=${pkgs.linux-tts}/share/speech-dispatcher-audiocpp
+              cp "$share/audiocpp-models.py" .
+              mkdir models
+              jq '.models |= map(select(.id == "pocket-en")) |
+                .models[].downloads |= map(select(.keep == true or .keep == "embeddings/eve.safetensors"))' \
+                "$share/models/models.json" > models/models.json
+              awk '/^\[/ { keep = $0 == "[model]" || $0 == "[voice eve]" } keep' \
+                "$share/models/pocket-en.ini" > models/pocket-en.ini
+              XDG_DATA_HOME="$PWD" ./audiocpp-models.py install pocket-en
+              # SOURCE includes the installation timestamp.
+              rm audiocpp-tts/pocket-en/SOURCE
+              mkdir "$out"
+              mv audiocpp-tts/pocket-en "$out/"
+            '';
       in
       {
         services.speechd = {
