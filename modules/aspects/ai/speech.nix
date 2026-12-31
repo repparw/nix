@@ -45,13 +45,11 @@ in
       checks = pkgs.lib.optionalAttrs (system == "x86_64-linux") {
         sd-heart-ci-package =
           let
-            drvPath = inputs.self.packages.x86_64-linux.sd-heart.drvPath;
-            drvName = builtins.unsafeDiscardStringContext (baseNameOf drvPath);
+            drvPath = builtins.unsafeDiscardStringContext inputs.self.packages.x86_64-linux.sd-heart.drvPath;
+            speechdContext = builtins.getContext inputs.self.nixosConfigurations.alpha.config.services.speechd.config;
           in
-          assert lib.assertMsg (
-            inputs.self.ciPackages.x86_64-linux ? ${drvName}
-            && inputs.self.ciPackages.x86_64-linux.${drvName}.drvPath == drvPath
-          ) "sd-heart must be included in ciPackages.x86_64-linux";
+          assert lib.assertMsg (builtins.hasAttr drvPath speechdContext)
+            "packages.x86_64-linux.sd-heart must match the derivation referenced by alpha's speechd config";
           assert lib.assertMsg (
             !(inputs.self.packages.aarch64-linux ? sd-heart)
           ) "sd-heart must not be exposed in packages.aarch64-linux";
