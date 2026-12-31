@@ -3,11 +3,6 @@
   ...
 }:
 {
-  flake-file.inputs.hermes-agent = {
-    url = "github:NousResearch/hermes-agent";
-    inputs.nixpkgs.follows = "nixpkgs";
-  };
-
   den.aspects.epsilon = {
     includes = [
       den.aspects.locations._.oci
@@ -21,8 +16,6 @@
       den.aspects.backup._.services
       den.aspects.nixos-services._.edge
       den.aspects.nixos-services._.market-desk
-      den.aspects.nixos-services._.hermes
-      den.aspects.nixos-services._.grafana-alert-triage
       den.aspects.nixos-services._.tasks-mcp
       den.aspects.nixos-services._.automations
       den.aspects.nixos-services._.archisteamfarm
@@ -107,16 +100,9 @@
           };
         };
 
-        sops.secrets.grafana-alert-triage-token = {
-          sopsFile = ../../secrets + "/${config.networking.hostName}/grafana-alert-triage.sops.yaml";
-          restartUnits = [ "grafana-alert-triage.service" ];
-        };
-        modules.grafana-alert-triage = {
-          enable = true;
-          tokenFile = config.sops.secrets.grafana-alert-triage-token.path;
-        };
-
         modules.services.bridgePrefix = "10.231.137";
+        # Preserve the addresses allocated after the former Hermes container.
+        modules.services.reservedContainerOctets = [ 4 ];
         modules.monitoring.health.disks = [
           {
             mount = "/persist";
@@ -129,7 +115,13 @@
 
         services.journald.settings.Journal.SystemMaxUse = "512M";
 
+        # The inbox belongs to container UID 345 shifted by 327680.
+        systemd.tmpfiles.rules = [ "d /var/lib/grafana-alert-triage 0700 328025 328025 - -" ];
         modules.persistence.directories = [
+          {
+            directory = "/var/lib/grafana-alert-triage";
+            mode = "0700";
+          }
           {
             directory = "/var/lib/credential-remediation";
             mode = "0700";
@@ -258,8 +250,7 @@
           iifname "ve-*" oifname "eth0" accept comment "container internet egress"
           iifname "eth0" oifname "ve-*" ct state established,related accept comment "container internet replies"
           iifname "ve-glance" oifname "tailscale0" ip daddr { ${config.modules.services.hostAddresses.alpha}, ${config.modules.services.hostAddresses.pi} } accept comment "glance monitor checks via tailscale"
-          iifname "ve-hermes" oifname "tailscale0" ip daddr { ${config.modules.services.hostAddresses.alpha}, ${config.modules.services.hostAddresses.pi} } accept comment "hermes egress to home hosts via tailscale"
-          iifname "tailscale0" oifname { "ve-glance", "ve-hermes" } ct state established,related accept comment "container tailscale replies"
+          iifname "tailscale0" oifname "ve-glance" ct state established,related accept comment "container tailscale replies"
         '';
         networking.firewall.extraInputRules = ''
           iifname "ve-glance" ip daddr ${config.modules.services.bridgePrefix}.1 tcp dport 443 accept comment "Glance local HTTPS service probes"

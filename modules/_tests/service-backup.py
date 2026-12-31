@@ -150,12 +150,15 @@ class ServicesExport(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing required SQLite"):
                 export.prepare(self.source, Path(stage), [cache])
         db = self.db
-        nested = self.source / "config" / "nested"
-        nested.mkdir(parents=True, mode=0o700)
-        script = nested / "run me.sh"
+        # Retired services still have private databases and ordinary workspace files.
+        retired = Path("hermes/.hermes/extensionless")
+        (self.source / retired.parent).mkdir(parents=True, mode=0o700)
+        workspace = self.source / "hermes/workspace"
+        workspace.mkdir()
+        script = workspace / "run me.sh"
         script.write_text("fixture")
         script.chmod(0o751)
-        (nested / "empty").touch()
+        (workspace / "empty").touch()
         special = "test[1]*?$HOME.db"
         with closing(sqlite3.connect(self.source / special)) as dbfile:
             dbfile.execute("CREATE TABLE sample(id)")
@@ -166,16 +169,17 @@ class ServicesExport(unittest.TestCase):
         (self.source / "outside").symlink_to("/missing-target")
         with (
             socket.socket(socket.AF_UNIX) as sock,
-            closing(sqlite3.connect(self.source / "extensionless")) as jobs,
+            closing(sqlite3.connect(self.source / retired)) as jobs,
         ):
             sock.bind(str(self.source / "runtime.sock"))
             jobs.execute("PRAGMA journal_mode=WAL")
             jobs.execute("CREATE TABLE jobs(id INTEGER)")
             jobs.execute("INSERT INTO jobs VALUES (42)")
             jobs.commit()
+            self.assertGreater((self.source / f"{retired}-wal").stat().st_size, 0)
             self.prepare()
             self.assertFalse((self.state / "services" / cache).exists())
-            self.assertFalse((self.state / "services/config").exists())
+            self.assertFalse((self.state / "services/hermes/workspace").exists())
             self.assertFalse((self.state / "services/alias").exists())
             self.database.execute("DELETE FROM messages")
             self.database.commit()
@@ -204,19 +208,19 @@ class ServicesExport(unittest.TestCase):
         executable = files / script.relative_to(self.source)
         self.assertEqual(executable.read_text(), "fixture")
         self.assertEqual(executable.stat().st_mode & 0o777, 0o751)
-        self.assertEqual(executable.parent.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((files / retired.parent).stat().st_mode & 0o777, 0o700)
         self.assertEqual((executable.parent / "empty").read_bytes(), b"")
         self.assertEqual(os.readlink(files / "outside"), "/missing-target")
         self.assertEqual(os.readlink(files / "loop"), ".")
         self.assertTrue((staged / special).is_file())
         self.assertEqual((files / "test1-other.db").read_text(), "ordinary")
-        for name in (special, db, "extensionless", "alias-wal", "runtime.sock"):
+        for name in (special, db, retired, "alias-wal", "runtime.sock"):
             self.assertFalse((files / name).exists(), name)
         for suffix in ("-wal", "-shm", "-journal"):
             self.assertFalse(list(files.rglob("*" + suffix)))
         for name, query, rows in [
             (db, "SELECT value FROM messages", [("committed WAL record",)]),
-            ("extensionless", "SELECT id FROM jobs", [(42,)]),
+            (retired, "SELECT id FROM jobs", [(42,)]),
         ]:
             os.replace(staged / name, files / name)
             with closing(sqlite3.connect(files / name)) as conn:

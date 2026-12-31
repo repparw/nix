@@ -153,21 +153,6 @@ test('Home Manager and AI changes still check ARM MCP settings independently', (
   assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/ai/mcp.nix'] }), builds);
 });
 
-test('Hermes input or recipe changes select native ARM and x86 builds once on PRs', () => {
-  const event = { eventName: 'pull_request', inputChanged: name => name === 'hermes-agent' };
-  const builds = extraBuildsForEvent(event);
-  assert.deepEqual(builds.map(build => [build.name, build.runner]), [
-    ['hermes-epsilon-server', 'ubuntu-24.04-arm'],
-    ['hermes-alpha-desktop', 'ubuntu-24.04'],
-  ]);
-  assert.match(builds[0].command, /\.epsilon\.config\.containers\.hermes\.config\.services\.hermes-agent\.package/);
-  assert.match(builds[1].command, /\.alpha\.config\.home-manager\.users\.repparw\.modules\.hermes-desktop\.package/);
-  const recipe = { eventName: 'pull_request', paths: ['modules/_packages/hermes-agent.nix'] };
-  assert.deepEqual(extraBuildsForEvent(recipe), builds);
-  assert.deepEqual(extraBuildsForEvent({ ...event, ...recipe }), builds);
-  assert.deepEqual(extraBuildsForEvent({ ...event, eventName: 'push' }), []);
-});
-
 test('either T3 input or the recipe selects both native builds once', () => {
   const event = { eventName: 'pull_request' };
   const builds = extraBuildsForEvent({ ...event, paths: ['modules/_packages/t3code.nix'] });
@@ -212,4 +197,16 @@ test('cached nix-setup extends tarball-ttl while lock-update opts out', () => {
   assert.match(extraConf, /\$\{\{\s*inputs\.cache-inputs == 'true' && 'tarball-ttl = 604800' \|\| ''\s*\}\}/);
   const lockUpdate = readFileSync(join(root, '.github/workflows/lock-update.yml'), 'utf8');
   assert.match(lockUpdate, /uses:\s*\.\/\.github\/actions\/nix-setup\n\s+with:\n\s+cache-inputs:\s*'false'/);
+});
+
+test('lock PRs restore the same inputs without publishing a PR cache', () => {
+  const action = readFileSync(join(root, '.github/actions/nix-setup/action.yml'), 'utf8');
+  assert.equal(action.match(/^\s*(?:-\s+)?uses:\s*['"]?actions\/cache(?:\/\w+)?@/gim)?.length, 2);
+  const caches = [...action.matchAll(/^      if: (.+)\n      uses: actions\/cache(\/restore)?@\S+.*\n      with:\n((?:        .+\n)+)/gm)];
+  assert.equal(caches.length, 2);
+  const restore = caches.find(match => match[2] === '/restore');
+  const save = caches.find(match => !match[2]);
+  assert.equal(restore[1], "inputs.cache-inputs == 'true' && github.head_ref == 'automation/flake-lock'");
+  assert.equal(save[1], "inputs.cache-inputs == 'true' && github.head_ref != 'automation/flake-lock'");
+  assert.equal(restore[3], save[3]);
 });
