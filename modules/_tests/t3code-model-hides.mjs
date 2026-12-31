@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+
+const { metadata, plan } = await import(resolve(process.argv[2]));
+const policy = {
+  instances: { opencode: { subscription: false }, codex: { subscription: true } },
+  minQualityRatio: 0.55, maxCost: 2,
+};
+const deep = "deepseek/deepseek-v4.1-flash-1214", grok = "x-ai/grok-4.7", kimi = "moonshotai/kimi-k3.2-flash";
+const pool = "opencode/openrouter/metered";
+const route = id => "openrouter/" + id;
+const model = (id, name, quality, effort) => ({
+  id, name, canonical_slug: id + "-20261201",
+  benchmarks: { artificial_analysis: { intelligence_index: quality } },
+  reasoning: { default_effort: effort },
+});
+const row = (creator, name, quality, cost) => ({
+  model_creator: { name: creator }, name,
+  evaluations: { artificial_analysis_intelligence_index: quality },
+  artificial_analysis_intelligence_index_cost: { total_cost: 999, cost_per_task: { total_cost: cost } },
+});
+const price = (input, output = input) => ({ cost: { input, output } });
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "t3-ranking-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "key");
+  writeFileSync(file, "fixture-key\n");
+  const data = [
+    { ...model(deep, "DeepSeek: DeepSeek V4.1 Flash 1214", 40, "high"),
+      canonical_slug: "deepseek/deepseek-v4.1-flash-20261214" },
+    model(grok, "SpaceXSI: Grok 4.7", 34, "high"),
+    model(kimi, "MoonshotAI: Kimi K3.2 Flash", 44, "max"),
+    model("openai/gpt-test", "OpenAI: GPT Test", 65, "medium"),
+  ];
+  const models = { [deep]: price(0.15, 0.6), [grok]: price(2, 6), [kimi]: price(0.3, 1.2),
+    [deep + ":free"]: price(0) };
+  const catalogs = { opencode: Object.keys(models).map(route), codex: ["gpt-test"] };
+  const pages = [
+    [row("DeepSeek", "DeepSeek V4.1 Flash 1214 (Max)", 40, 1.17),
+      row("SpaceXAI", "Grok 4.7 (Xhigh)", 34, 14.48)],
+    [row("DeepSeek", "DeepSeek V4.1 Flash 1214 (High)", 37, 1.14),
+      row("SpaceXAI", "Grok 4.7 (High)", 34, 11.60),
+      row("Kimi", "Kimi K3.2 Flash (Max)", 44, 1.13)],
+  ].map((data, i) => ({
+    data, intelligence_index_version: 5.1,
+    pagination: { page: i + 1, total_pages: 2, has_more: i === 0 },
+  }));
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    requests.push([url, options.headers, options.redirect]);
+    if (url === "https://openrouter.ai/api/v1/models") return Response.json({ data });
+    if (url === "https://models.dev/api.json") return Response.json({ openrouter: { models } });
+    const page = pages[Number(new URL(url).searchParams.get("page")) - 1];
+    return page ? Response.json(page) : new Response("fixture-key", { status: 429 });
+  });
+  return { file, catalogs, data, models, pages, requests };
+}
+
+test("rank one version and effort by task cost, retain flat groups and route limits", async t => {
+  const { file, catalogs, requests } = fixture(t);
+  const fallback = plan(policy, catalogs, await metadata());
+  assert.equal(requests.length, 2);
+  assert.deepEqual(fallback.picks[pool], [route(kimi), route(deep)]);
+  const snapshot = await metadata(file);
+  assert.deepEqual(requests.filter(([, headers]) => headers), [1, 2].map(page => [
+    "https://artificialanalysis.ai/api/v2/language/models/free?page=" + page,
+    { "x-api-key": "fixture-key" }, "error",
+  ]));
+  assert.ok(!JSON.stringify(snapshot).includes("fixture-key"));
+  assert.equal(snapshot.benchmark.version, 5.1);
+  assert.deepEqual(snapshot.metered[deep].task, { quality: 37, cost: 1.14 });
+  assert.deepEqual(snapshot.metered[grok].task, { quality: 34, cost: 11.60 });
+  const { picks, decisions, roles } = plan(policy, catalogs, JSON.parse(JSON.stringify(snapshot)));
+  assert.deepEqual(picks, { ...fallback.picks, [pool]: [route(kimi)] });
+  assert.deepEqual(roles, { frontier: { instanceId: "codex", model: "gpt-test" },
+    "free-preference": [route(deep + ":free")] });
+  assert.deepEqual(roles, fallback.roles);
+  assert.equal(decisions.opencode[route(grok)], false);
+  const onlyGrok = { opencode: [route(grok)] };
+  assert.deepEqual(plan(policy, onlyGrok, snapshot).picks, {});
+  assert.deepEqual(plan({ ...policy, maxCost: 3 }, onlyGrok, snapshot).picks[pool], [route(grok)]);
+});
+
+test("leave unmatched releases, creators, ambiguous aliases and invalid task costs alone", async t => {
+  const { file, data, models, catalogs, pages } = fixture(t);
+  const older = "deepseek/deepseek-v4.1-flash";
+  data.push(model(older, "DeepSeek: DeepSeek V4.1 Flash", 25, "high"),
+    model("other/grok-4.7", "Other: Grok 4.7", 70, "high"));
+  pages[0].data.push(row("Other", "DeepSeek V4.1 Flash (High)", 99, 0.01),
+    row("DeepSeek", "DeepSeek V4.1 Flash (Low)", 98, 0.02),
+    row("DeepSeek", "DeepSeek V4.1 Flash (High)", 97, 0),
+    row("Kimi", "Kimi K3.2 Flash (Max)", 95, 0.1));
+  for (const id of [older, "grok-4.7", deep + ":tee", "other/grok-4.7"]) {
+    models[id] = price(0.01);
+    catalogs.opencode.push(route(id));
+  }
+  const snapshot = await metadata(file);
+  assert.equal(snapshot.metered[older].quality, 25);
+  assert.equal(snapshot.metered["grok-4.7"], null);
+  const result = plan(policy, catalogs, snapshot);
+  assert.deepEqual(result.picks[pool], [route(deep)]);
+  assert.deepEqual(result.decisions.opencode, {
+    [route(deep)]: true, [route(grok)]: false, [route(deep + ":free")]: true,
+  });
+});
+
+test("discard partial refreshes, reuse complete costs with current route prices, or fall back per pool", async t => {
+  const { file, catalogs, models, pages } = fixture(t);
+  const { benchmark } = await metadata(file);
+  const warnings = t.mock.method(console, "warn", () => {});
+  pages[1].intelligence_index_version = 5.2;
+  const mixed = await metadata(file);
+  assert.equal(mixed.benchmark, undefined);
+  assert.deepEqual(plan(policy, catalogs, mixed).picks[pool], [route(kimi), route(deep)]);
+  pages.pop();
+  models[kimi] = price(3);
+  const cached = await metadata(file, benchmark);
+  assert.equal(cached.benchmark, benchmark);
+  assert.deepEqual(plan(policy, catalogs, cached).picks[pool], [route(deep)]);
+  assert.equal(warnings.mock.callCount(), 2);
+  assert.ok(!JSON.stringify(warnings.mock.calls.map(c => c.arguments)).includes("fixture-key"));
+});
+
+test("fall back only for the route without a match and reject duplicate release names", async t => {
+  const { file, data, catalogs } = fixture(t);
+  data.push(model("moonshotai/kimi-k3.2-flash-preview", "MoonshotAI: Kimi K3.2 Flash", 44, "max"));
+  const snapshot = await metadata(file);
+  assert.equal(snapshot.metered[kimi].task, null);
+  const other = "direct/" + kimi;
+  snapshot.costs[other] = 1;
+  catalogs.opencode.push(other);
+  const { picks, decisions } = plan(policy, catalogs, snapshot);
+  assert.deepEqual(picks[pool], [route(deep)]);
+  assert.deepEqual(picks["opencode/direct/metered"], [other]);
+  assert.equal(decisions.opencode[route(kimi)], undefined);
+});

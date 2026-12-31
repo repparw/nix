@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 const documentation = 'formatting agent-docs';
 // Host-dependent checks share the configuration evaluator via @rest.
-const lightweight = 'formatting hex-annotate-t3 automations agent-docs check-flake-file ci-workflow';
+const lightweight = 'formatting hex-annotate-t3 t3code-model-hides automations agent-docs check-flake-file ci-workflow';
 const isolated = 'host-persistence-vm';
 
 const full = (reason, { vm = true, tofu = true } = {}) => ({

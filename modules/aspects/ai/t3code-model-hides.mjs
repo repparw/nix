@@ -9,7 +9,7 @@ const byQuality = (a, b) => b.quality - a.quality || a.cost - b.cost ||
   b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
 
 // For a flat rate keep the two best scores. Otherwise maximize the area
-// covered by two points on the quality vs log token-price frontier.
+// covered by two points on the quality vs log cost frontier.
 function selectPicks(eligible, minQ, maxCost) {
   if (eligible.length < 2) return eligible;
   const sorted = eligible.sort((a, b) => a.cost - b.cost || byQuality(a, b));
@@ -19,7 +19,9 @@ function selectPicks(eligible, minQ, maxCost) {
     if (!frontier.length || m.quality > frontier.at(-1).quality) frontier.push(m);
   }
   if (frontier.length === 1) return frontier;
-  const width = m => Math.log(maxCost / m.cost) + 0.25;
+  // The route ceiling is in token units. Anchor task costs to the pool instead.
+  const reference = maxCost ?? sorted.at(-1).cost;
+  const width = m => Math.log(reference / m.cost) + 0.25;
   let bestArea = -Infinity, best;
   for (const [i, a] of frontier.entries()) {
     for (const b of frontier.slice(i + 1)) {
@@ -51,23 +53,90 @@ function write(path, value) {
   }
 }
 
-async function metadata() {
-  async function get(url) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
-    if (!response.ok) throw new Error(url + " HTTP " + response.status);
-    return response.json();
+async function get(url, headers) {
+  const response = await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error(url + " HTTP " + response.status);
+  return response.json();
+}
+
+const validQuality = q => Number.isFinite(q) && q >= 0 && q <= 100;
+
+async function taskCosts(keyFile) {
+  const key = readFileSync(keyFile, "utf8").trim();
+  if (!key) throw new Error("Empty API key");
+  const rows = Object.create(null);
+  let version, pages;
+  for (let page = 1; ; page++) {
+    const url = "https://artificialanalysis.ai/api/v2/language/models/free?page=" + page;
+    const { intelligence_index_version: v, pagination, data } = await get(url, { "x-api-key": key });
+    version ??= v;
+    pages ??= pagination.total_pages;
+    if (!Number.isFinite(v) || v <= 0 || v !== version || !Number.isSafeInteger(pages) ||
+        pages < page || pagination.page !== page || pagination.total_pages !== pages ||
+        pagination.has_more !== (page < pages) || !Array.isArray(data) || !data.length) {
+      throw new Error("Inconsistent Intelligence Index response");
+    }
+    for (const row of data) {
+      const quality = row.evaluations?.artificial_analysis_intelligence_index;
+      const cost = row.artificial_analysis_intelligence_index_cost?.cost_per_task?.total_cost;
+      const creator = row.model_creator.name.toLowerCase();
+      const publisher = {
+        spacex: "x-ai", spacexai: "x-ai", xai: "x-ai", kimi: "moonshotai", mistral: "mistralai", "z.ai": "z-ai",
+      }[creator] ?? creator;
+      const name = publisher + "/" + row.name.toLowerCase();
+      // Ambiguous identities stay unranked even when only one row has a price.
+      rows[name] = !(name in rows) && validQuality(quality) && Number.isFinite(cost) && cost > 0
+        ? { quality, cost } : null;
+    }
+    if (page === pages) break;
   }
+  if (!Object.values(rows).some(Boolean)) throw new Error("Missing task costs");
+  return { version, rows };
+}
+
+// The free API identifies effort in the full model name. Match the advertised
+// default exactly, including release suffixes. Never infer effort from a score.
+function benchmarkName({ id, name, reasoning }) {
+  if (!name) return null;
+  const publisher = id.split("/")[0];
+  const effort = reasoning?.default_enabled === false || reasoning?.default_effort === "none"
+    ? "non-reasoning" : reasoning?.default_effort;
+  return (publisher + "/" + name.replace(/^[^:]+: /, "") + (effort ? " (" + effort + ")" : "")).toLowerCase();
+}
+
+export async function metadata(keyFile, previous) {
   const [{ data }, providers] = await Promise.all([
     get("https://openrouter.ai/api/v1/models"),
     get("https://models.dev/api.json"),
   ]);
-  // Never mix indexes or assign a bare name shared by different publishers.
-  const scores = Object.create(null);
-  for (const { id, canonical_slug: slug, benchmarks } of data) {
+  let benchmark;
+  if (keyFile) {
+    try {
+      benchmark = await taskCosts(keyFile);
+    } catch {
+      // Fetch and JSON errors can include request headers or response text.
+      console.warn("Could not refresh Artificial Analysis task costs. Using cached data if available.");
+      benchmark = previous;
+    }
+  }
+  const scores = Object.create(null), metered = Object.create(null);
+  const models = data.filter(m => !m.id.includes(":"));
+  const identities = benchmark && Map.groupBy(models, benchmarkName);
+  for (const model of models) {
+    const { id, canonical_slug: slug, benchmarks } = model;
     const quality = benchmarks?.artificial_analysis?.intelligence_index;
-    if (!Number.isFinite(quality) || quality < 0 || quality > 100 || id.includes(":")) continue;
     const name = slug.replace(/-\d{8}$/, "");
     const date = slug.slice(name.length + 1);
+    // A shortened canonical slug can also be the ID of a different release.
+    // Metered routes must resolve to one specific model, even on fallback.
+    const short = id.split("/").at(-1);
+    const identity = benchmark && benchmarkName(model);
+    const task = identity && identities.get(identity).length === 1 ? benchmark.rows[identity] : null;
+    for (const key of new Set([slug, id, short, short.replaceAll(".", "-")])) {
+      metered[key] = key in metered ? null : { quality, date, task };
+    }
+    // Preserve the existing latest-release aliases for free and subscription picks.
+    if (!validQuality(quality)) continue;
     const bare = name.split("/").at(-1);
     for (const key of [slug, id, name, bare, bare.replaceAll(".", "-")]) {
       const prior = scores[key];
@@ -85,7 +154,7 @@ async function metadata() {
     }
   }
   if (!Object.keys(scores).length || !Object.keys(costs).length) throw new Error("Missing scores or prices");
-  return { scores, costs };
+  return { scores, costs, metered, benchmark };
 }
 
 function catalog(id, driver) {
@@ -98,31 +167,41 @@ function catalog(id, driver) {
     .map(m => m?.slug).filter(slug => typeof slug === "string" && slug))].sort();
 }
 
-function plan(policy, catalogs, { scores, costs }) {
+export function plan(policy, catalogs, { scores, costs, metered = scores }) {
   const candidates = [];
   for (const [instance, ids] of Object.entries(catalogs)) {
     const { subscription } = policy.instances[instance];
     for (const id of ids) {
       const route = subscription ? "" : id.split("/", 1)[0];
-      const name = subscription ? id : id.slice(route.length + 1).replace(/[:-]free$/, "");
-      const score = scores[name];
-      const cost = subscription ? 0 : costs[id];
-      if (!Number.isFinite(score?.quality) || !Number.isFinite(cost)) continue;
-      const kind = subscription ? "subscription" : cost === 0 ? "free" : "metered";
+      const price = subscription ? 0 : costs[id];
+      if (!Number.isFinite(price)) continue;
+      const kind = subscription ? "subscription" : price === 0 ? "free" : "metered";
+      const name = subscription ? id : id.slice(route.length + 1);
+      const score = kind === "metered" ? metered[name]
+        : scores[kind === "free" ? name.replace(/[:-]free$/, "") : name];
+      if (!score?.task && !validQuality(score?.quality)) continue;
       const pool = [instance, route, kind].filter(Boolean).join("/");
-      candidates.push({ id, instance, kind, pool, cost, ...score });
+      candidates.push({ id, instance, kind, pool, price, ...score });
     }
   }
 
   const picks = {}, decisions = {}, roles = {}, selected = [];
-  const floor = Math.max(0, ...candidates.map(m => m.quality)) * policy.minQualityRatio;
+  // OpenRouter's scores are unversioned. Compute each floor from its own index.
+  const floor = Math.max(0, ...candidates.map(m => m.quality).filter(validQuality)) * policy.minQualityRatio;
+  const taskFloor = Math.max(0, ...candidates.map(m => m.task?.quality ?? 0)) * policy.minQualityRatio;
   for (const [pool, models] of Map.groupBy(candidates, m => m.pool)) {
-    const eligible = models.filter(m => m.quality >= floor && m.cost <= policy.maxCost);
-    const keep = selectPicks(eligible, floor, policy.maxCost);
+    // Fall back as a pool. Never compare dollars per task with dollars per million tokens.
+    const measured = models.some(m => m.task && m.price <= policy.maxCost);
+    const ranked = measured
+      ? models.filter(m => m.task).map(m => ({ ...m, ...m.task }))
+      : models.filter(m => validQuality(m.quality)).map(m => ({ ...m, cost: m.price }));
+    const minQ = measured ? taskFloor : floor;
+    const eligible = ranked.filter(m => m.quality >= minQ && m.price <= policy.maxCost);
+    const keep = selectPicks(eligible, minQ, measured ? undefined : policy.maxCost);
     if (!keep.length) continue;
     picks[pool] = keep.map(m => m.id);
-    selected.push(...keep);
-    for (const m of models) (decisions[m.instance] ??= {})[m.id] = keep.includes(m);
+    if (keep[0].kind !== "metered") selected.push(...keep);
+    for (const m of ranked) (decisions[m.instance] ??= {})[m.id] = keep.includes(m);
   }
   selected.sort(byQuality);
   const best = selected.find(m => m.kind === "subscription");
@@ -157,7 +236,7 @@ async function main(args) {
   let snapshot = last.snapshot;
   if (!watch) {
     try {
-      snapshot = await metadata();
+      snapshot = await metadata(policy.artificialAnalysisKeyFile, last.snapshot?.benchmark);
     } catch (error) {
       console.warn("Could not refresh model scores and prices:", error.message);
     }
@@ -202,4 +281,4 @@ async function main(args) {
   write(state, { snapshot, catalogs, roles });
 }
 
-await main(process.argv.slice(2));
+if (import.meta.main) await main(process.argv.slice(2));
