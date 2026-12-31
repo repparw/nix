@@ -88,8 +88,6 @@
         };
 
         modules.services.bridgePrefix = "10.231.137";
-        # Preserve the addresses allocated after the former Hermes container.
-        modules.services.reservedContainerOctets = [ 4 ];
         modules.monitoring.health.disks = [
           {
             mount = "/persist";

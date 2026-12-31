@@ -9,7 +9,7 @@
         name = "homeassistant";
         definition = {
           hostname = "home";
-          container = true;
+          containerOctet = 2;
           port = 8123;
           auth = "bypass";
           monitor = true;

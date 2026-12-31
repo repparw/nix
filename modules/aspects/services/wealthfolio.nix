@@ -8,7 +8,7 @@
         backup.path = "/var/lib/wealthfolio-backup/current";
         port = 18089;
         auth = "two_factor";
-        container = true;
+        containerOctet = 7;
         monitor = true;
         healthcheck = "/api/v1/auth/status";
       };

@@ -14,10 +14,10 @@ in
     type = types.nullOr types.str;
     default = null;
   };
-  container = mkOption {
-    type = types.bool;
-    default = false;
-    description = "Whether this service runs in an nspawn container on its host.";
+  containerOctet = mkOption {
+    type = types.nullOr (types.ints.between 2 254);
+    default = null;
+    description = "Last IPv4 octet on the host's container bridge, or null for a native service.";
   };
   port = mkOption {
     type = types.nullOr types.port;
