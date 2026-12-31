@@ -1,5 +1,6 @@
 {
   den,
+  inputs,
   ...
 }:
 {
@@ -28,17 +29,24 @@
       let
         home = config.users.users.repparw.home;
         impermanent = config.environment ? persistence."/persist";
+        # Live-compatibility pins (see the `disko` block below). The current
+        # disk has no usable GPT PARTLABELs (`/dev/disk/by-partlabel` does not
+        # exist on alpha; p2 has none), so Disko's by-partlabel devices cannot
+        # boot it as-is. These by-uuid paths keep the evaluated config identical
+        # to the pre-Disko one until an explicit relabel/reinstall replaces them.
         btrfsRootDevice = "/dev/disk/by-uuid/1337eff3-56ef-4918-8726-b5d0f3c3c041";
-        mkBtrfsSubvol = subvol: {
-          device = btrfsRootDevice;
-          fsType = "btrfs";
-          options = [
-            "subvol=${subvol}"
-            "noatime"
-            "compress=zstd"
-            "discard=async"
-          ];
-        };
+        espDevice = "/dev/disk/by-uuid/FBF2-5114";
+        luksDevice = "/dev/disk/by-uuid/25e33edd-ba4c-484b-be6c-3949e17f7d60";
+        # Shared by the Disko layout and the live pins below. Disko appends
+        # `subvol=<name>` itself; the pins spell it first to preserve the exact
+        # pre-Disko option order.
+        btrfsMountOptions = [
+          "noatime"
+          "compress=zstd"
+          "discard=async"
+        ];
+        mkBtrfsOptions = subvol: [ "subvol=${subvol}" ] ++ btrfsMountOptions;
+        swapSizeMiB = 16384;
         homeBackup = config.home-manager.users.repparw.home.backup;
         projectState = [
           # Cloudflare encrypts its state, so the plaintext OpenTofu checks do not apply.
@@ -123,7 +131,10 @@
         };
       in
       {
-        imports = [ (modulesPath + "/installer/scan/not-detected.nix") ];
+        imports = [
+          (modulesPath + "/installer/scan/not-detected.nix")
+          inputs.disko.nixosModules.disko
+        ];
 
         nix.settings = {
           max-jobs = 2;
@@ -195,12 +206,9 @@
               "sd_mod"
               "aesni_intel"
             ];
-            luks.devices."cryptroot" = {
-              device = "/dev/disk/by-uuid/25e33edd-ba4c-484b-be6c-3949e17f7d60";
-              allowDiscards = true;
-              bypassWorkqueues = true;
-              crypttabExtraOpts = [ "tpm2-device=auto" ];
-            };
+            # Disko (below) provides the rest of `cryptroot` from its LUKS
+            # settings; only the device path is pinned to the live UUID.
+            luks.devices.cryptroot.device = lib.mkForce luksDevice;
           };
           kernelModules = [ "kvm-amd" ];
           loader = {
@@ -236,44 +244,144 @@
           ];
         };
 
-        fileSystems = {
-          "/" =
-            if impermanent then
-              {
-                device = "tmpfs";
-                fsType = "tmpfs";
-                options = [
-                  "mode=0755"
-                  "size=50%"
-                ];
-              }
-            else
-              mkBtrfsSubvol "@";
+        # Disko layout for the root NVMe only. `/mnt/hdd` and `/mnt/seagate`
+        # below are deliberately outside it, so the generated Disko script can
+        # never touch the secondary data disks.
+        disko = {
+          enableConfig = true;
+          devices.nodev."/" = lib.mkIf impermanent {
+            device = "tmpfs";
+            fsType = "tmpfs";
+            mountOptions = [
+              "mode=0755"
+              "size=50%"
+            ];
+          };
+          devices.disk.main = {
+            type = "disk";
+            device = "/dev/disk/by-id/nvme-WD_Blue_SN570_1TB_21452E800497";
+            content = {
+              type = "gpt";
+              partitions = {
+                ESP = {
+                  # Live ESP is 549M.
+                  size = "549M";
+                  type = "EF00";
+                  content = {
+                    type = "filesystem";
+                    format = "vfat";
+                    # Live vfat label.
+                    extraArgs = [
+                      "-n"
+                      "BOOT"
+                    ];
+                    mountpoint = "/boot";
+                    mountOptions = [
+                      "fmask=0137"
+                      "dmask=0027"
+                    ];
+                  };
+                };
+                luks = {
+                  size = "100%";
+                  content = {
+                    type = "luks";
+                    name = "cryptroot";
+                    settings = {
+                      allowDiscards = true;
+                      bypassWorkqueues = true;
+                      crypttabExtraOpts = [ "tpm2-device=auto" ];
+                    };
+                    content = {
+                      type = "btrfs";
+                      # Live Btrfs label.
+                      extraArgs = [
+                        "-L"
+                        "nixos"
+                      ];
+                      subvolumes = {
+                        "@" = {
+                          name = "@";
+                          mountpoint = if impermanent then "/persist" else "/";
+                          mountOptions = btrfsMountOptions;
+                        };
+                        "@home" = {
+                          name = "@home";
+                          mountpoint = "/home";
+                          mountOptions = btrfsMountOptions;
+                        };
+                        "@nix" = {
+                          name = "@nix";
+                          mountpoint = "/nix";
+                          mountOptions = btrfsMountOptions;
+                        };
+                        "@persist" = lib.mkIf (!impermanent) {
+                          name = "@persist";
+                          mountpoint = "/persist";
+                          mountOptions = btrfsMountOptions;
+                        };
+                        "@swap" = {
+                          name = "@swap";
+                          mountpoint = "/.swap";
+                          mountOptions = [ "noatime" ];
+                          swap.swapfile = {
+                            size = "${toString swapSizeMiB}M";
+                            path = "swapfile";
+                          };
+                        };
+                      };
+                    };
+                  };
+                };
+              };
+            };
+          };
+        };
 
-          "/persist" = mkBtrfsSubvol (if impermanent then "@" else "@persist") // {
+        # Live-compatibility pins over Disko's generated config. Without the
+        # device pins, the deployed system would use Disko's by-partlabel
+        # devices (ESP/LUKS) and `/dev/mapper/cryptroot` (Btrfs), neither of
+        # which matches the live disk. The option pins preserve the exact
+        # pre-Disko lists and stop duplicate concatenation (notably with
+        # btrfs-maintenance's identical `/` list). Remove these pins only
+        # together with a relabel or reinstall that adopts Disko's devices.
+        fileSystems = {
+          # `mkForce` on options also overrides NixOS's automatic
+          # `x-initrd.mount` for needed-for-boot mounts, so spell it out.
+          "/" = lib.mkIf (!impermanent) {
+            device = lib.mkForce btrfsRootDevice;
+            options = lib.mkForce ([ "x-initrd.mount" ] ++ mkBtrfsOptions "@");
+          };
+
+          "/home" = {
+            device = lib.mkForce btrfsRootDevice;
+            options = lib.mkForce (mkBtrfsOptions "@home");
+          };
+
+          "/nix" = {
+            device = lib.mkForce btrfsRootDevice;
+            options = lib.mkForce ([ "x-initrd.mount" ] ++ mkBtrfsOptions "@nix");
+          };
+
+          "/persist" = {
+            device = lib.mkForce btrfsRootDevice;
+            options = lib.mkForce (
+              [ "x-initrd.mount" ] ++ mkBtrfsOptions (if impermanent then "@" else "@persist")
+            );
             neededForBoot = true;
           };
 
-          "/home" = mkBtrfsSubvol "@home";
-
-          "/nix" = mkBtrfsSubvol "@nix";
-
           "/.swap" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
-            options = [
+            device = lib.mkForce btrfsRootDevice;
+            options = lib.mkForce [
               "subvol=@swap"
               "noatime"
             ];
           };
 
+          # `fsType` and options come unchanged from Disko above.
           "/boot" = {
-            device = "/dev/disk/by-uuid/FBF2-5114";
-            fsType = "vfat";
-            options = [
-              "fmask=0137"
-              "dmask=0027"
-            ];
+            device = lib.mkForce espDevice;
           };
 
           "/mnt/hdd" = {
@@ -317,10 +425,12 @@
         hardware.cpu.amd.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
         powerManagement.cpuFreqGovernor = "powersave";
 
-        swapDevices = [
+        # `mkForce` keeps this single sized entry instead of also merging
+        # Disko's unsized swapfile entry for the same device.
+        swapDevices = lib.mkForce [
           {
             device = "/.swap/swapfile";
-            size = 16384;
+            size = swapSizeMiB;
           }
         ];
 
