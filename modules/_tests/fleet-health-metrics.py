@@ -123,7 +123,10 @@ class MetricsTests(unittest.TestCase):
         ):
             text, state = collector.host_metrics(settings, {}, 100)
         self.assertIn('fleet_failed_unit{name="failed.service"} 1', text)
-        self.assertIn('fleet_backup_replica_timestamp_seconds{source="pi"} 42', text)
+        self.assertIn("fleet_backup_claro_monitoring_since_timestamp_seconds 100", text)
+        self.assertIn(
+            'fleet_backup_claro_last_success_timestamp_seconds{host="pi"} 42', text
+        )
         self.assertNotIn("alpha.new", text)
         self.assertIn("fleet_backup_last_success_timestamp_seconds 0", text)
         self.assertIn('fleet_backup_export_complete{export="paperless"} 1', text)
