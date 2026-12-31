@@ -37,4 +37,3 @@ mapfile -t ids <<<"$ids"
 "${target[@]}" check --read-data-subset=5%
 echo "$captured" > "$STATE_DIRECTORY/$host.new"
 mv "$STATE_DIRECTORY/$host.new" "$STATE_DIRECTORY/$host"
-"${target[@]}" forget --host "$host" --tag fleet-complete --group-by host,tags --keep-last 2 --keep-tag pre-migration --prune

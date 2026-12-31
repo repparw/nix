@@ -85,8 +85,8 @@ restic snapshots --json | jq -e 'any(.tags[]? == "run-exit3")'
 restic tag --add pre-migration "$old"
 "${copy[@]}"
 check_stamp 23:20:00
-target snapshots --json | jq -e --arg id "$replica" 'length == 3 and all(.id != $id and (.tags | index("fleet-complete")))'
-# Protect all four Drive captures, exceeding --keep-last 2, then retry.
+target snapshots --json | jq -e --arg id "$replica" 'length == 4 and any(.id == $id) and all(.tags | index("fleet-complete"))'
+# Protect all four Drive captures, then retry without losing the original snapshots.
 restic tag --add pre-migration --tag fleet-complete
 "${copy[@]}"
 "${copy[@]}"
