@@ -149,7 +149,7 @@
 
         modules.monitoring.health.disks = [
           {
-            mount = "/";
+            mount = if impermanent then "/persist" else "/";
             warn = 90;
             crit = 93;
           }
