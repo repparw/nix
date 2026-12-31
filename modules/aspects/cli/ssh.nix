@@ -73,6 +73,11 @@ in
                 IdentityFile = "~/.ssh/id_mldsa44_ed25519";
                 IdentitiesOnly = true;
                 HostKeyAlgorithms = "ssh-mldsa44-ed25519";
+                KexAlgorithms = [
+                  "mlkem768x25519-sha256"
+                  "sntrup761x25519-sha512"
+                  "sntrup761x25519-sha512@openssh.com"
+                ];
                 StrictHostKeyChecking = "yes";
                 UpdateHostKeys = false;
               };
