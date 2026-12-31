@@ -13,6 +13,7 @@
       den.aspects.media-stack
       den.aspects.monitoring
       den.aspects.notifications
+      den.aspects.persistence
       den.aspects.workstation
       den.aspects.nixos-services._.firmware
       den.aspects.nixos-services._.vanta
@@ -146,6 +147,7 @@
         modules.backup = {
           liveHome = false;
           paths = [
+            "/git"
             "/var/lib/bluetooth"
             "/var/lib/fail2ban"
             "/var/lib/fleet-unit-state"

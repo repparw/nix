@@ -16,10 +16,10 @@ function harness() {
   writeFileSync(command, `#!/bin/sh
 set -eu
 case "$*" in
-  'filesystem usage -b /')
+  'filesystem usage -b /persist')
     if [ -f "$STATE_DIRECTORY/usage" ]; then cat "$STATE_DIRECTORY/usage";
     else printf '%s\\n' "$BTRFS_USAGE"; fi;;
-  'balance start -dusage=0 -musage=0 /'|'balance start -dusage=25,limit=8 /')
+  'balance start -dusage=0 -musage=0 /persist'|'balance start -dusage=25,limit=8 /persist')
     printf '%s\\n' "$*" >> "$STATE_DIRECTORY/calls"
     [ "$BTRFS_BALANCE_FAIL" != 1 ] || exit 1
     case "$*" in
@@ -60,7 +60,7 @@ test('empty chunks alone can recover allocation without relocating live data', (
   const h = harness();
   try {
     assert.equal(h.run(fixture('1052672'), { BTRFS_EMPTY_USAGE: fixture() }).status, 0);
-    assert.equal(h.calls(), 'balance start -dusage=0 -musage=0 /\n');
+    assert.equal(h.calls(), 'balance start -dusage=0 -musage=0 /persist\n');
   } finally { h.close(); }
 });
 
@@ -68,7 +68,7 @@ test('one limited low-usage pass recovers pressure and then stops', () => {
   const h = harness();
   try {
     assert.equal(h.run(fixture('1052672'), { BTRFS_FILTERED_USAGE: fixture() }).status, 0);
-    assert.equal(h.calls(), 'balance start -dusage=0 -musage=0 /\nbalance start -dusage=25,limit=8 /\n');
+    assert.equal(h.calls(), 'balance start -dusage=0 -musage=0 /persist\nbalance start -dusage=25,limit=8 /persist\n');
   } finally { h.close(); }
 });
 
@@ -78,7 +78,7 @@ test('insufficient space, crowded metadata or reserve use prevents live-data rel
     const h = harness();
     try {
       assert.equal(h.run(usage).status, 1);
-      assert.equal(h.calls(), 'balance start -dusage=0 -musage=0 /\n');
+      assert.equal(h.calls(), 'balance start -dusage=0 -musage=0 /persist\n');
     } finally { h.close(); }
   }
 });
