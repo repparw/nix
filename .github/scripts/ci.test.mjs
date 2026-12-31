@@ -122,17 +122,28 @@ test('a single failing check runs once and invalid selections never build', () =
 
 test('nixpkgs updates and workaround deletions build the selected packages natively', () => {
   const event = { eventName: 'pull_request' };
-  const builds = extraBuildsForEvent({ ...event, inputChanged: name => name === 'nixpkgs' });
-  const [desktop, arm] = builds;
-  assert.equal(desktop.runner, 'ubuntu-24.04');
-  assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
-  assert.match(desktop.command, /alpha\.pkgs\.vanta-agent/);
-  assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
-  assert.match(desktop.command, /\.#opencode-browse\b/);
-  assert.equal(arm.runner, 'ubuntu-24.04-arm');
-  assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
-  assert.match(arm.command, /checks\.aarch64-linux\.t3code-mcp/);
-  assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/removed.nix'] }), builds);
+  for (const change of [{ inputChanged: name => name === 'nixpkgs' }, { paths: ['modules/aspects/upstream/removed.nix'] }]) {
+    const builds = extraBuildsForEvent({ ...event, ...change });
+    const [desktop, arm] = builds;
+    assert.equal(desktop.runner, 'ubuntu-24.04');
+    assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
+    assert.match(desktop.command, /alpha\.pkgs\.vanta-agent/);
+    assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
+    assert.match(desktop.command, /\.#opencode-browse\b/);
+    assert.equal(arm.runner, 'ubuntu-24.04-arm');
+    assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
+    assert.match(arm.command, /checks\.aarch64-linux\.t3code-mcp/);
+  }
+});
+
+test('nh patch, package and nixpkgs changes build the configured nh on both architectures', () => {
+  for (const change of [{ paths: ['modules/aspects/nh-retention.patch'] }, { paths: ['modules/aspects/nix.nix'] },
+    { inputChanged: name => name === 'nixpkgs' }]) {
+    const builds = extraBuildsForEvent({ eventName: 'pull_request', ...change });
+    assert.deepEqual(builds.map(b => b.runner), ['ubuntu-24.04', 'ubuntu-24.04-arm']);
+    assert.match(builds[0].command, /alpha\.config\.programs\.nh\.package/);
+    assert.match(builds[1].command, /pi\.config\.programs\.nh\.package/);
+  }
 });
 
 test('Tasks MCP packaging, service and fixture changes each run the native ARM stack', () => {
