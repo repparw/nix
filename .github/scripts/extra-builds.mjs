@@ -88,7 +88,8 @@ export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged 
       command: 'nix build --no-link --print-build-logs --no-update-lock-file ' +
         '.#nixosConfigurations.alpha.pkgs.tasks-org .#nixosConfigurations.alpha.pkgs.vanta-agent .#nixosConfigurations.alpha.pkgs.wpaperd .#opencode-browse',
     });
-    arm.push('.#nixosConfigurations.epsilon.config.containers.glance.config.services.glance.package');
+    arm.push('.#nixosConfigurations.epsilon.config.containers.glance.config.services.glance.package',
+      '.#nixosConfigurations.epsilon.pkgs.agent-browser');
   }
   if (packagesChanged || inputChanged('freepackages') || paths.includes('modules/_packages/freepackages.nix') || paths.includes('modules/aspects/services/archisteamfarm.nix')) {
     arm.push('.#packages.aarch64-linux.freepackages');
