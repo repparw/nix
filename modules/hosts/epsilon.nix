@@ -54,7 +54,6 @@
           }
         ];
 
-        modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
 
         services.journald.settings.Journal.SystemMaxUse = "512M";

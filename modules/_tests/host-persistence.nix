@@ -8,6 +8,14 @@ let
     case: condition: message:
     lib.assertMsg condition "${case}: ${message}";
   hosts = inputs.self.nixosConfigurations;
+  alpha = hosts.alpha.config;
+  alphaEnabled =
+    (hosts.alpha.extendModules {
+      modules = [
+        (import ../aspects/persistence.nix { inherit inputs; }).den.aspects.persistence.nixos
+        { modules.persistence.files = [ "/var/alpha-test" ]; }
+      ];
+    }).config;
   pi = hosts.pi.config;
   sameFs =
     (hosts.pi.extendModules {
@@ -32,7 +40,6 @@ let
       modules = [
         {
           fileSystems."/persist".neededForBoot = lib.mkForce false;
-          modules.persistence.enable = true;
           modules.persistence.mutableAccounts = lib.mkForce false;
           modules.persistence.directories = [
             "/var/lib/fleet-unit-state"
@@ -67,6 +74,31 @@ assert require "pi without random seed" (
   ) withExtra.systemd.mounts
   && lib.all (a: a.assertion) withExtra.assertions
 ) "aspect-declared files and directories must persist when the random seed is disabled";
+assert require "alpha persistence disabled by default" (
+  alpha.fileSystems."/".fsType == "btrfs"
+  && lib.elem "subvol=@persist" alpha.fileSystems."/persist".options
+  && !(alpha.environment ? persistence)
+  && lib.elem "/var/lib" (map (entry: entry.directory) alpha.modules.persistence.directories)
+  && !(alpha.boot.initrd.systemd.services ? check-persistence-state)
+  && (builtins.head alpha.swapDevices).device == "/.swap/swapfile"
+  && lib.elem "/" alpha.services.btrfs.autoScrub.fileSystems
+) "alpha must keep its persistent Btrfs root until the gated trial";
+assert require "alpha persistence enabled layout"
+  (
+    alphaEnabled.fileSystems."/".fsType == "tmpfs"
+    && lib.elem "subvol=@" alphaEnabled.fileSystems."/persist".options
+    && alphaEnabled.fileSystems."/persist".neededForBoot
+    && alphaEnabled.environment.persistence."/persist".enable
+    &&
+      map (entry: entry.file) alphaEnabled.environment.persistence."/persist".files
+      == [ "/var/alpha-test" ]
+    && alphaEnabled.boot.initrd.systemd.services ? check-persistence-state
+    && (builtins.head alphaEnabled.swapDevices).device == "/.swap/swapfile"
+    && lib.elem "/persist" alphaEnabled.services.btrfs.autoScrub.fileSystems
+    && !(lib.elem "/" alphaEnabled.services.btrfs.autoScrub.fileSystems)
+    && lib.all (a: a.assertion) alphaEnabled.assertions
+  )
+  "enabling alpha persistence must select the tmpfs root over the existing @ backing with all assertions passing";
 assert require "epsilon with duplicate persisted directory"
   (lib.any (lib.hasPrefix "Duplicate persisted directories declared:") persistenceErrors)
   "duplicate persisted directories must fail assertions";

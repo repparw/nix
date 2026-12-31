@@ -27,6 +27,7 @@
       }:
       let
         home = config.users.users.repparw.home;
+        impermanent = config.environment ? persistence."/persist";
         btrfsRootDevice = "/dev/disk/by-uuid/1337eff3-56ef-4918-8726-b5d0f3c3c041";
         mkBtrfsSubvol = subvol: {
           device = btrfsRootDevice;
@@ -148,7 +149,7 @@
 
         modules.monitoring.health.disks = [
           {
-            mount = "/";
+            mount = if impermanent then "/persist" else "/";
             warn = 90;
             crit = 93;
           }
@@ -218,25 +219,37 @@
           boot.initrd.luks.devices = lib.mkForce { };
         };
 
+        modules.persistence = {
+          mutableAccounts = true;
+          directories = [
+            "/var/lib"
+            "/var/log"
+            "/git"
+          ];
+        };
+
         fileSystems = {
-          "/" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
+          "/" =
+            if impermanent then
+              {
+                device = "tmpfs";
+                fsType = "tmpfs";
+                options = [
+                  "mode=0755"
+                  "size=50%"
+                ];
+              }
+            else
+              mkBtrfsSubvol "@";
+
+          "/persist" = mkBtrfsSubvol (if impermanent then "@" else "@persist") // {
+            neededForBoot = true;
           };
 
           "/home" = mkBtrfsSubvol "@home";
 
           "/nix" = mkBtrfsSubvol "@nix";
 
-          "/persist" = mkBtrfsSubvol "@persist" // {
-            neededForBoot = true;
-          };
-
-          # Separate subvolume so an active swapfile never blocks snapshots of `@`.
-          # Do not pass `nodatacow` as a Btrfs mount option here: Btrfs mount options
-          # are filesystem-wide, whereas `chattr +C /.swap` and `btrfs filesystem mkswapfile`
-          # (invoked automatically by NixOS `swapDevices`) apply NOCOW + no-compression
-          # strictly to `@swap` and its swapfile.
           "/.swap" = {
             device = btrfsRootDevice;
             fsType = "btrfs";
