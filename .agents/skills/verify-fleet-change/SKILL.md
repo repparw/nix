@@ -5,6 +5,9 @@ description: "Verify proposed NixOS and Home Manager changes before review or de
 
 # Verify a fleet change
 
+In the dev shell, run linters directly and format with `treefmt <paths>`.
+Outside the shell or after formatter inputs change, use `nix fmt -- <paths>`.
+
 Work in the checkout. Leave activation (including dry activation) and live checks
 to [fleet-operations](../fleet-operations/SKILL.md).
 
