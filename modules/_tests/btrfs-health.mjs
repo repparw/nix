@@ -29,6 +29,7 @@ case "$*" in
     if [ -n "$next" ]; then printf '%s\\n' "$next" > "$STATE_DIRECTORY/usage"; fi;;
   *) exit 99;;
 esac
+if [ "$1" = filesystem ]; then exit "$BTRFS_USAGE_STATUS"; fi
 `);
   chmodSync(command, 0o755);
   return {
@@ -37,7 +38,7 @@ esac
       return spawnSync('bash', [script], {
         encoding: 'utf8',
         env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STATE_DIRECTORY: dir, BTRFS_USAGE: usage,
-          BTRFS_EMPTY_USAGE: '', BTRFS_FILTERED_USAGE: '', BTRFS_BALANCE_FAIL: '', ...extra },
+          BTRFS_EMPTY_USAGE: '', BTRFS_FILTERED_USAGE: '', BTRFS_BALANCE_FAIL: '', BTRFS_USAGE_STATUS: '0', ...extra },
       });
     },
     count() { return readFileSync(join(dir, 'global-reserve-count'), 'utf8').trim(); },
@@ -118,6 +119,17 @@ test('low unallocated and high metadata retain their actual failure thresholds',
     assert.doesNotMatch(low.stdout, /reserve is currently in use/);
     assert.equal(h.run(fixture(undefined, '97.00')).status, 1);
     assert.equal(h.run(fixture('10737418240', '96.99')).status, 0);
+  } finally { h.close(); }
+});
+
+test('a failed usage command cannot trigger a balance or clear the reserve counter', () => {
+  const h = harness();
+  try {
+    writeFileSync(join(h.dir, 'global-reserve-count'), '2\n');
+    const result = h.run(fixture('1052672'), { BTRFS_USAGE_STATUS: '1' });
+    assert.notEqual(result.status, 0);
+    assert.equal(h.calls(), '');
+    assert.equal(h.count(), '2');
   } finally { h.close(); }
 });
 
