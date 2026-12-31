@@ -1,29 +1,18 @@
 {
-  inputs,
+  hosts,
   lib,
   pkgs,
 }:
-let
-  hosts = [
-    "alpha"
-    "pi"
-    "epsilon"
-  ];
-  backupSuccessHookInstalled = lib.all (
-    host:
-    lib.hasInfix "/fleet-unit-record %n"
-      inputs.self.nixosConfigurations.${host}.config.systemd.units."restic-backups-offsite.service".text
-  ) hosts;
-  collectorsAreInstalled = lib.all (
-    host:
-    let
-      config = inputs.self.nixosConfigurations.${host}.config;
-    in
-    lib.elem config.modules.fleet-unit-state.snapshot config.environment.systemPackages
-  ) hosts;
-in
-assert backupSuccessHookInstalled;
-assert collectorsAreInstalled;
+assert lib.all (
+  name:
+  let
+    config = hosts.${name}.config;
+  in
+  lib.assertMsg (
+    lib.hasInfix "/fleet-unit-record %n" config.systemd.units."restic-backups-offsite.service".text
+    && lib.elem config.modules.fleet-unit-state.snapshot config.environment.systemPackages
+  ) "${name} must record successful offsite backups and install the unit state collector"
+) (lib.attrNames hosts);
 pkgs.runCommandLocal "check-fleet-failed-units"
   {
     nativeBuildInputs = with pkgs; [
