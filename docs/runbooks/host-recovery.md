@@ -76,14 +76,16 @@ and remove the rescue copy of the identity separately.
 
 ## Restore into an isolated directory
 
-Set `host` and `provider` before selecting a snapshot. Before retiring
-direct Claro for a host, independently restore a known good Drive
-capture and its Claro replica using only the offline identity above. Match
-the host, capture time and tree. Tagging and copying can change snapshot IDs.
-Check the archived export report and restored SQLite integrity on both sides.
-Keep direct Claro running throughout verification. For verified captures,
-select the full `fleet-complete` ID on each target. Never promote an incomplete
-capture. Verify untagged history separately.
+Set `host` and `provider` before selecting a snapshot. Keep direct Claro running
+until each host's newest `fleet-complete` capture and required historical
+`pre-migration` checkpoints are present on both Drive and the Claro replica.
+Two same-day increments do not prove historical coverage.
+
+Record the full IDs on each side after tagging and copying. Match host, time,
+tree and tags. Restore each ID with the other provider unavailable using only
+the offline identity above. Check the archived export report and restored
+SQLite integrity on both sides. Never promote incomplete captures. Verify
+untagged history separately.
 
 ```sh
 set -euo pipefail

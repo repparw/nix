@@ -90,13 +90,16 @@ restic list snapshots | sort > before-stdin
 reject restic backup --host pi --stdin-from-command -- bash -c 'echo fragment; exit 1'
 restic list snapshots | sort | cmp - before-stdin
 restic snapshots --json | jq -e 'any(.tags[]? == "run-exit3")'
+# The older checkpoint has never been copied. A newer capture is already ready.
+restic tag --add pre-migration "$old"
 "${copy[@]}"
-target snapshots --json | jq -e --arg id "$replica" 'length == 2 and all(.id != $id and .tags == ["fleet-complete"])'
-# Protect an already copied snapshot, then repeat the copy.
-restic tag --add pre-migration "$(latest)"
+check_stamp 23:20:00
+target snapshots --json | jq -e --arg id "$replica" 'length == 3 and all(.id != $id and (.tags | index("fleet-complete")))'
+# Protect both recent captures too, exceeding --keep-last 2, then retry.
+restic tag --add pre-migration --tag fleet-complete
 "${copy[@]}"
 "${copy[@]}"
-target snapshots --json --tag fleet-complete,pre-migration | jq -e 'length == 1'
+check_stamp 23:20:00
 for repo in src dst; do
     if [[ $repo == src ]]; then key=drive; other=dst; else key=claro; other=src; fi
     mv "$other" offline
@@ -104,5 +107,8 @@ for repo in src dst; do
     id=$("${cmd[@]}" snapshots --tag fleet-complete --json | jq -er 'max_by(.time).id')
     "${cmd[@]}" restore --verify "$id" --target "restore-$repo"
     grep -Fx third "restore-$repo/data"
+    old=$("${cmd[@]}" snapshots --tag fleet-complete,pre-migration --json | jq -er 'select(length == 3) | min_by(.time).id')
+    "${cmd[@]}" restore --verify "$old" --target "old-$repo"
+    grep -Fx old "old-$repo/data"
     mv offline "$other"
 done
