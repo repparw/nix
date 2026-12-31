@@ -110,7 +110,6 @@ let
 in
 {
   den.aspects.shell = {
-    # The devenv wrapper puts Cachix on PATH.
     provides.to-hosts.nixos.nix.settings = {
       extra-substituters = [
         "https://cachix.cachix.org"
