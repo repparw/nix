@@ -216,6 +216,7 @@ test('cached nix-setup extends tarball-ttl while lock-update opts out', () => {
 
 test('lock PRs restore the same inputs without publishing a PR cache', () => {
   const action = readFileSync(join(root, '.github/actions/nix-setup/action.yml'), 'utf8');
+  assert.equal(action.match(/^\s*(?:-\s+)?uses:\s*['"]?actions\/cache(?:\/\w+)?@/gim)?.length, 2);
   const caches = [...action.matchAll(/^      if: (.+)\n      uses: actions\/cache(\/restore)?@\S+.*\n      with:\n((?:        .+\n)+)/gm)];
   assert.equal(caches.length, 2);
   const restore = caches.find(match => match[2] === '/restore');
