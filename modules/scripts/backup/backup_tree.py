@@ -1,6 +1,7 @@
 """Stage service trees privately, with standalone SQLite snapshots."""
 
 from contextlib import closing
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -178,38 +179,77 @@ def copy_tree(
     return sorted(databases)
 
 
+def reclaim_incomplete(state, active):
+    state_resolved = state.resolve()
+    for entry in state.iterdir():
+        if entry.name.startswith(".current-") and entry.is_symlink():
+            entry.unlink(missing_ok=True)
+            continue
+        if (
+            not entry.name.startswith("snapshot-")
+            or entry.is_symlink()
+            or not entry.is_dir()
+        ):
+            continue
+        resolved = entry.resolve()
+        if resolved.parent != state_resolved or (
+            active is not None and resolved == active
+        ):
+            continue
+        manifest = entry / "manifest.json"
+        if (
+            manifest.is_file()
+            and not manifest.is_symlink()
+            and manifest.stat().st_size > 0
+        ):
+            continue
+        shutil.rmtree(entry)
+
+
 def prepare(source, state, required):
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temporary = Path(tempfile.mkdtemp(prefix="snapshot-", dir=state))
-    pending = state / f".current-{temporary.name}"
+    lock_fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
     try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        state_resolved = state.resolve()
         current = state / "current"
         previous = current.resolve() if current.is_symlink() else None
         if previous and (
-            previous.parent != state or not previous.name.startswith("snapshot-")
+            previous.parent != state_resolved
+            or not previous.name.startswith("snapshot-")
         ):
             raise ValueError("invalid service generation")
-        databases = copy_tree(
-            source,
-            temporary / "services",
-            required=required,
-            previous=previous / "services" if previous else None,
-        )
-        if not databases:
-            raise ValueError("no SQLite databases in service export")
-        manifest = temporary / "manifest.json"
-        manifest.write_text(
-            json.dumps({"sqlite": [f"services/{db}" for db in databases]}) + "\n"
-        )
-        pending.symlink_to(temporary.name)
-        os.replace(pending, current)
-    except BaseException:
-        pending.unlink(missing_ok=True)
-        shutil.rmtree(temporary)
-        raise
-    if previous is not None:
-        shutil.rmtree(previous)
-    print(f"prepared {len(databases)} SQLite snapshots", file=sys.stderr)
+        reclaim_incomplete(state, previous)
+        temporary = Path(tempfile.mkdtemp(prefix="snapshot-", dir=state))
+        pending = state / f".current-{temporary.name}"
+        try:
+            databases = copy_tree(
+                source,
+                temporary / "services",
+                required=required,
+                previous=previous / "services"
+                if previous is not None and previous.exists()
+                else None,
+            )
+            if not databases:
+                raise ValueError("no SQLite databases in service export")
+            manifest = temporary / "manifest.json"
+            manifest_tmp = temporary / ".manifest.json.tmp"
+            manifest_tmp.write_text(
+                json.dumps({"sqlite": [f"services/{db}" for db in databases]}) + "\n"
+            )
+            os.replace(manifest_tmp, manifest)
+            pending.symlink_to(temporary.name)
+            os.replace(pending, current)
+        except BaseException:
+            pending.unlink(missing_ok=True)
+            shutil.rmtree(temporary)
+            raise
+        if previous is not None and previous.exists():
+            shutil.rmtree(previous)
+        print(f"prepared {len(databases)} SQLite snapshots", file=sys.stderr)
+    finally:
+        os.close(lock_fd)
 
 
 if __name__ == "__main__":

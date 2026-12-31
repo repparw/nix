@@ -64,6 +64,10 @@
             mode = "0700";
           }
           {
+            directory = "/var/lib/services-backup";
+            mode = "0700";
+          }
+          {
             directory = "/home/repparw";
             user = "repparw";
             group = "users";
