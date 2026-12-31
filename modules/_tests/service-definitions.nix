@@ -14,6 +14,15 @@ let
   fleetRegistryMatches =
     registryNames alpha == registryNames pi && registryNames alpha == registryNames epsilon;
 
+  reservedAddressesFree =
+    host:
+    let
+      cfg = host.modules.services;
+      reserved = map (octet: "${cfg.bridgePrefix}.${toString octet}") cfg.reservedContainerOctets;
+      assigned = lib.catAttrs "localAddress" (lib.attrValues host.containers);
+    in
+    lib.intersectLists reserved assigned == [ ];
+
   acceptsRegistration =
     value:
     let
@@ -35,29 +44,22 @@ let
     (import ../aspects/services/jellyfin.nix { inherit lib; })
     .den.aspects.nixos-services.provides.jellyfin.service-registry;
 
-  evalServices =
+  accepts =
     services:
-    (lib.evalModules {
-      modules = [
-        ../_services/service-definitions.nix
-        ../_services/address-allocator.nix
-        {
-          options.networking.hostName = lib.mkOption { default = "node"; };
-          options.containers = lib.mkOption { type = lib.types.attrsOf (lib.types.attrsOf lib.types.str); };
-          config.modules.services = {
-            hostAddresses.node = "127.0.0.1";
-            bridgePrefix = "192.0.2";
-            reservedContainerOctets = [ 3 ];
-            definitions = lib.mapAttrs (_: service: { host = "node"; } // service) services;
-          };
-        }
-      ];
-    }).config;
-  accepts = services: (builtins.tryEval (evalServices services).modules.services.definitions).success;
-  fixture = evalServices {
-    first.container = true;
-    second.container = true;
-  };
+    (builtins.tryEval (
+      (lib.evalModules {
+        modules = [
+          ../_services/service-definitions.nix
+          {
+            options.networking.hostName = lib.mkOption { default = "node"; };
+            config.modules.services = {
+              hostAddresses.node = "127.0.0.1";
+              definitions = lib.mapAttrs (_: service: { host = "node"; } // service) services;
+            };
+          }
+        ];
+      }).config.modules.services.definitions
+    )).success;
   route = {
     hostname = "app";
     port = 8080;
@@ -207,8 +209,11 @@ assert
   };
 assert !acceptsDefinition { backupRelativePath = "a/../b"; };
 assert !acceptsDefinition { backup.path = "/srv/../outside"; };
-assert fixture.containers.first.localAddress == "192.0.2.2";
-assert fixture.containers.second.localAddress == "192.0.2.4";
+assert lib.all reservedAddressesFree [
+  alpha
+  epsilon
+  pi
+];
 assert fleetRegistryMatches;
 assert validationMatches;
 assert ingressPolicyMatches;

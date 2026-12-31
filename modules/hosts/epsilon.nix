@@ -30,7 +30,7 @@
       }:
       {
         modules.services.bridgePrefix = "10.231.137";
-        # Keep the retired slot free so later containers retain their addresses.
+        # Preserve the addresses allocated after the former Hermes container.
         modules.services.reservedContainerOctets = [ 4 ];
         modules.monitoring.health.disks = [
           {
@@ -44,7 +44,7 @@
 
         services.journald.settings.Journal.SystemMaxUse = "512M";
 
-        # Retain the legacy alert inbox with its original private-user mapping.
+        # The inbox belongs to container UID 345 shifted by 327680.
         systemd.tmpfiles.rules = [ "d /var/lib/grafana-alert-triage 0700 328025 328025 - -" ];
         modules.persistence.directories = [
           {
