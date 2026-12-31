@@ -128,6 +128,7 @@
           };
         };
 
+        modules.backup.verifiedDrive = true;
         modules.backup.paths = [
           "/var/lib/bluetooth"
           "/var/lib/systemd/rfkill"
