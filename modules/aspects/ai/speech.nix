@@ -5,7 +5,7 @@
       { config, pkgs, ... }:
       let
         defaults = "${config.services.speechd.package}/etc/speech-dispatcher";
-        heart = pkgs.callPackage ../../_packages/sd-heart { };
+        pocket = pkgs.callPackage ../../_packages/pocket-eve.nix { };
       in
       {
         services.speechd = {
@@ -13,16 +13,19 @@
           config = ''
             Include "${defaults}/speechd.conf"
             AudioOutputMethod "pipewire"
-            AddModule "heart" "${heart}/libexec/sd_heart" "kokoro-heart.conf"
-            DefaultModule heart
+            AddModule "audiocpp" "${pkgs.linux-tts}/lib/speech-dispatcher-modules/sd_audiocpp" "audiocpp.conf"
+            DefaultModule audiocpp
             DefaultVolume 0
-            LanguageDefaultModule "en" "heart"
+            LanguageDefaultModule "en" "audiocpp"
             LanguageDefaultModule "es" "espeak-ng-fallback"
           '';
-          modules.kokoro-heart = ''
-            HeartModelDir "${heart.model}"
-            HeartPreload af_heart
-            TextNormalization 0
+          modules.audiocpp = ''
+            AudiocppModelsDir "${pocket}"
+            AudiocppVoice "en" "pocket-en-eve"
+            AudiocppPreload pocket-en-eve
+            AudiocppThreads 2
+            AudiocppIdleTimeout 0
+            AudiocppPrebuffer 0
           '';
         };
 
