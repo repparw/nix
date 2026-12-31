@@ -174,11 +174,14 @@ def host_metrics(settings, state, now):
                 host="pi",
             )
         )
+        # Epsilon's root is tmpfs. Keep the capture time across reboots.
         if stamp.is_file():
+            state["claroLastSuccess"] = int(stamp.read_text())
+        if "claroLastSuccess" in state:
             lines.append(
                 metric(
                     "fleet_backup_claro_last_success_timestamp_seconds",
-                    int(stamp.read_text()),
+                    state["claroLastSuccess"],
                     host="pi",
                 )
             )

@@ -114,7 +114,7 @@ class MetricsTests(unittest.TestCase):
             patch.object(collector, "command", return_value="failed.service"),
             patch.object(collector, "reboot_required", return_value=0),
             patch.object(Path, "exists", exists),
-            patch.object(Path, "is_file", return_value=True),
+            patch.object(Path, "is_file", side_effect=[True, False]),
             patch.object(
                 Path,
                 "read_text",
@@ -122,13 +122,16 @@ class MetricsTests(unittest.TestCase):
             ),
         ):
             text, state = collector.host_metrics(settings, {}, 100)
+            rebooted, _ = collector.host_metrics(settings, state, 200)
         self.assertIn('fleet_failed_unit{name="failed.service"} 1', text)
         self.assertIn(
             'fleet_backup_claro_monitoring_since_timestamp_seconds{host="pi"} 100', text
         )
-        self.assertIn(
-            'fleet_backup_claro_last_success_timestamp_seconds{host="pi"} 42', text
-        )
+        for sample in (text, rebooted):
+            self.assertIn(
+                'fleet_backup_claro_last_success_timestamp_seconds{host="pi"} 42',
+                sample,
+            )
         self.assertIn("fleet_backup_last_success_timestamp_seconds 0", text)
         self.assertIn('fleet_backup_export_complete{export="paperless"} 1', text)
         self.assertEqual(state["since"], 100)
