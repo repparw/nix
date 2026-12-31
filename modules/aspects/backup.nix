@@ -1,5 +1,9 @@
 { den, ... }:
 let
+  directoryExcludes = map (name: "**/${name}/**") (
+    builtins.fromJSON (builtins.readFile ../scripts/backup/excluded-directories.json)
+  );
+
   schemaModule =
     { lib, ... }:
     {
@@ -17,6 +21,7 @@ let
           default = [
             # Path lists vary with optional files. Keep named recovery checkpoints separate.
             "--group-by host,tags"
+            "--keep-tag pre-migration"
             "--keep-daily 7"
             "--keep-weekly 4"
             "--keep-monthly 12"
@@ -320,19 +325,7 @@ in
               inhibitsSleep = true;
               paths = bcfg.paths ++ extraPaths;
               dynamicFilesFrom = lib.mkIf hasHomeBackup (liveHomeFilesFrom verified);
-              exclude = [
-                "**/cache/**"
-                "**/Cache/**"
-                "**/Code Cache/**"
-                "**/GPUCache/**"
-                "**/DawnGraphiteCache/**"
-                "**/DawnWebGPUCache/**"
-                "**/ShaderCache/**"
-                "**/CachedData/**"
-                "**/Crashpad/**"
-                "**/Service Worker/**"
-              ]
-              ++ bcfg.excludes;
+              exclude = directoryExcludes ++ bcfg.excludes;
               extraBackupArgs = [
                 "--one-file-system"
               ]
@@ -375,21 +368,16 @@ in
               )
             )
             ++ lib.optional config.services.traefik.enable "/var/lib/traefik";
-            excludes = [
-              "**/.cache/**"
-              "**/node_modules/**"
-              "**/.direnv/**"
-              "**/__pycache__/**"
-            ]
-            ++ map (path: "/var/lib/nixos-containers/*/${path}") [
-              "nix"
-              "proc"
-              "sys"
-              "dev"
-              "run"
-              "tmp"
-            ]
-            ++ lib.optionals hasHomeBackup (map (suffix: "${home}/${suffix}") homeBackup.excludes);
+            excludes =
+              map (path: "/var/lib/nixos-containers/*/${path}") [
+                "nix"
+                "proc"
+                "sys"
+                "dev"
+                "run"
+                "tmp"
+              ]
+              ++ lib.optionals hasHomeBackup (map (suffix: "${home}/${suffix}") homeBackup.excludes);
           };
 
           systemd.tmpfiles.rules = [ "d /var/lib/host-recovery 0700 root root -" ];
@@ -499,6 +487,7 @@ in
       checks.service-backup =
         pkgs.runCommandLocal "service-backup"
           {
+            RESTIC_EXCLUDES = pkgs.writeText "service-excludes" (pkgs.lib.concatLines directoryExcludes);
             nativeBuildInputs = [
               pkgs.python3
               pkgs.restic
