@@ -71,7 +71,35 @@ def snapshot_database(parent, name, destination):
             raise ValueError(f"SQLite snapshot failed validation: {name}")
 
 
-def copy_tree(source, destination, *, required=(), exclude=(), strict=False):
+def reuse_file(previous, output, reader, attrs):
+    # Both generations live under the root-only staging directory. Never link
+    # the live source or update metadata on a shared inode.
+    try:
+        fd = secure_open(previous, os.O_RDONLY)
+    except (OSError, ValueError):
+        return False
+    with os.fdopen(fd, "rb") as saved:
+        old = os.fstat(fd)
+        fields = ("st_size", "st_mtime_ns", "st_mode", "st_uid", "st_gid")
+        if any(getattr(old, key) != getattr(attrs, key) for key in fields):
+            return False
+        offset = 0
+        while chunk := saved.read(1024 * 1024):
+            if os.pread(reader.fileno(), len(chunk), offset) != chunk:
+                return False
+            offset += len(chunk)
+        if (
+            offset != attrs.st_size
+            or os.fstat(reader.fileno()).st_ctime_ns != attrs.st_ctime_ns
+        ):
+            return False
+        os.link(previous, output, follow_symlinks=False)
+        return True
+
+
+def copy_tree(
+    source, destination, *, required=(), exclude=(), strict=False, previous=None
+):
     """Copy under a private staging root. Strict mode rejects links, special files and opaque .db files."""
     databases = set()
 
@@ -119,6 +147,10 @@ def copy_tree(source, destination, *, required=(), exclude=(), strict=False):
                         raise ValueError(
                             f"unsupported non-plaintext SQLite database: {path}"
                         )
+                    if previous is not None and reuse_file(
+                        previous / path, output, reader, attrs
+                    ):
+                        continue
                     with output.open("xb") as writer:
                         writer.write(header)
                         shutil.copyfileobj(reader, writer)
@@ -151,26 +183,31 @@ def prepare(source, state, required):
     temporary = Path(tempfile.mkdtemp(prefix="snapshot-", dir=state))
     pending = state / f".current-{temporary.name}"
     try:
-        databases = copy_tree(source, temporary / "services", required=required)
+        current = state / "current"
+        previous = current.resolve() if current.is_symlink() else None
+        if previous and (
+            previous.parent != state or not previous.name.startswith("snapshot-")
+        ):
+            raise ValueError("invalid service generation")
+        databases = copy_tree(
+            source,
+            temporary / "services",
+            required=required,
+            previous=previous / "services" if previous else None,
+        )
         if not databases:
             raise ValueError("no SQLite databases in service export")
         manifest = temporary / "manifest.json"
         manifest.write_text(
             json.dumps({"sqlite": [f"services/{db}" for db in databases]}) + "\n"
         )
-        current = state / "current"
-        previous = current.resolve() if current.is_symlink() else None
         pending.symlink_to(temporary.name)
         os.replace(pending, current)
     except BaseException:
         pending.unlink(missing_ok=True)
         shutil.rmtree(temporary)
         raise
-    if (
-        previous is not None
-        and previous.parent == state
-        and previous.name.startswith("snapshot-")
-    ):
+    if previous is not None:
         shutil.rmtree(previous)
     print(f"prepared {len(databases)} SQLite snapshots", file=sys.stderr)
 
