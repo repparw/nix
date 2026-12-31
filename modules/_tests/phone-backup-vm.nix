@@ -1,12 +1,15 @@
 { pkgs, phone }:
 pkgs.testers.runNixOSTest {
   name = "phone-backup";
-  nodes.machine = {
+  nodes.machine = { config, lib, ... }: {
     imports = [
       phone
       (import ../aspects/backup.nix { den = null; }).den.aspects.backup.nixos
       (import ../aspects/persistence.nix { inputs = { }; }).den.aspects.persistence.provides.schema.nixos
     ];
+    # Keep both test revisions despite running them within the same minute.
+    modules.backup.verifiedDrive = true;
+    modules.backup.retentionArgs = [ "--keep-last 2" ];
     modules.phoneBackup.publicKeyFile = "/run/phone.pub";
     virtualisation.memorySize = 2304;
     virtualisation.diskSize = 4096;
@@ -23,14 +26,15 @@ pkgs.testers.runNixOSTest {
         }
       ];
     };
-    services.restic.backups.offsite = {
-      repository = "/var/lib/test-repo-offsite";
+    services.restic.backups = lib.genAttrs [ "offsite" "claro" ] (name: {
+      repository = "/var/lib/test-repo-${name}";
       passwordFile = "/run/restic-password";
       initialize = true;
       timerConfig = null;
-      paths = [ "/var/lib/unrelated-fixture" ];
+      paths = config.modules.backup.paths ++ [ "/var/lib/unrelated-fixture" ];
+      exclude = config.modules.backup.excludes;
       extraBackupArgs = [ "--one-file-system" ];
-    };
+    });
     environment.systemPackages = with pkgs; [
       rclone
       restic
@@ -53,6 +57,6 @@ pkgs.testers.runNixOSTest {
     machine.succeed("phone-backup-provision")
     machine.fail("phone-backup-provision")
     machine.succeed("systemctl start srv-phone.mount && systemctl start phone-storage-ready")
-    machine.succeed("bash ${./phone-backup.sh} ${../scripts/backup/phone-profile.sh} ${../scripts/backup/copy.sh}", timeout=timedelta(seconds=300))
+    machine.succeed("bash ${./phone-backup.sh} ${../scripts/backup/phone-profile.sh}", timeout=timedelta(seconds=180))
   '';
 }

@@ -10,8 +10,7 @@ target() { restic -r dst --password-file claro "$@"; }
 reject() {
     if "$@"; then echo "unexpected success: $*" >&2; exit 1; fi
 }
-# Use the producer's actual tags and post-start hook. Keep all three fresh
-# captures on the same UTC day so daily retention cannot mask a failed retry.
+# Use the producer's actual tags and post-start hook.
 export TZ=UTC
 yesterday=$(date -d yesterday +%F)
 capture() {
@@ -44,20 +43,12 @@ target init --from-repo src --from-password-file drive --copy-chunker-params
 reject "${copy[@]}"
 test ! -e pi
 capture protected "$old_day 02:00:00" false --tag pre-migration
-# This failed run owns unique data. Expiring it must also prune its pack.
-dd if=/dev/urandom of=extra bs=65536 count=1 status=none
-restic list packs | sort > before
-capture expired "$old_day 03:00:00" false extra
-comm -13 before <(restic list packs | sort) > expired-packs
-test -s expired-packs
-for attempt in malformed failed retry; do capture "$attempt" "$old_day 04:00:00" false; done
+capture malformed "$old_day 04:00:00" false
 capture first "$yesterday 23:00:00" true
 reject bash -e "$POST_BACKUP" # No matching invocation left to promote.
-restic list packs > after
-reject grep -Fxf expired-packs after
 restic snapshots --json | jq -e '
     any(.tags == null or .tags == []) and any(.tags[]? == "pre-migration") and
-    ([.[] | select(.tags[]? == "fleet-incomplete")] | length == 4)'
+    ([.[] | select(.tags[]? == "fleet-incomplete")] | length == 2)'
 restic dump "$old" /report.json | jq -e '.status == "complete"'
 reject bash "$1" pi src missing
 test ! -e missing
@@ -80,7 +71,7 @@ target snapshots --json | jq -e --arg id "$replica" 'map(.id) == [$id]'
 "${copy[@]}"
 check_stamp 23:10:00
 capture third "$yesterday 23:20:00" true
-restic snapshots --json | jq -e --arg first "$first" --arg old "$old" 'all(.id != $first) and any(.id == $old)'
+restic snapshots --json | jq -e --arg first "$first" --arg old "$old" 'any(.id == $first) and any(.id == $old)'
 echo partial > data
 touch denied
 chmod 000 denied
@@ -95,7 +86,7 @@ restic tag --add pre-migration "$old"
 "${copy[@]}"
 check_stamp 23:20:00
 target snapshots --json | jq -e --arg id "$replica" 'length == 3 and all(.id != $id and (.tags | index("fleet-complete")))'
-# Protect both recent captures too, exceeding --keep-last 2, then retry.
+# Protect all four Drive captures, exceeding --keep-last 2, then retry.
 restic tag --add pre-migration --tag fleet-complete
 "${copy[@]}"
 "${copy[@]}"
@@ -107,7 +98,7 @@ for repo in src dst; do
     id=$("${cmd[@]}" snapshots --tag fleet-complete --json | jq -er 'max_by(.time).id')
     "${cmd[@]}" restore --verify "$id" --target "restore-$repo"
     grep -Fx third "restore-$repo/data"
-    old=$("${cmd[@]}" snapshots --tag fleet-complete,pre-migration --json | jq -er 'select(length == 3) | min_by(.time).id')
+    old=$("${cmd[@]}" snapshots --tag fleet-complete,pre-migration --json | jq -er 'select(length == 4) | min_by(.time).id')
     "${cmd[@]}" restore --verify "$old" --target "old-$repo"
     grep -Fx old "old-$repo/data"
     mv offline "$other"

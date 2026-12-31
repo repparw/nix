@@ -105,8 +105,8 @@ let
 
         # Check local storage only. A missing image marks the fleet export
         # incomplete without making other Pi data wait for the phone.
-        services.restic.backups.offsite.paths = [ inbox ];
-        services.restic.backups.offsite.exclude = [
+        modules.backup.paths = [ inbox ];
+        modules.backup.excludes = [
           "${inbox}/*.partial"
           "${inbox}/**/*.partial"
         ];

@@ -14,10 +14,10 @@ for routine commands. Treat missing or stale [telemetry](monitoring.md) as unkno
 
 ## Offsite backup coverage and consistency
 
-Protect the last verified ID with `pre-migration` before changing layouts.
-Preserve needed failed attempts before the next success rotates them. Never
-force unlock. A Drive outage stops new copies. Use [host recovery](host-recovery.md)
-to verify either repository independently.
+A successful upload can contain an incomplete export. Check the export report
+for the same run before pruning. If it is missing, stale or degraded on a host
+with exports, preserve the last complete snapshot. Verify the affected
+[service data](restore-service-backups.md) in isolation before replacing anything.
 
 ## Host auto-upgrade
 

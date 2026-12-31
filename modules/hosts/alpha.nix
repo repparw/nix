@@ -51,11 +51,11 @@
           "Projects/nix/infra/router/terraform.tfstate"
         ];
         snapshotRoot = "/persist/.restic-home-snapshots";
-        snapshot = "${snapshotRoot}/offsite";
-        snapshotHome = "${snapshot}/${lib.removePrefix "/home/" home}";
+        snapshot = job: "${snapshotRoot}/${job}";
+        snapshotHome = job: "${snapshot job}/${lib.removePrefix "/home/" home}";
         btrfs = lib.getExe pkgs.btrfs-progs;
-        cleanupSnapshot = ''
-          target=${lib.escapeShellArg snapshot}
+        cleanupSnapshot = job: ''
+          target=${lib.escapeShellArg (snapshot job)}
           if [[ -L ${lib.escapeShellArg snapshotRoot} ]]; then
             echo "Refusing to use a symlink as the snapshot directory" >&2
             exit 1
@@ -68,11 +68,11 @@
             ${btrfs} subvolume delete "$target"
           fi
         '';
-        homeSnapshotBackup = {
+        homeSnapshotBackup = job: {
           backupPrepareCommand = ''
             #!${pkgs.bash}/bin/bash
             set -euo pipefail
-            ${cleanupSnapshot}
+            ${cleanupSnapshot job}
             ${pkgs.coreutils}/bin/install -d -m 0700 ${lib.escapeShellArg snapshotRoot}
             ${btrfs} subvolume snapshot -r /home "$target"
 
@@ -80,7 +80,7 @@
             markers=/var/lib/home-state-backup/.critical-seen
             for relative in ${lib.escapeShellArgs criticalHomeState}; do
               marker="$markers/''${relative//\//__}"
-              state=${lib.escapeShellArg snapshotHome}/"$relative"
+              state=${lib.escapeShellArg (snapshotHome job)}/"$relative"
               if [[ ! -e "$state" && ! -L "$state" && ! -e "$marker" ]]; then
                 continue
               fi
@@ -103,13 +103,12 @@
           backupCleanupCommand = ''
             #!${pkgs.bash}/bin/bash
             set -euo pipefail
-            ${cleanupSnapshot}
+            ${cleanupSnapshot job}
           '';
           dynamicFilesFrom = import ../_home-backup.nix {
             inherit lib pkgs;
-            home = snapshotHome;
+            home = snapshotHome job;
             inherit (homeBackup) requiredDirectories;
-            # Frozen databases need their matching journals, never the live WAL.
             paths =
               homeBackup.paths
               ++ projectState
@@ -119,7 +118,7 @@
                 "${db}-wal"
                 "${db}-journal"
               ]) homeBackup.sqlite;
-            extraPaths = [ "${snapshot}/containers/config" ];
+            extraPaths = [ "${snapshot job}/containers/config" ];
           };
         };
       in
@@ -133,8 +132,8 @@
           max-free = 130 * 1024 * 1024 * 1024;
         };
 
-        modules.backup.liveHome = false;
-        services.restic.backups.offsite = homeSnapshotBackup // {
+        modules.backup = {
+          liveHome = false;
           paths = [
             "/var/lib/bluetooth"
             "/var/lib/fail2ban"
@@ -143,7 +142,7 @@
             "/var/lib/iwd"
             "/var/lib/tailscale"
           ];
-          exclude = map (suffix: "${snapshotHome}/${suffix}") (
+          excludes = map (suffix: "${snapshotHome "*"}/${suffix}") (
             homeBackup.excludes
             ++ [
               "Documents/Memorias/**"
@@ -338,7 +337,12 @@
 
         };
 
+        services.restic.backups = lib.genAttrs [ "offsite" "claro" ] homeSnapshotBackup;
         systemd.services.restic-backups-offsite.unitConfig.RequiresMountsFor = [
+          "/home"
+          "/persist"
+        ];
+        systemd.services.restic-backups-claro.unitConfig.RequiresMountsFor = [
           "/home"
           "/persist"
         ];

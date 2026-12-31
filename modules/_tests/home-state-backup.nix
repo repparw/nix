@@ -34,12 +34,12 @@ let
       test -f "$restored/Documents/keep"
       test ! -e "$restored/Projects/nixpkgs/untracked"
       db="$restored/.t3/userdata/statev2.sqlite"
-      ${lib.optionalString (host == "epsilon") ''
+      ${lib.optionalString (host == "pi") ''
         test ! -e "$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite-wal"
         test ! -e "$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite-shm"
         test ! -e "$db"
         test ! -e "$db-wal"
-        db="restored-epsilon$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite"
+        db="restored-pi$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite"
         test ! -e "$db-wal"
       ''}
       test "$(sqlite3 "$db" 'SELECT value FROM sample')" = committed
@@ -97,6 +97,7 @@ pkgs.runCommandLocal "check-home-state-backup"
     test ! -e "$restored/services"
     test -f "$restored/.ssh/id_ecdsa"
 
+    ${restore "pi" "/home"}
     db="$home/.t3/userdata/statev2.sqlite"
     mv "$db" "$db.real"
     ln -s "$db.real" "$db"

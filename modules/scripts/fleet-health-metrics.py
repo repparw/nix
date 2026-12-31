@@ -158,23 +158,13 @@ def host_metrics(settings, state, now):
         lines.append(metric("fleet_service_probe_expected", 1, service=service))
     success = Path("/var/lib/fleet-unit-state/.success/restic-backups-offsite.service")
     last_success = int(success.read_text()) if success.exists() else 0
-    since = state.setdefault("since", now)
     lines += [
         metric("fleet_backup_last_success_timestamp_seconds", last_success),
-        metric("fleet_backup_monitoring_since_timestamp_seconds", since),
-        # Each source supplies the Claro alert's fallback even before its first copy.
-        metric("fleet_backup_claro_monitoring_since_timestamp_seconds", since),
+        metric(
+            "fleet_backup_monitoring_since_timestamp_seconds",
+            state.setdefault("since", now),
+        ),
     ]
-    # Epsilon reports the source host and capture time after verifying the replica.
-    for stamp in Path("/var/lib/restic-copy").glob("*"):
-        if stamp.name.isalnum() and not stamp.is_symlink() and stamp.is_file():
-            lines.append(
-                metric(
-                    "fleet_backup_claro_last_success_timestamp_seconds",
-                    int(stamp.read_text()),
-                    host=stamp.name,
-                )
-            )
     if settings["exports"]:
         report_path = Path("/var/lib/backup-exports/offsite.json")
         report = json.loads(report_path.read_text()) if report_path.exists() else {}

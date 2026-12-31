@@ -25,81 +25,10 @@
     nixos =
       {
         config,
-        pkgs,
         lib,
         ...
       }:
       {
-        sops.secrets.claroReplicaPassword.sopsFile = ../../secrets/epsilon/users.sops.yaml;
-        sops.secrets.rcloneClarodrive.sopsFile = ../../secrets/rclone.sops.yaml;
-        sops.secrets.rcloneClarodriveUser.sopsFile = ../../secrets/rclone.sops.yaml;
-        sops.secrets.rcloneClarodriveUrl.sopsFile = ../../secrets/rclone.sops.yaml;
-        sops.templates."claro.conf".content = ''
-          [claro]
-          type = webdav
-          vendor = nextcloud
-          url = ${config.sops.placeholder.rcloneClarodriveUrl}
-          user = ${config.sops.placeholder.rcloneClarodriveUser}
-          pass = ${config.sops.placeholder.rcloneClarodrive}
-        '';
-        systemd.services.restic-copy-claro = {
-          startLimitIntervalSec = 12 * 60 * 60;
-          startLimitBurst = 3;
-          description = "Copy verified Drive captures to independent Claro repositories";
-          after = [
-            "network-online.target"
-            "restic-backups-offsite.service"
-          ];
-          wants = [ "network-online.target" ];
-          path = with pkgs; [
-            restic
-            rclone
-            jq
-          ];
-          environment.GOMAXPROCS = "1";
-          serviceConfig = {
-            Type = "oneshot";
-            DynamicUser = true;
-            # Restic mistakes EPERM when probing a root-owned local lock for a dead process.
-            ProtectHostname = "yes:epsilon-restic-copy";
-            StateDirectory = "restic-copy";
-            RuntimeDirectory = "restic-copy";
-            UMask = "0077";
-            Nice = 15;
-            MemoryMax = "2G";
-            TimeoutStartSec = "6h";
-            Restart = "on-failure";
-            RestartSec = "2h";
-            LoadCredential = [
-              "drive:${config.sops.secrets.resticPassword.path}"
-              "claro:${config.sops.secrets.claroReplicaPassword.path}"
-              "producer:${config.services.restic.backups.offsite.rcloneConfigFile}"
-              "webdav:${config.sops.templates."claro.conf".path}"
-            ];
-          };
-          script = ''
-            # OAuth refresh needs a writable config. Discard it with the runtime directory.
-            export RCLONE_CONFIG="$RUNTIME_DIRECTORY/rclone.conf"
-            export TMPDIR="$RUNTIME_DIRECTORY"
-            cat "$CREDENTIALS_DIRECTORY/producer" "$CREDENTIALS_DIRECTORY/webdav" > "$RCLONE_CONFIG"
-            failed=0
-            for host in pi epsilon alpha; do
-              timeout -k 1m 110m ${pkgs.runtimeShell} ${../scripts/backup/copy.sh} "$host" \
-                "rclone:gd-crypt:restic/$host" "rclone:claro:restic-v2/$host" || failed=1
-            done
-            exit "$failed"
-          '';
-        };
-        systemd.timers.restic-copy-claro = {
-          wantedBy = [ "timers.target" ];
-          timerConfig = {
-            OnCalendar = "*-*-* 05:00:00";
-            # Revalidate after a reboot because the freshness timestamps are ephemeral.
-            OnBootSec = "15min";
-            Persistent = true;
-          };
-        };
-
         modules.services.bridgePrefix = "10.231.137";
         # Preserve the addresses allocated after the former Hermes container.
         modules.services.reservedContainerOctets = [ 4 ];

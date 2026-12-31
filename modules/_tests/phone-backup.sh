@@ -61,15 +61,7 @@ echo fixture > source/nested/export.txt
 test ! -d "$inbox/nested"
 # Also cover residual wire-level temp names, regardless of rclone version.
 find "$inbox" -type d -exec touch {}/unfinished.partial \;
-systemctl start restic-backups-offsite
-export CREDENTIALS_DIRECTORY=/client/keys STATE_DIRECTORY=/client/replica
-mkdir -m 700 "$CREDENTIALS_DIRECTORY" "$STATE_DIRECTORY"
-cp /run/restic-password "$CREDENTIALS_DIRECTORY/drive"
-head -c 32 /dev/urandom | base64 > "$CREDENTIALS_DIRECTORY/claro"
-restic -r /var/lib/test-repo-claro --password-file "$CREDENTIALS_DIRECTORY/claro" init \
-  --from-repo /var/lib/test-repo-offsite --from-password-file /run/restic-password --copy-chunker-params
-copy=(bash "$2" "$(hostname)" /var/lib/test-repo-offsite /var/lib/test-repo-claro)
-"${copy[@]}"
+systemctl start restic-backups-offsite restic-backups-claro
 cp first second
 sed -i 's/pilot-one/pilot-two/' second
 touch -m -d '+10 seconds' second
@@ -109,21 +101,19 @@ cp -p second source/state.json
 rm source/state.json
 "${client[@]}" copy source s23:
 "${client[@]}" cat s23:state.json | cmp second -
-systemctl start restic-backups-offsite
-"${copy[@]}"
+systemctl start restic-backups-offsite restic-backups-claro
 
 # Recover both revisions with only the offline crypt config and Restic access.
 rm -rf phone-profile
 systemctl stop sshd srv-phone.mount
+export RESTIC_PASSWORD_FILE=/run/restic-password
 for job in offsite claro; do
-  if [[ $job == offsite ]]; then key=drive; else key=claro; fi
-  export RESTIC_PASSWORD_FILE="$CREDENTIALS_DIRECTORY/$key"
   export RESTIC_REPOSITORY="/var/lib/test-repo-$job"
   restic check --read-data
   mapfile -t snapshots < <(restic snapshots --json | jq -r 'sort_by(.time)[] | .id')
   test "${#snapshots[@]}" -eq 2
   for index in 0 1; do
-    restic dump "${snapshots[index]}" "/var/lib/backup-exports/offsite.json" | jq -e '.status == "complete"'
+    restic dump "${snapshots[index]}" "/var/lib/backup-exports/$job.json" | jq -e '.status == "complete"'
     target="/restore-$job-$index"
     restic restore --verify "${snapshots[index]}" --target "$target" --include /srv/phone/s23/incoming
     expected=first
@@ -140,6 +130,6 @@ done
 reject systemctl start restic-backups-offsite
 reject mountpoint /srv/phone
 jq -e '.exports.phone.status == "failed"' /var/lib/backup-exports/offsite.json
-export RESTIC_PASSWORD_FILE=/run/restic-password RESTIC_REPOSITORY=/var/lib/test-repo-offsite
+export RESTIC_REPOSITORY=/var/lib/test-repo-offsite
 restic snapshots --json | jq -e 'length == 3'
 restic dump latest /var/lib/unrelated-fixture | cmp /var/lib/unrelated-fixture -

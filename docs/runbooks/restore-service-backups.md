@@ -11,7 +11,8 @@ tags: [runbook, recovery, services, backups]
 
 [Restore one verified ID](host-recovery.md) into private scratch space.
 For Pi and Epsilon require a complete services export. Place standalone databases
-from `/run/restic-backups-offsite/services` at matching paths under
+from `/run/restic-backups-offsite/services` (Drive or replica) or
+`/run/restic-backups-claro/services` (direct Claro) at matching paths under
 `/home/repparw/services` from that ID. Stop on missing databases, symlinked
 parents or existing destinations. Preserve directory modes and numeric owners.
 Verify SQLite integrity and known application records in isolation.

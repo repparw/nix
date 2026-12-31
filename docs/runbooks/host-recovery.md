@@ -13,13 +13,13 @@ Use a trusted root shell with Restic, rclone and jq. Keep credentials, listings 
 restored files private. Choose **one** credential source, then [inspect the
 archive](#restore-into-an-isolated-directory). Never rehearse over live data.
 
-On a surviving host, export the [SOPS](../../modules/aspects/backup.nix)
-paths for the chosen provider. Use Epsilon for the Claro replica.
+For Drive or direct Claro on a surviving host, use the credentials rendered by
+[SOPS](../../modules/aspects/backup.nix). The Claro replica uses a separate password.
 
-| Provider  | `RESTIC_PASSWORD_FILE`              | `RCLONE_CONFIG`                     |
-| --------- | ----------------------------------- | ----------------------------------- |
-| `drive`   | `/run/secrets/resticPassword`       | `/run/secrets/rendered/rclone.conf` |
-| `replica` | `/run/secrets/claroReplicaPassword` | `/run/secrets/rendered/claro.conf`  |
+```sh
+export RESTIC_PASSWORD_FILE=/run/secrets/resticPassword
+export RCLONE_CONFIG=/run/secrets/rendered/rclone.conf
+```
 
 ## Recovery after losing the whole fleet
 
@@ -76,16 +76,17 @@ and remove the rescue copy of the identity separately.
 
 ## Restore into an isolated directory
 
-Set `host` and `provider` before selecting a snapshot. Keep direct Claro running
-until each host's newest `fleet-complete` capture and required historical
-`pre-migration` checkpoints are present on both Drive and the Claro replica.
-Two same-day increments do not prove historical coverage.
+Set `host` and `provider` before selecting a snapshot. Before enabling
+`modules.backup.verifiedDrive`, independently restore a known good Drive
+capture and its Claro replica using only the offline identity above. Match
+the host, capture time and tree. Tagging and copying can change snapshot IDs.
+Check the archived export report and restored SQLite integrity on both sides.
+Never promote an incomplete capture. Keep direct Claro running throughout.
 
-Record the full IDs on each side after tagging and copying. Match host, time,
-tree and tags. Restore each ID with the other provider unavailable using only
-the offline identity above. Check the archived export report and restored
-SQLite integrity on both sides. Never promote incomplete captures. Verify
-untagged history separately.
+Before retiring a direct job, verify fresh scheduled replication, alert delivery
+and independent restores. Preserve the last known-good direct backup and any
+unique history. Check untagged snapshots separately. A newer capture alone
+cannot prove historical coverage.
 
 ```sh
 set -euo pipefail
@@ -95,7 +96,7 @@ case "$provider" in
   replica) export RESTIC_REPOSITORY="rclone:claro:restic-v2/${host:?}" ;;
   *) exit 2 ;;
 esac
-restic snapshots --json | jq -r '.[] | [.time, .id, (.tags // [] | join(","))] | @tsv'
+restic snapshots
 read -r -p 'Snapshot ID: ' SNAPSHOT_ID
 restic ls "$SNAPSHOT_ID"
 ```
