@@ -70,7 +70,12 @@ in
 
   den.aspects.gui.provides.browser = {
     nixos = {
-      nix.settings = lib.importJSON ./helium-cache.json;
+      nix.settings = {
+        extra-substituters = [ "https://helium-nix.cachix.org" ];
+        extra-trusted-public-keys = [
+          "helium-nix.cachix.org-1:a8YPjt9O4GPyX0u3gjg/aWpb14teU9aRiSG/MOaSFgw="
+        ];
+      };
 
       nixpkgs.overlays = [
         inputs.firefox-addons.overlays.default

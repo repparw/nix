@@ -36,7 +36,14 @@
     nix = {
       settings = {
         build-dir = "/nix/tmp";
-        inherit (lib.importJSON ./nix-caches.json) extra-substituters extra-trusted-public-keys;
+        extra-substituters = lib.mkAfter [
+          "https://nix-community.cachix.org"
+          "https://repparw.cachix.org"
+        ];
+        extra-trusted-public-keys = lib.mkAfter [
+          "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
+          "repparw.cachix.org-1:QMnZnrTTNgO9m8cewBLWaPK9bLyvSI2GrLpzOpbJVrw="
+        ];
         use-xdg-base-directories = true;
         trusted-users = [ "root" ];
         experimental-features = [
