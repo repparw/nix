@@ -5,6 +5,12 @@
       { host, ... }:
       {
         nixos = {
+          services.resolved.settings.Resolve.DNSOverTLS = true;
+          networking.nameservers = lib.mkAfter [
+            "2620:fe::fe#dns.quad9.net"
+            "2606:4700:4700::1112#security.cloudflare-dns.com"
+          ];
+
           systemd.network.networks."10-eth" = {
             matchConfig.Name = "eth0";
             address = [ "${host.lanAddress}/24" ];

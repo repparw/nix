@@ -392,9 +392,6 @@
             };
           };
         };
-
-        services.resolved.settings.Resolve.DNSOverTLS = true;
-
       };
   };
 
