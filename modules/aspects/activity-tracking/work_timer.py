@@ -166,7 +166,7 @@ def tick(state, now, presence=None):
 
 
 def transition(state, action, now):
-    tick(state, now, state.get("presence"))
+    state = tick(dict(state), now, state.get("presence"))
     current = state["state"]
     targets = {
         ("work-toggle", "off"): "working",

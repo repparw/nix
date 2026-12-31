@@ -40,11 +40,13 @@ class WorkTimerTests(unittest.TestCase):
         self.paths.stop()
         self.temp.cleanup()
 
-    def apply_transition(self, state, action, now):
-        state, events = timer.transition(state, action, now)
-        for event in events:
-            timer.record(event, now)
-        return state
+    def toggle(self, action, now):
+        with (
+            patch.object(sys, "argv", ["work-timer", action]),
+            patch.object(timer.time, "time", return_value=now),
+        ):
+            timer.main()
+        return timer.load_state(now)
 
     def test_midnight_keeps_prior_work_and_first_clock_in(self):
         s = timer.default_state(at(20))
@@ -60,8 +62,7 @@ class WorkTimerTests(unittest.TestCase):
 
     def test_work_across_five_with_restart_and_call_deferral(self):
         start, boundary, end = at(4, 30), at(5), at(5, 30)
-        s = self.apply_transition(timer.default_state(start), "work-toggle", start)
-        timer.save_state(s)
+        self.toggle("work-toggle", start)
         original = timer.LOG_PATH.read_bytes()
         with (
             patch.object(timer, "heartbeat"),
@@ -82,9 +83,8 @@ class WorkTimerTests(unittest.TestCase):
             timer.daemon_step(end, {"status": "present"})
             send.assert_called_once()
 
-        s = self.apply_transition(timer.load_state(end), "work-toggle", end)
-        timer.save_state(s)
-        self.assertEqual(timer.logged_today(timer.load_state(end), end), 1800)
+        s = self.toggle("work-toggle", end)
+        self.assertEqual(timer.logged_today(s, end), 1800)
         self.assert_session_split("work", start, end)
 
     def assert_session_split(self, kind, start, end):
@@ -113,18 +113,17 @@ class WorkTimerTests(unittest.TestCase):
         self.assertEqual(s["today_work_seconds"], 5400)
 
     def test_break_across_five_preserves_elapsed_and_excludes_break(self):
-        s = self.apply_transition(timer.default_state(at(4)), "work-toggle", at(4))
-        s = self.apply_transition(s, "break-toggle", at(4, 30))
-        timer.save_state(s)
+        self.toggle("work-toggle", at(4))
+        self.toggle("break-toggle", at(4, 30))
         end = at(5, 30)
         s = timer.load_state(end)
         self.assertIn("B 60m", timer.display_status(s, end)["text"])
-        s = self.apply_transition(s, "break-toggle", end)
+        s = self.toggle("break-toggle", end)
         self.assertEqual(timer.logged_today(s, end), 0)
         self.assertEqual(timer.elapsed_today(s, end), 1800)
         self.assertEqual(s["today_active_seconds"], 0)
         self.assert_session_split("break", at(4, 30), end)
-        s = self.apply_transition(s, "work-toggle", at(6))
+        s = self.toggle("work-toggle", at(6))
         self.assertEqual(s["today_work_seconds"], 1800)
         self.assertEqual(timer.elapsed_today(s, at(6)), 3600)
         self.assertEqual(s["today_active_seconds"], 1800)
@@ -275,8 +274,10 @@ class WorkTimerTests(unittest.TestCase):
                         self.assertEqual(s["stretch_seconds"], stretch_before)
                         self.assertEqual(s["today_active_seconds"], active_before)
                 else:
-                    s, _ = timer.transition(s, op, now)
-                self.assertNotIn("day", s)
+                    before = dict(s)
+                    updated, _ = timer.transition(s, op, now)
+                    self.assertEqual(s, before)
+                    s = updated
                 active = timer.active_today(s, now)
                 logged = timer.logged_today(s, now)
                 elapsed = timer.elapsed_today(s, now)
