@@ -4,6 +4,7 @@
   home,
   paths,
   requiredDirectories,
+  sqlite ? [ ],
   extraPaths ? [ ],
 }:
 ''
@@ -33,7 +34,28 @@
       found=1
     fi
   done
-  if [[ "$found" -eq 0 ]]; then
+  ${
+    lib.optionalString (sqlite != [ ]) ''
+      # Keep output under the root-only service directory. The source is opened read-only.
+      for relative in ${lib.escapeShellArgs sqlite}; do
+        source="$home/$relative"
+        if [[ ! -e "$source" && ! -L "$source" ]]; then continue; fi
+        [[ -f "$source" && -s "$source" && "$(realpath -e -- "$source")" == "$source" ]] || exit 1
+        [[ "$(head -c 15 -- "$source")" == "SQLite format 3" ]] || exit 1
+        target="''${RUNTIME_DIRECTORY:?}/home/$relative"
+        install -d -m 0700 "''${target%/*}"
+        (
+          cd "''${target%/*}"
+          sqlite3 -readonly -nofollow -noinit -batch -bail "$source" '.timeout 30000' '.backup snapshot.tmp'
+          # Reading a WAL-mode copy normally creates sidecars absent from the include list.
+          [[ "$(sqlite3 -readonly -noinit 'file:snapshot.tmp?immutable=1' 'PRAGMA quick_check')" == ok ]]
+          mv snapshot.tmp "$target"
+        )
+        printf '%s\n' "$target"
+        found=1
+      done
+    ''
+  }if [[ "$found" -eq 0 ]]; then
     echo "No backup paths found under $home" >&2
     exit 1
   fi

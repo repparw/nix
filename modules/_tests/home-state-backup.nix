@@ -35,6 +35,13 @@ let
       test "$(sqlite3 "$db" 'SELECT value FROM sample')" = committed
     '';
   snapshot = "/persist/.restic-home-snapshots/offsite";
+  verifiedHome = import ../_home-backup.nix {
+    inherit pkgs lib;
+    home = "/home/repparw";
+    paths = [ ];
+    requiredDirectories = [ ];
+    sqlite = [ ".t3/userdata/statev2.sqlite" ];
+  };
 in
 pkgs.runCommandLocal "check-home-state-backup"
   {
@@ -74,6 +81,17 @@ pkgs.runCommandLocal "check-home-state-backup"
     ${restore "epsilon" "/home"}
     test ! -e "$restored/services"
     test -f "$restored/.ssh/id_ecdsa"
+
+    # The standalone snapshot must include committed WAL data without creating sidecars.
+    export RUNTIME_DIRECTORY="$TMPDIR/runtime"
+    db=$(bash ${
+      pkgs.writeText "verified-home" (
+        builtins.replaceStrings [ "/home/repparw" ] [ "$TMPDIR/home/repparw" ] verifiedHome
+      )
+    })
+    test ! -e "$db-wal"
+    test ! -e "$db-shm"
+    test "$(sqlite3 -readonly "file:$db?immutable=1" 'SELECT value FROM sample')" = committed
 
     mv "$home/.ssh" "$home/other"
     ln -s other "$home/.ssh"

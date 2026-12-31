@@ -48,13 +48,16 @@ class ExportsTest(unittest.TestCase):
         )
         exports.check(self.report)
 
-    def test_incomplete_upload_keeps_last_good_snapshot_until_recovery(self):
-        env = dict(
+    def restic_env(self):
+        return dict(
             os.environ,
             RESTIC_REPOSITORY=str(self.root / "repo"),
             RESTIC_PASSWORD="fixture",
             RESTIC_CACHE_DIR=str(self.root / "cache"),
         )
+
+    def test_incomplete_upload_keeps_last_good_snapshot_until_recovery(self):
+        env = self.restic_env()
 
         def restic(*args):
             return subprocess.check_output(["restic", *args], cwd=self.root, env=env)
@@ -86,6 +89,49 @@ class ExportsTest(unittest.TestCase):
         recovered = upload()
         self.assertEqual(len(recovered), 1)
         self.assertTrue(recovered.isdisjoint(incomplete))
+
+    def test_promote_only_this_run_with_its_report_and_databases(self):
+        env = dict(self.restic_env(), RUNTIME_DIRECTORY=str(self.root))
+
+        def restic(*args):
+            return subprocess.check_output(["restic", *args], cwd=self.root, env=env)
+
+        def promote(run):
+            env["INVOCATION_ID"] = run
+            return subprocess.run(
+                ["bash", "-e", env["verifiedPostBackup"]], cwd=self.root, env=env
+            ).returncode
+
+        restic("init")
+        with patch.object(exports.subprocess, "run"):
+            self.run_exports()
+        (self.source / "manifest.json").write_text('{"sqlite":["service.db"]}')
+        (self.source / "service.db").write_bytes(b"data")
+        home = self.root / "home"
+        home.mkdir()
+        (home / "state.sqlite").write_bytes(b"snapshot")
+        for run, omitted in [
+            ("service", "service.db"),
+            ("home", "state.sqlite"),
+            ("ok", "nothing"),
+        ]:
+            restic(
+                "backup",
+                "--tag",
+                f"fleet-incomplete,run-{run}",
+                "--exclude",
+                omitted,
+                self.report,
+                self.source,
+                home,
+            )
+        self.assertNotEqual(promote("service"), 0)
+        self.assertNotEqual(promote("home"), 0)
+        self.assertEqual(promote("ok"), 0)
+        self.assertNotEqual(promote("ok"), 0)
+        snapshots = json.loads(restic("snapshots", "--json"))
+        self.assertEqual(len(snapshots), 3)
+        self.assertEqual(sum(s["tags"] == ["fleet-complete"] for s in snapshots), 1)
 
     def test_manifest_and_database_must_be_usable_before_retention(self):
         manifest = self.source / "manifest.json"

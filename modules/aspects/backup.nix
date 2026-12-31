@@ -54,6 +54,7 @@
           name:
           let
             exportReport = mkExportReport name;
+            promote = name == "offsite" && config.modules.backup.verifiedDrive;
             prepareExports = mkPrepareExports name;
             backup = config.services.restic.backups.${name};
             resticCommand = lib.escapeShellArgs (
@@ -72,18 +73,35 @@
             );
           in
           {
+            path = lib.optional promote pkgs.sqlite;
             preStart = lib.mkMerge [
               (lib.mkIf (exports != { }) (lib.mkBefore "${lib.getExe prepareExports}\n"))
               (lib.mkAfter "${resticCommand} unlock\n")
             ];
             postStart = lib.mkIf (exports != { }) ''
               ${lib.getExe pkgs.python3} -P ${../scripts/prepare-backup-exports.py} --check ${exportReport}
-              ${lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
-                ${resticCommand} unlock
-                ${resticCommand} forget --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
-              ''}
+              ${
+                if promote then
+                  ''
+                    # A partial upload can leave a snapshot. Only promote this successful invocation.
+                    set -o pipefail
+                    pending="fleet-incomplete,run-''${INVOCATION_ID:?}"
+                    id=$(${resticCommand} snapshots --json --tag "$pending" | ${lib.getExe pkgs.jq} -er 'select(length == 1) | .[0].id')
+                    ${resticCommand} dump "$id" ${exportReport} | ${pkgs.diffutils}/bin/cmp - ${exportReport}
+                    ${resticCommand} ls --json "$id" | ${lib.getExe pkgs.python3} -P ${../scripts/verify-backup-archive.py} \
+                      ${lib.escapeShellArg exports.services.statusFile} "$RUNTIME_DIRECTORY/home"
+                    ${resticCommand} tag --json --remove "$pending" --add fleet-complete "$id" \
+                      | ${lib.getExe pkgs.jq} -es 'last | select(.changed_snapshots == 1)' >/dev/null
+                  ''
+                else
+                  lib.optionalString (config.modules.backup.retentionArgs != [ ]) ''
+                    ${resticCommand} unlock
+                    ${resticCommand} forget --prune ${lib.concatStringsSep " " config.modules.backup.retentionArgs}
+                  ''
+              }
             '';
             serviceConfig = lib.mkIf (exports != { }) {
+              RuntimeDirectoryMode = lib.mkIf promote "0700";
               StateDirectory = [ "backup-exports" ];
               StateDirectoryMode = "0700";
             };
@@ -91,6 +109,7 @@
       in
       {
         options.modules.backup = {
+          verifiedDrive = lib.mkEnableOption "verified Drive captures alongside direct Claro backups";
           liveHome = lib.mkOption {
             type = lib.types.bool;
             default = true;
@@ -155,6 +174,14 @@
             default = [ ];
           };
         };
+        config.assertions = [
+          {
+            assertion =
+              config.modules.backup.verifiedDrive
+              -> config.modules.backup.liveHome && (exports.services.statusFile or null) != null;
+            message = "Verified Drive capture requires a live home and a staged service manifest.";
+          }
+        ];
         config.modules.persistence.directories = [
           {
             directory = "/var/lib/backup-exports";
@@ -234,10 +261,27 @@
           hasHomeBackup = bcfg.liveHome && (options ? home-manager) && (config.home-manager.users ? repparw);
           home = config.users.users.repparw.home;
           homeBackup = config.home-manager.users.repparw.home.backup;
-          liveHomeFilesFrom = import ../_home-backup.nix {
-            inherit lib pkgs home;
-            inherit (homeBackup) paths requiredDirectories;
-          };
+          liveHomeFilesFrom =
+            verified:
+            let
+              sqlite = lib.optionals verified (builtins.filter (lib.hasSuffix ".sqlite") homeBackup.paths);
+              raw = lib.concatMap (db: [
+                db
+                "${db}-wal"
+                "${db}-journal"
+                "${db}-shm"
+              ]) sqlite;
+            in
+            import ../_home-backup.nix {
+              inherit
+                lib
+                pkgs
+                home
+                sqlite
+                ;
+              inherit (homeBackup) requiredDirectories;
+              paths = lib.subtractLists raw homeBackup.paths;
+            };
           rcloneSecrets = [
             "rcloneDriveId"
             "rcloneDriveSecret"
@@ -251,16 +295,17 @@
             {
               repository,
               onCalendar,
+              verified ? false,
               extraPaths ? [ ],
             }:
             {
               inherit repository;
               passwordFile = config.sops.secrets.resticPassword.path;
               rcloneConfigFile = config.sops.templates."rclone.conf".path;
-              initialize = true;
+              initialize = !verified;
               inhibitsSleep = true;
               paths = bcfg.paths ++ extraPaths;
-              dynamicFilesFrom = lib.mkIf hasHomeBackup liveHomeFilesFrom;
+              dynamicFilesFrom = lib.mkIf hasHomeBackup (liveHomeFilesFrom verified);
               exclude = [
                 "**/cache/**"
                 "**/Cache/**"
@@ -274,7 +319,10 @@
                 "**/Service Worker/**"
               ]
               ++ bcfg.excludes;
-              extraBackupArgs = [ "--one-file-system" ];
+              extraBackupArgs = [
+                "--one-file-system"
+              ]
+              ++ lib.optional verified "--tag=fleet-incomplete,run-\${INVOCATION_ID}";
               extraOptions = [
                 "rclone.program=${lib.getExe pkgs.rclone}"
                 "rclone.connections=2"
@@ -374,6 +422,7 @@
           services.restic.backups = {
             offsite = mkResticBackup {
               inherit repository;
+              verified = bcfg.verifiedDrive;
               onCalendar = "*-*-* 01:00:00";
             };
             claro = mkResticBackup {
