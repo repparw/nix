@@ -22,11 +22,11 @@ let
     ''
       ip daddr ${serviceAddress cfg config name} tcp dport ${port} reject with tcp reset
     ''
-    + lib.optionalString (s.host == cfg.hostName && s.container) ''
+    + lib.optionalString (s.host == cfg.hostName && s.containerOctet != null) ''
       oifname "ve-${name}" tcp dport ${port} reject with tcp reset
     ''
   ) protected;
-  native = lib.filter (s: !s.container) (lib.attrValues protected);
+  native = lib.filter (s: s.containerOctet == null) (lib.attrValues protected);
   fromEdge = ''iifname "tailscale0" ip saddr ${edgeAddress} return'';
 in
 {

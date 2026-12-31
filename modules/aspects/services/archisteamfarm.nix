@@ -22,7 +22,7 @@
       name = "archisteamfarm";
       definition = {
         auth = "bypass";
-        container = true;
+        containerOctet = 2;
         backupRelativePath = "archisteamfarm";
       };
     };

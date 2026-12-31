@@ -279,10 +279,6 @@
               }
             '';
           };
-
-          firewall.extraInputRules = ''
-            iifname "ve-*" ip daddr ${config.modules.services.bridgePrefix}.1 meta l4proto { tcp, udp } th dport 53 accept comment "container DNS"
-          '';
         };
 
         services.resolved.settings.Resolve.DNSStubListenerExtra = "0.0.0.0";

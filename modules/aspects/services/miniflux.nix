@@ -70,7 +70,7 @@ in
         hostname = "rss";
         port = 8081;
         auth = "one_factor";
-        container = true;
+        containerOctet = 5;
         monitor = true;
         healthcheck = "/healthcheck";
         backupRelativePath = "miniflux";

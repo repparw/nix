@@ -46,6 +46,9 @@
         lib.filterAttrs (_: host: host ? lanAddress) hostMeta
       );
       svc = config.modules.services;
+      localContainers = lib.filterAttrs (
+        _: s: s.host == svc.hostName && s.containerOctet != null
+      ) svc.definitions;
       configDir = toString svc.configDir;
       localExternalBackupPaths = lib.filter (path: !(lib.hasPrefix "${configDir}/" path)) (
         lib.mapAttrsToList (_: service: service.backup.path) (
@@ -62,11 +65,23 @@
     {
       imports = [
         ../../_services/service-definitions.nix
-        ../../_services/address-allocator.nix
         ../../_services/backend-firewall.nix
       ];
 
       config = {
+        containers = lib.mapAttrs (_: s: {
+          localAddress = "${svc.bridgePrefix}.${toString s.containerOctet}";
+        }) localContainers;
+
+        assertions = [
+          {
+            assertion = lib.all (name: localContainers ? ${name} && config.containers.${name}.privateNetwork) (
+              lib.attrNames config.containers
+            );
+            message = "Each container on ${svc.hostName} must have a registry octet and a private network.";
+          }
+        ];
+
         systemd.services.systemd-machined = {
           overrideStrategy = "asDropin";
           requires = [ "systemd-machined.socket" ];
@@ -87,10 +102,7 @@
     };
 
   den.aspects.media-stack = {
-    includes = with den.aspects.nixos-services._; [
-      arr
-      jellyfin
-    ];
+    includes = [ den.aspects.nixos-services._.jellyfin ];
 
     nixos =
       { config, lib, ... }:
@@ -109,8 +121,6 @@
               internalInterfaces = [ "ve-*" ];
             };
             firewall.extraInputRules = ''
-              iifname "ve-*" ip daddr ${cfg.bridgePrefix}.1 tcp dport 53 accept
-              iifname "ve-*" ip daddr ${cfg.bridgePrefix}.1 udp dport 53 accept
               iifname "ve-*" accept comment "trust container interfaces"
             '';
           };

@@ -7,7 +7,7 @@
         hostname = "paper";
         port = 8000;
         auth = "one_factor";
-        container = true;
+        containerOctet = 6;
         monitor = true;
         healthcheck = "/accounts/login/";
         backupRelativePath = "paper/export";

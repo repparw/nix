@@ -5,7 +5,30 @@
       { config, pkgs, ... }:
       let
         defaults = "${config.services.speechd.package}/etc/speech-dispatcher";
-        heart = pkgs.callPackage ../../_packages/sd-heart { };
+        pocket =
+          pkgs.runCommand "pocket-en-eve"
+            {
+              nativeBuildInputs = [
+                pkgs.cacert
+                pkgs.jq
+              ];
+              outputHashMode = "recursive";
+              outputHash = "sha256-5ZJvIwGUz1sGW98K/WOfLRdwPc4NvWm+gQY9mEfKsBQ=";
+            }
+            ''
+              share=${pkgs.linux-tts}/share/speech-dispatcher-audiocpp
+              cp "$share/audiocpp-models.py" .
+              mkdir models
+              jq '.models |= map(select(.id == "pocket-en")) |
+                .models[].downloads |= map(select(.keep == true or .keep == "embeddings/eve.safetensors"))' \
+                "$share/models/models.json" > models/models.json
+              awk '/^\[/ { keep = $0 == "[model]" || $0 == "[voice eve]" } keep' \
+                "$share/models/pocket-en.ini" > models/pocket-en.ini
+              XDG_DATA_HOME="$PWD" ./audiocpp-models.py install pocket-en
+              rm audiocpp-tts/pocket-en/SOURCE
+              mkdir "$out"
+              mv audiocpp-tts/pocket-en "$out/"
+            '';
       in
       {
         services.speechd = {
@@ -13,16 +36,19 @@
           config = ''
             Include "${defaults}/speechd.conf"
             AudioOutputMethod "pipewire"
-            AddModule "heart" "${heart}/libexec/sd_heart" "kokoro-heart.conf"
-            DefaultModule heart
+            AddModule "audiocpp" "${pkgs.linux-tts}/lib/speech-dispatcher-modules/sd_audiocpp" "audiocpp.conf"
+            DefaultModule audiocpp
             DefaultVolume 0
-            LanguageDefaultModule "en" "heart"
+            LanguageDefaultModule "en" "audiocpp"
             LanguageDefaultModule "es" "espeak-ng-fallback"
           '';
-          modules.kokoro-heart = ''
-            HeartModelDir "${heart.model}"
-            HeartPreload af_heart
-            TextNormalization 0
+          modules.audiocpp = ''
+            AudiocppModelsDir "${pocket}"
+            AudiocppVoice "en" "pocket-en-eve"
+            AudiocppPreload pocket-en-eve
+            AudiocppThreads 2
+            AudiocppIdleTimeout 0
+            AudiocppPrebuffer 0
           '';
         };
 

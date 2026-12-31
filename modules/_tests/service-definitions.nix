@@ -14,15 +14,6 @@ let
   fleetRegistryMatches =
     registryNames alpha == registryNames pi && registryNames alpha == registryNames epsilon;
 
-  reservedAddressesFree =
-    host:
-    let
-      cfg = host.modules.services;
-      reserved = map (octet: "${cfg.bridgePrefix}.${toString octet}") cfg.reservedContainerOctets;
-      assigned = lib.catAttrs "localAddress" (lib.attrValues host.containers);
-    in
-    lib.intersectLists reserved assigned == [ ];
-
   acceptsRegistration =
     value:
     let
@@ -70,7 +61,13 @@ let
       first = route;
       second = route;
     })
+    && !(accepts {
+      first.containerOctet = 2;
+      second.containerOctet = 2;
+    })
     && lib.all (service: !(accepts { inherit service; })) [
+      { containerOctet = 1; }
+      { containerOctet = 255; }
       { hostname = "app"; }
       {
         monitor = true;
@@ -209,11 +206,6 @@ assert
   };
 assert !acceptsDefinition { backupRelativePath = "a/../b"; };
 assert !acceptsDefinition { backup.path = "/srv/../outside"; };
-assert lib.all reservedAddressesFree [
-  alpha
-  epsilon
-  pi
-];
 assert fleetRegistryMatches;
 assert validationMatches;
 assert ingressPolicyMatches;

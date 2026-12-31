@@ -24,7 +24,7 @@ systemctl status systemd-resolved.service
 Then check the affected container:
 
 ```sh
-container=prowlarr # replace with the affected native container
+container=jellyfin # replace with the affected native container
 sudo nixos-container run "$container" -- cat /etc/resolv.conf
 sudo nixos-container run "$container" -- getent hosts cache.nixos.org
 sudo nixos-container run "$container" -- resolvectl query cache.nixos.org

@@ -63,7 +63,6 @@ run "stage2_default_one_factor_and_tight_bypasses" {
       "mcp",
       "miniflux",
       "paperless",
-      "prowlarr",
       "wealthfolio",
     ])
     error_message = "Protected Access apps must match only protected services and exclude jellyfin and bypass routes."

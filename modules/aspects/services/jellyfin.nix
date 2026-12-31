@@ -10,7 +10,7 @@
         hostname = "jellyfin";
         port = 8096;
         auth = "bypass";
-        container = true;
+        containerOctet = 2;
         monitor = true;
         lanEdge = true;
         healthcheck = "/health";

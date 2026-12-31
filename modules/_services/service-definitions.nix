@@ -32,6 +32,7 @@ let
       unknownHosts = lib.attrNames (
         lib.filterAttrs (_: service: !(lib.hasAttr service.host hostAddresses)) definitions
       );
+      containers = lib.filter (s: s.containerOctet != null) (lib.attrValues definitions);
       hostnames = lib.filter (hostname: hostname != null) (
         lib.catAttrs "hostname" (lib.attrValues definitions)
       );
@@ -47,6 +48,8 @@ let
       throw "service definitions reference hosts missing from modules.services.hostAddresses: ${lib.concatStringsSep ", " unknownHosts}"
     else if duplicateHostnames != [ ] then
       throw "duplicate service definition hostnames: ${lib.concatStringsSep ", " duplicateHostnames}"
+    else if !lib.allUnique (map (s: { inherit (s) host containerOctet; }) containers) then
+      throw "duplicate container octet on the same host"
     else
       definitions;
 in
@@ -111,12 +114,6 @@ in
       type = types.str;
       default = "epsilon";
       description = "Host that serves public edge virtual hosts.";
-    };
-
-    reservedContainerOctets = mkOption {
-      type = types.listOf (types.ints.between 2 254);
-      default = [ ];
-      description = "Last octets to skip when assigning local container addresses.";
     };
 
     bridgePrefix = mkOption {
