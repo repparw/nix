@@ -59,21 +59,9 @@ in
             hex
             pkgs.jq
             pkgs.systemd
+            pkgs.util-linux
           ];
-          text = ''
-            if ! hex status >/dev/null 2>&1; then
-              hex start
-            fi
-            # Keep recording and stopping independent of OAuth approval.
-            systemctl --user start --no-block hex-annotate-t3.service || echo "T3 picker unavailable" >&2
-            # During a capture, draw would toggle the pen instead of stopping.
-            state=$(hex annotate status --json | jq -er '.state')
-            case "$state" in
-              idle) exec hex annotate draw ;;
-              recording) exec hex annotate stop ;;
-              *) echo "Unexpected Hex Annotate state" >&2; exit 1 ;;
-            esac
-          '';
+          text = builtins.readFile ./hex-annotate/toggle.sh;
         };
       in
       {
