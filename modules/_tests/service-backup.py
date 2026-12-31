@@ -174,6 +174,12 @@ else:
         self.assertFalse((current / "runtime.sock").exists())
 
     def test_restore_wal_databases_without_source_sidecars(self):
+        cache = Path("browser/GPUCache/index.db")
+        (self.source / cache).parent.mkdir(parents=True)
+        with closing(sqlite3.connect(self.source / cache)) as db:
+            db.execute("CREATE TABLE cache(id)")
+        with self.assertRaisesRegex(ValueError, "missing required SQLite"):
+            export.prepare(self.source, self.root / "required", [cache])
         with closing(sqlite3.connect(self.source / "jobs.db")) as jobs:
             jobs.execute("PRAGMA journal_mode=WAL")
             jobs.execute("CREATE TABLE jobs(id INTEGER PRIMARY KEY)")
@@ -182,6 +188,7 @@ else:
             self.assertGreater((self.source / "jobs.db-wal").stat().st_size, 0)
             current = self.prepare()
 
+        self.assertFalse((current / cache).exists())
         databases = json.loads((current.parent / "manifest.json").read_text())["sqlite"]
         self.assertCountEqual(
             databases, ["services/hass/home-assistant_v2.db", "services/jobs.db"]
@@ -199,7 +206,7 @@ else:
             )
 
         restic("init")
-        restic("backup", ".")
+        restic("backup", "--exclude-file", os.environ["RESTIC_EXCLUDES"], ".")
         restic("restore", "--verify", "latest", "--target", restore)
         for name, query, expected in [
             ("jobs.db", "SELECT id FROM jobs", 42),
