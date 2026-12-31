@@ -7,6 +7,7 @@
       config,
       lib,
       options,
+      pkgs,
       service-registry,
       ...
     }:
@@ -47,6 +48,8 @@
         lib.filterAttrs (_: host: host ? lanAddress) hostMeta
       );
       svc = config.modules.services;
+      inherit (import ../../_services/lib.nix { inherit lib pkgs; }) validContainerAddresses;
+      localContainers = lib.filterAttrs (_: s: s.host == svc.hostName && s.container) svc.definitions;
       configDir = toString svc.configDir;
       localExternalBackupPaths = lib.filter (path: !(lib.hasPrefix "${configDir}/" path)) (
         lib.mapAttrsToList (_: service: service.backup.path) (
@@ -63,12 +66,22 @@
     {
       imports = [
         ../../_services/service-definitions.nix
-        ../../_services/address-allocator.nix
         ../../_services/backend-firewall.nix
       ];
 
       config = lib.mkMerge [
         {
+          assertions = [
+            {
+              assertion = lib.attrNames localContainers == lib.attrNames config.containers;
+              message = "Container names on ${svc.hostName} must match the local service registry.";
+            }
+            {
+              assertion = validContainerAddresses svc.bridgePrefix config.containers;
+              message = "Containers on ${svc.hostName} need unique IPv4 addresses in ${svc.bridgePrefix}.2–254.";
+            }
+          ];
+
           systemd.services.systemd-machined = {
             overrideStrategy = "asDropin";
             requires = [ "systemd-machined.socket" ];

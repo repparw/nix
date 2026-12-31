@@ -46,6 +46,7 @@
 
         containers.wealthfolio = servicesLib.mkContainer {
           inherit cfg;
+          extraOptions.localAddress = "${cfg.bridgePrefix}.7";
           privateUsers = userBase;
           bindMounts = {
             "/var/lib/wealthfolio" = {

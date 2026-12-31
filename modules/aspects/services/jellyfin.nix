@@ -91,6 +91,7 @@
 
             containers.jellyfin = servicesLib.mkContainer {
               inherit cfg;
+              extraOptions.localAddress = "${cfg.bridgePrefix}.2";
               privateUsers = "pick";
               forwardPorts = [
                 {

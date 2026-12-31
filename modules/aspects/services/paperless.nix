@@ -39,6 +39,7 @@
 
         containers.paperless = servicesLib.mkContainer {
           inherit cfg;
+          extraOptions.localAddress = "${cfg.bridgePrefix}.6";
           privateUsers = 393216;
           # First boot on slow storage can spend minutes in the scheduler
           # preStart (Django migrate + Tantivy reindex) before nspawn sees

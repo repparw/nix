@@ -90,6 +90,14 @@ in
         ) cfg.definitions
       );
 
+  validContainerAddresses =
+    prefix: containers:
+    let
+      addresses = lib.mapAttrsToList (_: c: c.localAddress) containers;
+      valid = map (i: "${prefix}.${toString i}") (lib.range 2 254);
+    in
+    lib.allUnique addresses && lib.all (address: builtins.elem address valid) addresses;
+
   mkContainer =
     {
       cfg,

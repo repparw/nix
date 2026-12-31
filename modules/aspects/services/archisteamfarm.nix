@@ -55,6 +55,7 @@
 
         containers.archisteamfarm = servicesLib.mkContainer {
           inherit cfg;
+          extraOptions.localAddress = "${cfg.bridgePrefix}.2";
           bindMounts = {
             "/var/lib/archisteamfarm" = {
               hostPath = "${cfg.configDir}/archisteamfarm";

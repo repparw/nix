@@ -34,6 +34,7 @@
 
           containers.homeassistant = servicesLib.mkContainer {
             inherit cfg;
+            extraOptions.localAddress = "${cfg.bridgePrefix}.2";
             extraOptions.macvlans = [ "eth0" ];
             forwardPorts = [
               {
