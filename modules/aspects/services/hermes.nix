@@ -21,6 +21,7 @@
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         hermesPackages = import ./hermes/_packages.nix { inherit pkgs; };
         hermesNodejs = pkgs.nodejs_24;
+        hermesAgentBrowser = pkgs.agent-browser;
         inherit (config.containers.hermes) hostAddress localAddress;
         webappPort = 9120;
       in
@@ -139,7 +140,7 @@
                   extraPythonPackages = ps: [ ps.pyyaml ];
                 };
                 extraPackages = with pkgs; [
-                  agent-browser
+                  hermesAgentBrowser
                   chromium
                   curl
                   ffmpeg
