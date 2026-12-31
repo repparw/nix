@@ -79,18 +79,18 @@ _: {
           usePredictableInterfaceNames = false;
           firewall.checkReversePath = false;
           firewall.trustedInterfaces = [ "tailscale0" ];
-          nameservers = [
-            "9.9.9.9#dns.quad9.net"
-            "1.1.1.2#security.cloudflare-dns.com"
-            "149.112.112.112#dns.quad9.net"
+          nameservers = lib.mkMerge [
+            (lib.mkBefore [
+              "9.9.9.9#dns.quad9.net"
+              "149.112.112.112#dns.quad9.net"
+            ])
+            (lib.mkAfter [ "1.1.1.2#security.cloudflare-dns.com" ])
           ];
         };
 
         services.resolved = {
           enable = true;
           settings.Resolve = {
-            DNSOverTLS = lib.mkDefault false;
-            # Disable resolved's compiled-in unfiltered resolvers.
             FallbackDNS = "";
             StaleRetentionSec = "15min";
           };
