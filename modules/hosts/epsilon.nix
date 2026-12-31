@@ -100,6 +100,8 @@
 
         modules.persistence.mutableAccounts = true;
 
+        services.resolved.settings.Resolve.DNSOverTLS = true;
+
         services.journald.settings.Journal.SystemMaxUse = "512M";
 
         # The inbox belongs to container UID 345 shifted by 327680.

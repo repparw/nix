@@ -378,27 +378,20 @@
             linkConfig.WakeOnLan = "magic";
           };
           networks = {
-            "10-eth" = {
-              dns = [
-                "1.1.1.1"
-                "1.0.0.1"
-              ];
-              linkConfig.RequiredForOnline = "routable";
-            };
+            "10-eth".linkConfig.RequiredForOnline = "routable";
             "20-wifi" = {
               matchConfig.Name = "wlan0";
               linkConfig.RequiredForOnline = "no";
-              networkConfig = {
-                DHCP = "yes";
-                Domains = "~.";
+              networkConfig.DHCP = "yes";
+              dhcpV4Config = {
+                RouteMetric = 3000;
+                UseDNS = false;
               };
-              dhcpV4Config.RouteMetric = 3000;
+              dhcpV6Config.UseDNS = false;
+              ipv6AcceptRAConfig.UseDNS = false;
             };
           };
         };
-
-        services.resolved.settings.Resolve.DNSOverTLS = true;
-
       };
   };
 
