@@ -52,6 +52,7 @@
             )
             ++ lib.optional config.services.traefik.enable "traefik.service";
           exports = lib.attrNames config.modules.backup.exports;
+          claroReplica = config.systemd.services ? restic-copy-claro;
           probes = map (probe: probe.service) probes;
         }
       );

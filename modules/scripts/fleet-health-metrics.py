@@ -165,6 +165,23 @@ def host_metrics(settings, state, now):
             state.setdefault("since", now),
         ),
     ]
+    if settings.get("claroReplica"):
+        stamp = Path("/var/lib/restic-copy/pi")
+        lines.append(
+            metric(
+                "fleet_backup_claro_monitoring_since_timestamp_seconds",
+                state.setdefault("claroSince", now),
+                host="pi",
+            )
+        )
+        if stamp.is_file():
+            lines.append(
+                metric(
+                    "fleet_backup_claro_last_success_timestamp_seconds",
+                    int(stamp.read_text()),
+                    host="pi",
+                )
+            )
     if settings["exports"]:
         report_path = Path("/var/lib/backup-exports/offsite.json")
         report = json.loads(report_path.read_text()) if report_path.exists() else {}
