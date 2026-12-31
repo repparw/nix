@@ -26,10 +26,20 @@ runs:
         extra-conf: |
           ${{ inputs.github-token != '' && format('access-tokens = github.com={0}', inputs.github-token) || '' }}
           ${{ inputs.cache-inputs == 'true' && 'tarball-ttl = 604800' || '' }}
-          extra-substituters = https://repparw.cachix.org https://nix-community.cachix.org https://hermes-agent.cachix.org https://helium-nix.cachix.org
-          extra-trusted-public-keys = repparw.cachix.org-1:QMnZnrTTNgO9m8cewBLWaPK9bLyvSI2GrLpzOpbJVrw= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs= hermes-agent.cachix.org-1:jN3pjR50Mxi4SESKC/FIMNM6/LCosvPk2VUwzVvebzU= helium-nix.cachix.org-1:a8YPjt9O4GPyX0u3gjg/aWpb14teU9aRiSG/MOaSFgw=
+          extra-substituters = https://repparw.cachix.org https://nix-community.cachix.org https://helium-nix.cachix.org
+          extra-trusted-public-keys = repparw.cachix.org-1:QMnZnrTTNgO9m8cewBLWaPK9bLyvSI2GrLpzOpbJVrw= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs= helium-nix.cachix.org-1:a8YPjt9O4GPyX0u3gjg/aWpb14teU9aRiSG/MOaSFgw=
+    # Automated lock PRs normally merge after one run. Their merge-ref
+    # caches cannot seed main or the next lock PR.
+    - name: Restore Nix flake inputs for lock PRs
+      if: inputs.cache-inputs == 'true' && github.head_ref == 'automation/flake-lock'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/nix
+        key: nix-cache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-${{ hashFiles('flake.lock') }}
+        restore-keys: |
+          nix-cache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-
     - name: Cache Nix flake inputs
-      if: inputs.cache-inputs == 'true'
+      if: inputs.cache-inputs == 'true' && github.head_ref != 'automation/flake-lock'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/nix

@@ -9,43 +9,31 @@ tags: [runbook, recovery, backups, pi]
 
 # Rehearse and recover an encrypted S23 export
 
-The [Pi aspect](../../modules/aspects/phone-backup.nix) defaults to disabled.
-Pi opts in with a dedicated public key. Start with a synthetic canary.
-The first real export is a list of installed package IDs, without app data.
-Use a separate empty directory and add only individually approved native
-exports after testing their import. Never copy a parent backup directory,
-signing keys, usage history, photos or media. This cannot read private
-Android storage or establish AWS, Google or Samsung restore coverage.
+Pi [accepts](../../modules/aspects/phone-backup.nix) a dedicated upload key.
+Start with a synthetic canary, then package IDs only. Use an empty directory
+for each separately approved native export and test its import. Exclude parent folders,
+keys, history and media. Private Android data and provider restores need
+separate verification.
 
 ## Rehearse locally
 
-Run from the repository on x86-64 Linux with KVM. The first build may
-download the NixOS test closure. The VM creates its own SSH identities,
-representative NVMe mount, encrypted files and two local Restic repositories.
+Run the [offline drill](../../modules/_tests/phone-backup.sh) on x86-64 Linux
+with KVM. It recovers two same-day revisions from each local repository
+without the client profile or inbox.
 
 ```sh
 nix build --no-update-lock-file --no-link -L .#legacyPackages.x86_64-linux.phone-backup-vm
 ```
 
-The [drill](../../modules/_tests/phone-backup.sh) removes the client profile
-and unmounts the inbox before recovering both revisions. It keeps two
-same-day snapshots for this test. Normal fleet retention can discard earlier
-snapshots from the same day. The drill makes no provider or Android calls.
-
 ## Enable only after approval
 
-1. Check `findmnt --mountpoint /home/repparw` and `df -h /home/repparw` on Pi.
-   Require the dedicated NVMe ext4 mount and room for a 1 GiB allocation plus
-   fleet headroom. Check **both** provider quotas separately before activation.
-   The local cap includes filesystem overhead, old files and temporary copies.
-   It cannot bound retained history or transfer charges. Start with a tiny fixture.
-2. On a trusted workstation create a fresh private directory outside the checkout
-   and cloud sync. Authenticate Pi with the fleet's pinned SSH identity. The
-   [fleet pin](../../modules/aspects/cli/ssh-host-keys/pi.pub) is a hybrid key.
-   Fetch the separate P-384 public key over that verified connection for rclone.
-   Set `repo` to the checkout and `client_dir` to the final absolute, app-private
-   directory accessible to the client. For the workstation rehearsal use
-   `client_dir="$PWD/phone-profile"`.
+1. Verify Pi's dedicated ext4 NVMe with `findmnt --mountpoint /home/repparw`
+   and `df -h /home/repparw`. Allow 1 GiB plus fleet headroom. Temporary files,
+   old exports and filesystem overhead count toward this cap. Check both
+   provider quotas separately for retained history.
+2. Work in a private directory outside Git and sync. Set `repo` to the checkout
+   and `client_dir` to an absolute app-private path (`$PWD/phone-profile` for
+   rehearsal). Fetch rclone's P-384 host key through the pinned SSH connection.
 
    ```sh
    set -eu
@@ -58,17 +46,13 @@ snapshots from the same day. The drill makes no provider or Android calls.
    bash "$repo/modules/scripts/backup/phone-profile.sh" pi pi.pub "$client_dir"
    ```
 
-3. Escrow `recovery.conf` in independent encrypted storage accessible without
-   the S23 or Pi. It contains the crypt password and salt in reversible form.
-   Keep the upload private key, rclone config and recovery file out of Git,
-   the Nix store, logs and shared storage. Only `phone-profile/upload.pub`
-   goes to Pi. Use a fresh key and crypt profile for each enrollment. Keep old
-   recovery profiles while their snapshots exist.
+3. Escrow `recovery.conf` encrypted outside the phone and Pi. Its password
+   and salt are reversible. Keep all private files out of Git, Nix, logs
+   and shares. Renew keys and crypt profiles per enrollment. Keep old recovery
+   profiles while snapshots exist. Only `upload.pub` goes to Pi.
 
-   For this enrollment, recover the dated `recovery.conf.age` from Alpha's
-   `Documents/PhoneBackup-Recovery` or its [host backup](host-recovery.md).
-   Use the rescue identity from that procedure on private temporary storage.
-   The separate sender archive is unnecessary for recovery.
+   Decrypt the dated `recovery.conf.age` from Alpha's `Documents/PhoneBackup-Recovery`
+   or [its backup](host-recovery.md) with the rescue identity on private tmpfs.
 
    ```sh
    umask 077
@@ -76,12 +60,9 @@ snapshots from the same day. The drill makes no provider or Android calls.
    export RECOVERY_CONFIG="$PWD/recovery.conf"
    ```
 
-4. After approval, set `modules.phoneBackup.publicKeyFile` in Pi's NixOS config
-   to a Nix path containing **only** that dedicated public key. Review and deploy
-   through the fleet procedure. Require a successful build of the promoted
-   Pi revision before switching. No extra SSH port is needed. Verify the
-   pinned tailnet address from the intended client. Expect no mount until
-   provisioning. In a root shell on Pi run the following once.
+4. Set `modules.phoneBackup.publicKeyFile` to the dedicated public key's
+   Nix path. Follow fleet review, build and deployment approval. Verify the
+   client's pinned tailnet address. Before first use run as root on Pi.
 
    ```sh
    phone-backup-provision
@@ -90,73 +71,49 @@ snapshots from the same day. The drill makes no provider or Android calls.
    findmnt --mountpoint /srv/phone
    ```
 
-   Stop on any failure. Never reformat an existing image. The provisioner locks
-   its parent against renames. The server accepts SFTP writes only in the inbox.
-   A compromised client can still overwrite or delete that copy.
+   Stop on failure. Never reformat an image. A client can overwrite or delete
+   inbox files even with SFTP restricted.
 
-5. Use only the `s23:` crypt remote. Never target the underlying `pi:` remote
-   directly. With a dedicated empty source directory, create a tiny synthetic
-   JSON file, retain its SHA-256 digest offline and exercise the same copy path
-   as the VM.
+5. Use only `s23:`, never the underlying `pi:`. Keep the canary digest offline.
 
    ```sh
    mkdir synthetic
    printf '{"demo":"pilot-one"}\n' > synthetic/state.json
    sha256sum synthetic/state.json
-   rclone --config phone-profile/rclone.conf copy synthetic s23:
+   rclone --config "$client_dir/rclone.conf" copy synthetic s23:
    ```
 
-   Use **copy**, never mirror, sync, move or delete. A deleted source stays
-   on Pi. A same-size edit needs a changed modification time outside SFTP's
-   timestamp resolution. Use unique filenames if the exporter preserves times.
-   After an interruption, retry the same copy. Check space for abandoned
-   temporary files before large retries. The jobs exclude visible `*.partial`
-   files. A client can also encrypt temporary names. Pause all transfers,
-   compare against a verified restore and obtain cleanup approval before
-   removing confirmed leftovers. Never remove ciphertext by guesswork.
+   Only use copy. Deleting a source leaves the Pi copy intact. For same-size changes use
+   distinct timestamps or filenames. Retry interrupted copies. Before a
+   large retry check free space. Visible `*.partial` files are excluded but
+   temporary names may be encrypted. Pause transfers, verify a restore and
+   obtain approval before removing any confirmed leftovers.
 
 ## Check recovery without the sender
 
-After authorized scheduled backups, inspect each job's result and completed
-snapshot independently. Follow [host recovery](host-recovery.md) with the
-system rclone config and a separate empty scratch directory per repository.
-Use `rclone:gd-crypt:restic/pi` and `rclone:claro:restic/pi` in turn. A
-successful local storage check proves neither source freshness nor upload.
-A stopped or unhealthy volume leaves the host snapshot incomplete and
-suspends pruning. Check `phone-storage-ready.service` and the mount before
-the next backup. The check never starts a stopped volume.
-Compare a known changed canary against each restore. Unchanged exports alone
-cannot distinguish a quiet app from an offline device.
+[Restore Pi](host-recovery.md) from each provider after an authorized backup.
+If the inbox is absent check `srv-phone.mount` and `phone-storage-ready.service`.
+The check cannot start a stopped volume. Failure blocks snapshot promotion.
 
-With `RESTIC_REPOSITORY`, `SNAPSHOT_ID`, `RESTORE_DIR` and the absolute path
-`RECOVERY_CONFIG` set for the chosen copy, run on private scratch storage.
+With the escrowed `RECOVERY_CONFIG`, decrypt each isolated restore without the sender.
 
 ```sh
-restic restore --verify "$SNAPSHOT_ID" --target "$RESTORE_DIR" --include /srv/phone/s23/incoming
 cd "$RESTORE_DIR/srv/phone/s23"
 rclone --config "$RECOVERY_CONFIG" copy s23: ./recovered
 sha256sum recovered/state.json
 ```
 
-Require a digest match and a successful read of the synthetic JSON. Keep
-the recovered files isolated. A complete app recovery also needs an app-specific
-import rehearsal. Do not reset the phone.
+Require the changed canary's offline digest, readable JSON and a separate
+app import rehearsal before relying on recovery. Do not reset the phone.
 
 ## Android acceptance and rollback
 
-Before scheduling any device, verify an existing client's key pinning, private
-key storage, scoped source access, copy mode, unmetered network behavior,
-charging constraint, reboot scheduling and offline retries with synthetic
-files. Round Sync's scheduled copy alone does not establish these guarantees.
-If any fail, keep the pilot manual. Record the capture time and digest
-outside the inbox. For each offsite snapshot, compare both the updated
-canary and the package list against those records. A new canary cannot prove
-a particular app generated a new export.
+Before scheduling, test pinning, private keys, scoped sources, copy mode,
+unmetered and charging constraints, reboot and offline retries with synthetic
+files. Keep the pilot manual if any check fails. Record each package list's
+capture time and digest outside the inbox. Verify it separately from the canary.
 
-For rollback, pause the sender. End any existing upload session and stop
-`srv-phone.mount`. The chroot is now absent. Before rebooting, revoke access
-by returning `modules.phoneBackup.publicKeyFile` to `null` through the
-approved fleet procedure. Verify SSH no longer accepts the upload key
-and both Restic jobs
-omit the inbox. Retain the image, historical snapshots and escrow until
-separate deletion approval.
+To roll back, pause the sender, end uploads and stop `srv-phone.mount`.
+Before reboot, deploy `modules.phoneBackup.publicKeyFile = null` through
+the approved process. Verify SSH rejects the key and both next recovery
+points omit the inbox. Keep the image, history and escrow until deletion approval.

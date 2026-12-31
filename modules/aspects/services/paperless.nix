@@ -27,10 +27,7 @@
         service = cfg.definitions.paperless;
       in
       {
-        modules.backup.exports.paperless = {
-          unit = "paperless-exporter.service";
-          machine = "paperless";
-        };
+        modules.backup.exports.paperless = servicesLib.backupUnit "paperless" "paperless-exporter.service";
 
         systemd.tmpfiles.rules = [
           "d ${cfg.configDir}/paper 0755 393531 393531 -"

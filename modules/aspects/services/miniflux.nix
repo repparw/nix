@@ -112,10 +112,7 @@ in
         applyStylixTheme = mkApplyStylixTheme pkgs;
       in
       {
-        modules.backup.exports.miniflux = {
-          unit = "miniflux-backup.service";
-          machine = "miniflux";
-        };
+        modules.backup.exports.miniflux = servicesLib.backupUnit "miniflux" "miniflux-backup.service";
 
         containers.miniflux = servicesLib.mkContainer {
           inherit cfg;

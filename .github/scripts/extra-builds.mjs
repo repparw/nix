@@ -6,22 +6,6 @@ import { changedPaths } from './ci-impact.mjs';
 
 const runners = new Set(['ubuntu-24.04', 'ubuntu-24.04-arm']);
 
-// Build the fleet's selected, patched Hermes derivations natively on each
-// target architecture (Epsilon's server package on aarch64-linux and
-// Alpha's desktop package on x86_64-linux), not stubbed NixOS toplevels.
-const hermesBuilds = [
-  {
-    name: 'hermes-epsilon-server',
-    runner: 'ubuntu-24.04-arm',
-    command: 'nix build --no-link --print-build-logs --no-update-lock-file ".#nixosConfigurations.epsilon.config.containers.hermes.config.services.hermes-agent.package"',
-  },
-  {
-    name: 'hermes-alpha-desktop',
-    runner: 'ubuntu-24.04',
-    command: 'nix build --no-link --print-build-logs --no-update-lock-file ".#nixosConfigurations.alpha.config.home-manager.users.repparw.modules.hermes-desktop.package"',
-  },
-];
-
 export function parseExtraBuilds(raw) {
   if (!String(raw ?? '').trim()) return [];
   let parsed;
@@ -55,8 +39,7 @@ export function parseExtraBuilds(raw) {
 export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged = () => false, paths = [] } = {}) {
   if (eventName === 'workflow_dispatch') return parseExtraBuilds(extraBuilds);
   if (eventName !== 'pull_request') return [];
-  const hermesChanged = inputChanged('hermes-agent') || paths.includes('modules/_packages/hermes-agent.nix');
-  const builds = hermesChanged ? [...hermesBuilds] : [];
+  const builds = [];
   if (inputChanged('anomaly-hex')) {
     builds.push({
       name: 'hex-alpha',

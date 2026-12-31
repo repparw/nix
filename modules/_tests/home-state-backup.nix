@@ -9,9 +9,10 @@ let
     let
       backup = inputs.self.nixosConfigurations.${host}.config.services.restic.backups.offsite;
       filesFrom = pkgs.writeText "home-files-${host}" (
-        lib.replaceStrings [ root ] [ "$TMPDIR${root}" ] (
-          builtins.unsafeDiscardStringContext backup.dynamicFilesFrom
-        )
+        lib.replaceStrings
+          [ "${root}/repparw" "${root}/containers" ]
+          [ "$TMPDIR${root}/repparw" "$TMPDIR${root}/containers" ]
+          (builtins.unsafeDiscardStringContext backup.dynamicFilesFrom)
       );
       excludes = pkgs.writeText "excludes-${host}" (lib.concatLines backup.exclude);
     in
@@ -22,6 +23,7 @@ let
       touch "$home/Projects/nixpkgs/untracked" "$home/Documents/keep"
       echo photo > "$home/Pictures/a photo"
 
+      export RUNTIME_DIRECTORY="$TMPDIR/stage"
       bash "$selector" > includes
       sed "s|^/|$TMPDIR/|" ${excludes} > excludes
       restic backup --files-from=includes --exclude-file=excludes
@@ -32,17 +34,22 @@ let
       test -f "$restored/Documents/keep"
       test ! -e "$restored/Projects/nixpkgs/untracked"
       db="$restored/.t3/userdata/statev2.sqlite"
+      ${lib.optionalString (host == "pi") ''
+        test ! -e "$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite-wal"
+        test ! -e "$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite-shm"
+        test ! -e "$db"
+        test ! -e "$db-wal"
+        db="restored-pi$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite"
+        test ! -e "$db-wal"
+      ''}
       test "$(sqlite3 "$db" 'SELECT value FROM sample')" = committed
     '';
+  alphaStart =
+    inputs.self.nixosConfigurations.alpha.config.systemd.services.restic-backups-offsite.preStart;
   snapshot = "/persist/.restic-home-snapshots/offsite";
-  verifiedHome = import ../_home-backup.nix {
-    inherit pkgs lib;
-    home = "/home/repparw";
-    paths = [ ];
-    requiredDirectories = [ ];
-    sqlite = [ ".t3/userdata/statev2.sqlite" ];
-  };
 in
+# The export report must describe the data included in the frozen home.
+assert builtins.match ".*prepare-backup-exports[.]py.*-backupPrepareCommand.*" alphaStart != null;
 pkgs.runCommandLocal "check-home-state-backup"
   {
     nativeBuildInputs = [
@@ -69,11 +76,19 @@ pkgs.runCommandLocal "check-home-state-backup"
     mkdir -p "$TMPDIR${snapshot}/containers/config" "$home/Documents/Memorias" "$home/$work"
     touch "$home/Documents/Memorias/private" "$home/Documents/db-shm"
     touch "$home/$work/keep.md" "$home/$work/.env.local"
+    listings=.local/state/rclone/obsidian-bisync
+    mkdir -p "$home/Documents/obsidian" "$home/$listings"
+    echo baseline > "$home/Documents/obsidian/note"
+    cp "$home/Documents/obsidian/note" "$home/$listings/vault.path1.lst"
+    cp "$home/Documents/obsidian/note" "$home/$listings/vault.path2.lst"
     ${restore "alpha" snapshot}
     test ! -e "$restored/Documents/Memorias/private"
     test ! -e "$restored/Documents/db-shm"
     test -f "$restored/$work/keep.md"
     test ! -e "$restored/$work/.env.local"
+    for side in 1 2; do
+      cmp "$restored/Documents/obsidian/note" "$restored/$listings/vault.path$side.lst"
+    done
 
     home="$TMPDIR/home/repparw"
     mkdir -p "$home/services" "$home/.ssh"
@@ -82,17 +97,15 @@ pkgs.runCommandLocal "check-home-state-backup"
     test ! -e "$restored/services"
     test -f "$restored/.ssh/id_ecdsa"
 
-    # The standalone snapshot must include committed WAL data without creating sidecars.
-    export RUNTIME_DIRECTORY="$TMPDIR/runtime"
-    db=$(bash ${
-      pkgs.writeText "verified-home" (
-        builtins.replaceStrings [ "/home/repparw" ] [ "$TMPDIR/home/repparw" ] verifiedHome
-      )
-    })
-    test ! -e "$db-wal"
-    test ! -e "$db-shm"
-    test "$(sqlite3 -readonly "file:$db?immutable=1" 'SELECT value FROM sample')" = committed
-
+    ${restore "pi" "/home"}
+    db="$home/.t3/userdata/statev2.sqlite"
+    mv "$db" "$db.real"
+    ln -s "$db.real" "$db"
+    if bash "$selector"; then exit 1; fi
+    rm "$db"
+    echo corrupted > "$db"
+    if bash "$selector"; then exit 1; fi
+    rm "$db"
     mv "$home/.ssh" "$home/other"
     ln -s other "$home/.ssh"
     if bash "$selector"; then exit 1; fi

@@ -5,6 +5,7 @@
       name = "wealthfolio";
       definition = {
         hostname = "portfolio";
+        backup.path = "/var/lib/wealthfolio-backup/current";
         port = 18089;
         auth = "two_factor";
         container = true;
@@ -30,7 +31,7 @@
         owner = toString (userBase + appUid);
         state = "/var/lib/private/wealthfolio";
         keyFile = config.sops.secrets.wealthfolioKey.path;
-        backupDir = "/var/lib/wealthfolio-backup/current";
+        backupDir = service.backup.path;
       in
       {
         sops.secrets = lib.genAttrs [ "wealthfolioKey" "wealthfolioOidcClientSecret" ] (_: {
@@ -119,12 +120,7 @@
               mode = "0700";
             }
           ];
-          backup = {
-            paths = [ backupDir ];
-            exports.wealthfolio = {
-              unit = "wealthfolio-backup.service";
-            };
-          };
+          backup.exports.wealthfolio = servicesLib.backupUnit null "wealthfolio-backup.service";
         };
 
         systemd.services.wealthfolio-backup = {
