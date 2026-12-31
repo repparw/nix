@@ -1,0 +1,16 @@
+[
+  "cache",
+  "Cache",
+  "Code Cache",
+  "GPUCache",
+  "DawnGraphiteCache",
+  "DawnWebGPUCache",
+  "ShaderCache",
+  "CachedData",
+  "Crashpad",
+  "Service Worker",
+  ".cache",
+  "node_modules",
+  ".direnv",
+  "__pycache__"
+]

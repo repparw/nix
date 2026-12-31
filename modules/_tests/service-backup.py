@@ -55,6 +55,8 @@ class ServicesExport(unittest.TestCase):
             "backup",
             "--json",
             "--one-file-system",
+            "--exclude-file",
+            os.environ["RESTIC_EXCLUDES"],
             "--files-from-verbatim",
             self.state / "services.include",
             "--exclude-file",
@@ -140,6 +142,13 @@ class ServicesExport(unittest.TestCase):
 
     def test_restore_after_source_loss(self):
         self.restic("init")
+        cache = Path("browser/GPUCache/index.db")
+        (self.source / cache).parent.mkdir(parents=True)
+        with closing(sqlite3.connect(self.source / cache)) as db:
+            db.execute("CREATE TABLE cache(id)")
+        with tempfile.TemporaryDirectory(dir=self.root) as stage:
+            with self.assertRaisesRegex(ValueError, "missing required SQLite"):
+                export.prepare(self.source, Path(stage), [cache])
         db = self.db
         nested = self.source / "config" / "nested"
         nested.mkdir(parents=True, mode=0o700)
@@ -165,6 +174,7 @@ class ServicesExport(unittest.TestCase):
             jobs.execute("INSERT INTO jobs VALUES (42)")
             jobs.commit()
             self.prepare()
+            self.assertFalse((self.state / "services" / cache).exists())
             self.assertFalse((self.state / "services/config").exists())
             self.assertFalse((self.state / "services/alias").exists())
             self.database.execute("DELETE FROM messages")
@@ -190,6 +200,7 @@ class ServicesExport(unittest.TestCase):
         restored = target / self.root.relative_to("/")
         files = restored / "services"
         staged = restored / self.state.name / "services"
+        self.assertFalse((files / cache).exists())
         executable = files / script.relative_to(self.source)
         self.assertEqual(executable.read_text(), "fixture")
         self.assertEqual(executable.stat().st_mode & 0o777, 0o751)

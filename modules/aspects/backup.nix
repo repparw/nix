@@ -1,4 +1,9 @@
 { den, ... }:
+let
+  directoryExcludes = map (name: "**/${name}/**") (
+    builtins.fromJSON (builtins.readFile ../scripts/backup/excluded-directories.json)
+  );
+in
 {
   den.aspects.backup = {
     includes = [ den.aspects.backup._.restic ];
@@ -194,31 +199,17 @@
               )
             )
             ++ lib.optional config.services.traefik.enable "/var/lib/traefik";
-            exclude = [
-              "**/cache/**"
-              "**/Cache/**"
-              "**/Code Cache/**"
-              "**/GPUCache/**"
-              "**/DawnGraphiteCache/**"
-              "**/DawnWebGPUCache/**"
-              "**/ShaderCache/**"
-              "**/CachedData/**"
-              "**/Crashpad/**"
-              "**/Service Worker/**"
-              "**/.cache/**"
-              "**/node_modules/**"
-              "**/.direnv/**"
-              "**/__pycache__/**"
-            ]
-            ++ map (path: "/var/lib/nixos-containers/*/${path}") [
-              "nix"
-              "proc"
-              "sys"
-              "dev"
-              "run"
-              "tmp"
-            ]
-            ++ lib.optionals hasHomeBackup (map (suffix: "${home}/${suffix}") homeBackup.excludes);
+            exclude =
+              directoryExcludes
+              ++ map (path: "/var/lib/nixos-containers/*/${path}") [
+                "nix"
+                "proc"
+                "sys"
+                "dev"
+                "run"
+                "tmp"
+              ]
+              ++ lib.optionals hasHomeBackup (map (suffix: "${home}/${suffix}") homeBackup.excludes);
             extraBackupArgs = [
               "--one-file-system"
               "--retry-lock=10m"
@@ -324,6 +315,7 @@
       checks.service-backup =
         pkgs.runCommandLocal "service-backup"
           {
+            RESTIC_EXCLUDES = pkgs.writeText "service-excludes" (pkgs.lib.concatLines directoryExcludes);
             nativeBuildInputs = [
               pkgs.python3
               pkgs.restic

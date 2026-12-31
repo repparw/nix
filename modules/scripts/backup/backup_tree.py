@@ -12,6 +12,9 @@ import subprocess
 import sys
 
 
+EXCLUDED_DIRS = json.loads(
+    Path(__file__).with_name("excluded-directories.json").read_text()
+)
 SIDECARS = ("-wal", "-shm", "-journal")
 SQLITE_HEADER = b"SQLite format 3\x00"
 
@@ -89,6 +92,8 @@ def copy_tree(source, destination, *, required=(), exclude=(), live_excludes=Non
             try:
                 attrs = os.stat(name, dir_fd=parent, follow_symlinks=False)
                 if stat.S_ISDIR(attrs.st_mode):
+                    if not strict and name in EXCLUDED_DIRS:
+                        continue
                     child = open_child(parent, name, os.O_RDONLY | os.O_DIRECTORY)
                 elif stat.S_ISREG(attrs.st_mode):
                     child = open_child(parent, name, os.O_RDONLY)

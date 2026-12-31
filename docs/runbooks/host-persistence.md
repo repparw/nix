@@ -20,7 +20,9 @@ tags: [impermanence, persistence, pi, epsilon, recovery, backups]
    symlink targets, container roots and archives under `/persist` separately.
    Make an independent copy of anything missing before discarding storage.
 3. With authorization, protect a verified snapshot before changing coverage.
-   [Retention groups by host and tags](../../modules/aspects/backup.nix).
+   Confirm the active [retention policy](../../modules/aspects/backup.nix)
+   includes `--keep-tag pre-migration`. Grouping by tag alone can rotate
+   earlier checkpoints with the same tag.
    Run `restic tag --add pre-migration "$SNAPSHOT_ID"` and record the **new**
    ID from `restic snapshots --tag pre-migration`. Keep the tag until you
    verify a restore from the replacement backup.

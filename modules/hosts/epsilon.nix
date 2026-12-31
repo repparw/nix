@@ -67,6 +67,8 @@
           serviceConfig = {
             Type = "oneshot";
             DynamicUser = true;
+            # Restic mistakes EPERM when probing a root-owned local lock for a dead process.
+            ProtectHostname = "yes:epsilon-restic-copy";
             StateDirectory = "restic-copy";
             RuntimeDirectory = "restic-copy";
             UMask = "0077";

@@ -87,17 +87,27 @@ capture. Verify untagged history separately.
 
 ```sh
 set -euo pipefail
-job=offsite
 case "$provider" in
   drive) export RESTIC_REPOSITORY="rclone:gd-crypt:restic/${host:?}" ;;
-  legacy) job=claro; export RESTIC_REPOSITORY="rclone:claro:restic/${host:?}" ;;
+  legacy) export RESTIC_REPOSITORY="rclone:claro:restic/${host:?}" ;;
   replica) export RESTIC_REPOSITORY="rclone:claro:restic-v2/${host:?}" ;;
   *) exit 2 ;;
 esac
 restic snapshots --json | jq -r '.[] | [.time, .id, (.tags // [] | join(","))] | @tsv'
 read -r -p 'Snapshot ID: ' SNAPSHOT_ID
 restic ls "$SNAPSHOT_ID"
-restic dump "$SNAPSHOT_ID" "/var/lib/backup-exports/$job.json" | jq -e '.status == "complete"'
+```
+
+Older direct Claro snapshots may have only `offsite.json` or no report.
+Use the listing to identify those archives and inspect them separately
+for recovery. Never count them as proof of a successful cutover.
+
+For current captures, require a complete report before proceeding.
+
+```sh
+report=offsite.json
+if [[ $provider == legacy ]]; then report=claro.json; fi
+restic dump "$SNAPSHOT_ID" "/var/lib/backup-exports/$report" | jq -es 'length == 1 and .[0].status == "complete"'
 ```
 
 Check the listing for the files you need and confirm the destination has
@@ -124,16 +134,20 @@ Extract application archives separately with numeric owners, ACLs and xattrs.
 (cd "$RESTORE_DIR/var/lib/host-recovery" && sha256sum --check --quiet application-state.sha256)
 ```
 
+## Recover T3 from a live home backup
+
+For verified Drive captures and their replicas, restore
+`run/restic-backups-offsite/home/.t3/userdata/statev2.sqlite` with the
+attachments from the same snapshot. Older standalone exports are under
+`run/home-state-backup/offsite/`. Never add a WAL or journal to a standalone
+export. Check the database privately as the user before launching T3.
+
 ## Recover Alpha home files
 
 Look under `persist/.restic-home-snapshots/<job>/repparw/` and the sibling
 `containers/config/`. For raw SQLite files, copy the database and its captured
 `-wal` or `-journal` together to writable scratch space. Let SQLite rebuild
 `-shm`. Expect `ok` from `sqlite3 "$DB" 'PRAGMA integrity_check;'`.
-Live home backups pair `home/repparw/` with standalone SQLite exports under
-`run/restic-backups-offsite/home/` or, for older archives, `run/home-state-backup/offsite/`.
-Never mix journals with standalone exports. Restore T3's `.t3/userdata/statev2.sqlite`
-privately as the user with matching attachments.
 
 ## Restore the OpenTofu state
 
