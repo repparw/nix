@@ -144,6 +144,25 @@ else:
             (current / "app/level1/level2/run.sh").stat().st_mode & 0o777, 0o755
         )
 
+    def test_only_unchanged_private_files_share_space_during_publication(self):
+        data = self.source / "data"
+        data.write_bytes(b"original")
+        staged = self.prepare() / "data"
+        first = staged.stat()
+        self.assertFalse(staged.samefile(data))
+        self.prepare()
+        self.assertTrue(os.path.samestat(first, staged.stat()))
+
+        data.write_bytes(b"modified")
+        os.utime(data, ns=(first.st_atime_ns, first.st_mtime_ns))
+        with patch.object(export.os, "replace", side_effect=OSError("publish failed")):
+            with self.assertRaises(OSError):
+                self.prepare()
+        self.assertEqual(staged.read_bytes(), b"original")
+        self.prepare()
+        self.assertEqual(staged.read_bytes(), b"modified")
+        self.assertFalse(staged.samefile(data))
+
     def test_regular_wal_beside_symlinked_database_is_not_published(self):
         linked = self.source / "linked"
         linked.mkdir()
@@ -174,6 +193,12 @@ else:
         self.assertFalse((current / "runtime.sock").exists())
 
     def test_restore_wal_databases_without_source_sidecars(self):
+        cache = Path("browser/GPUCache/index.db")
+        (self.source / cache).parent.mkdir(parents=True)
+        with closing(sqlite3.connect(self.source / cache)) as db:
+            db.execute("CREATE TABLE cache(id)")
+        with self.assertRaisesRegex(ValueError, "missing required SQLite"):
+            export.prepare(self.source, self.root / "required", [cache])
         with closing(sqlite3.connect(self.source / "jobs.db")) as jobs:
             jobs.execute("PRAGMA journal_mode=WAL")
             jobs.execute("CREATE TABLE jobs(id INTEGER PRIMARY KEY)")
@@ -182,6 +207,7 @@ else:
             self.assertGreater((self.source / "jobs.db-wal").stat().st_size, 0)
             current = self.prepare()
 
+        self.assertFalse((current / cache).exists())
         databases = json.loads((current.parent / "manifest.json").read_text())["sqlite"]
         self.assertCountEqual(
             databases, ["services/hass/home-assistant_v2.db", "services/jobs.db"]
@@ -199,7 +225,7 @@ else:
             )
 
         restic("init")
-        restic("backup", ".")
+        restic("backup", "--exclude-file", os.environ["RESTIC_EXCLUDES"], ".")
         restic("restore", "--verify", "latest", "--target", restore)
         for name, query, expected in [
             ("jobs.db", "SELECT id FROM jobs", 42),

@@ -10,11 +10,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798046608,
-        "narHash": "sha256-FSR1cEL3VpAs5UlA+57teQEWRccvtKu8tHnxJuPLy5s=",
+        "lastModified": 1798571371,
+        "narHash": "sha256-M6YIk8SZYvG5UvF7+UCRbs3mwR1SCE2VoDW7jY7gjLE=",
         "owner": "repparw",
         "repo": "hex",
-        "rev": "d0d35a78af02c11b6c918764b7e6c5bc4cb5594d",
+        "rev": "0dd12e726861fe6137c64c802eb7cd7b05c75c2b",
         "type": "github"
       },
       "original": {
@@ -122,11 +122,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798256682,
-        "narHash": "sha256-hL+bXLM72M8+a+iy/1DlGfarPR1CFVvSJ9ssDfc+PKk=",
+        "lastModified": 1798603300,
+        "narHash": "sha256-nMG5kxU7YOlw5GzebHU0f6Oz6SxhGk9WKn1t0pLmcBk=",
         "owner": "petrkozorezov",
         "repo": "firefox-addons-nix",
-        "rev": "43db2911c72156b351de3394077b2a15b8a4630b",
+        "rev": "d12cdd01417b5e227b415d23d5898a2e414b97d5",
         "type": "github"
       },
       "original": {
@@ -169,11 +169,11 @@
     },
     "flake-file": {
       "locked": {
-        "lastModified": 1796241694,
-        "narHash": "sha256-AShOpvtpN9K0AfevWIlV6yjnL6Nb2tUsp4gjPVqs6t8=",
+        "lastModified": 1798395273,
+        "narHash": "sha256-BnMC9xDZQuer9oeQpr+IAUvoKKrWXgmoeYRypTyLb4A=",
         "owner": "vic",
         "repo": "flake-file",
-        "rev": "14e9d8273253aaa23477b3b2ac039db6922f307a",
+        "rev": "721f20a7d099061fefeef0b98bea7f19ccaf4939",
         "type": "github"
       },
       "original": {
@@ -260,6 +260,18 @@
         "type": "github"
       }
     },
+    "freepackages": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-D0U800jdZ8Dw7628gS5XtBwyUi5CEwN8yP+zsQ3VVYA=",
+        "type": "file",
+        "url": "https://github.com/Citrinate/FreePackages/releases/download/1.7.2.4/FreePackages.zip"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://github.com/Citrinate/FreePackages/releases/latest/download/FreePackages.zip"
+      }
+    },
     "fromYaml": {
       "flake": false,
       "locked": {
@@ -301,17 +313,17 @@
       "flake": false,
       "locked": {
         "host": "gitlab.gnome.org",
-        "lastModified": 1776175984,
-        "narHash": "sha256-RJFlFW8GiMei6oqUGrMkGEvVqOH8U7Q8abc1yK4VKD8=",
+        "lastModified": 1795786243,
+        "narHash": "sha256-N95ScjHYz60XAAkr8qxzXmcevf+PbIB8AJoFBgM14rE=",
         "owner": "GNOME",
         "repo": "gnome-shell",
-        "rev": "e0fdc4c13250e9a9b8ea9594c83925274f4a5dca",
+        "rev": "c3d48039cc35374cd00f05bdb3b36a17809d59a8",
         "type": "gitlab"
       },
       "original": {
         "host": "gitlab.gnome.org",
         "owner": "GNOME",
-        "ref": "50.1",
+        "ref": "51.2",
         "repo": "gnome-shell",
         "type": "gitlab"
       }
@@ -348,11 +360,11 @@
         "uv2nix": "uv2nix"
       },
       "locked": {
-        "lastModified": 1798140634,
-        "narHash": "sha256-bak/RxrGK/Kq12yJQ5s3ACrW9XU5UsEUtqtFP8Y/PLs=",
+        "lastModified": 1798421244,
+        "narHash": "sha256-XCBqNsk+4Y9HlsLNSWeb9/q1qowRrdt6BlAjhZlBXZU=",
         "owner": "NousResearch",
         "repo": "hermes-agent",
-        "rev": "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec",
+        "rev": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
         "type": "github"
       },
       "original": {
@@ -389,11 +401,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798249372,
-        "narHash": "sha256-yM6W4sQ/zq3zhPxuGWHf+3YWEmdH2kLDiOzrBLToFt4=",
+        "lastModified": 1798625128,
+        "narHash": "sha256-UJsOFe6Ii5MK8bjpIAvvWugGlc5MQIulBgBoJhVvVmI=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "b6cc56a63aff4bbf35f9b147820d3ff55a4acdce",
+        "rev": "92be9b8251824b857fdc27ace1b413b00a3a53d3",
         "type": "github"
       },
       "original": {
@@ -440,11 +452,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797756384,
-        "narHash": "sha256-Bv8nKtl0ILD7Eat593E3jH4DOqHkiimDMb+G9YbQN5A=",
+        "lastModified": 1798363846,
+        "narHash": "sha256-m4/Px/hEb88eB3JI6fzZzzCkZIYVeFSjzyUIBO4HjLU=",
         "owner": "nix-community",
         "repo": "nix-index-database",
-        "rev": "4894db370ace3c3b695b176365a012301beff053",
+        "rev": "ba314c10f17fbbf1c07e3138c057b65af9d373cb",
         "type": "github"
       },
       "original": {
@@ -455,11 +467,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1798133650,
-        "narHash": "sha256-ejmD5mC0S2N2E7mJDaY4AW9CZSJ1CThjysHPc/swVrg=",
-        "rev": "cdaea047fcab9e534ffff5011e32872ec500665d",
+        "lastModified": 1798585937,
+        "narHash": "sha256-LNNNUudYrY2Rjkjh9I+2lI4ZL5zYsYkN26Wcy152fX0=",
+        "rev": "0a961f2ba865a8881a7689536f72d7a37a9b0c9b",
         "type": "tarball",
-        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1151249.cdaea047fcab/nixexprs.tar.zst"
+        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1155246.0a961f2ba865/nixexprs.tar.zst"
       },
       "original": {
         "type": "tarball",
@@ -494,11 +506,11 @@
     "personal-skills": {
       "flake": false,
       "locked": {
-        "lastModified": 1797910370,
-        "narHash": "sha256-LYL5O90AfFvNyBU+2x3BbjMXhoU/1EAUi8H+BkbZlck=",
+        "lastModified": 1798570129,
+        "narHash": "sha256-DBUa7BM3xiaMlAwRgZ35RthUMwqJ5pNqonPd6xGjz2c=",
         "owner": "repparw",
         "repo": "skills",
-        "rev": "8a530deec04445c497fa0123a7928317e476f92c",
+        "rev": "4be636d86109fdd9b11191d2bf519d8b363c3a20",
         "type": "github"
       },
       "original": {
@@ -566,6 +578,7 @@
         "flake-parts": "flake-parts",
         "flake-utils": "flake-utils",
         "free-games-claimer": "free-games-claimer",
+        "freepackages": "freepackages",
         "fromYaml": [
           "stylix",
           "base16",
@@ -632,11 +645,11 @@
         "tinted-zed": "tinted-zed"
       },
       "locked": {
-        "lastModified": 1798241621,
-        "narHash": "sha256-zd/L+cAfFntSCH21UnCclwcpSAkP8e6x6fn4SF0v+38=",
+        "lastModified": 1798667930,
+        "narHash": "sha256-D1ImdEZeEo4JKvNAq8fOH1mJ2DId03C7IizuLaQ15HE=",
         "owner": "nix-community",
         "repo": "stylix",
-        "rev": "a8619dc492ca595b21330e3b0b0ff2bc6fe1a5a8",
+        "rev": "49808b874996eaaa83cf252f04768272180b78d6",
         "type": "github"
       },
       "original": {

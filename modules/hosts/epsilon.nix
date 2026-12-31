@@ -54,7 +54,6 @@
           }
         ];
 
-        modules.persistence.enable = true;
         modules.persistence.mutableAccounts = true;
 
         services.journald.settings.Journal.SystemMaxUse = "512M";
@@ -86,7 +85,11 @@
           let
             monitored = lib.attrValues (
               lib.filterAttrs (
-                _: service: service.monitor && service.hostname != null && service.port != null
+                _: service:
+                service.monitor
+                && service.hostname != null
+                && service.port != null
+                && (service.healthcheck != null || !service.monitorThroughIngress)
               ) config.modules.services.definitions
             );
             fqdnsFor =

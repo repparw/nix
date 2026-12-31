@@ -1,71 +1,34 @@
 { ... }:
 {
   den.aspects.ai.provides.speech = {
-    homeManager =
-      {
-        pkgs,
-        ...
-      }:
+    nixos =
+      { config, pkgs, ... }:
       let
-        detectSpeechLanguage =
-          pkgs.writers.writePython3Bin "detect-speech-language"
-            {
-              libraries = [ pkgs.python3Packages.lexilang ];
-            }
-            ''
-              from sys import argv
-
-              from lexilang.detector import detect
-
-
-              language, _confidence = detect(argv[1], languages=["en", "es"])
-              print({"en": "english", "es": "spanish"}[language])
-            '';
+        defaults = "${config.services.speechd.package}/etc/speech-dispatcher";
+        heart = pkgs.callPackage ../../_packages/sd-heart { };
       in
       {
-        home.packages = [
-          (pkgs.writeShellApplication {
-            name = "say";
-            runtimeInputs = [
-              pkgs.coreutils
-              detectSpeechLanguage
-              pkgs.pocket-tts
-              pkgs.pipewire
-            ];
-            text = ''
-              cleanup() {
-                status=$?
-                trap - EXIT INT TERM
-                rm -rf "$temporary_dir"
-                exit "$status"
-              }
+        services.speechd = {
+          enable = true;
+          config = ''
+            Include "${defaults}/speechd.conf"
+            AudioOutputMethod "pipewire"
+            AddModule "heart" "${heart}/libexec/sd_heart" "kokoro-heart.conf"
+            DefaultModule heart
+            DefaultVolume 0
+            LanguageDefaultModule "en" "heart"
+            LanguageDefaultModule "es" "espeak-ng-fallback"
+          '';
+          modules.kokoro-heart = ''
+            HeartModelDir "${heart.model}"
+            HeartPreload af_heart
+            TextNormalization 0
+          '';
+        };
 
-              if [ "$#" -gt 0 ]; then
-                text="$*"
-              elif [ ! -t 0 ]; then
-                text="$(cat)"
-              else
-                echo "Usage: say <text> (or pipe text on stdin)" >&2
-                exit 2
-              fi
-
-              if [ -z "$text" ]; then
-                echo "say: text must not be empty" >&2
-                exit 2
-              fi
-
-              temporary_dir="$(mktemp -d)"
-              audio="$temporary_dir/speech.wav"
-              trap cleanup EXIT
-              trap 'exit 130' INT
-              trap 'exit 143' TERM
-
-              language="$(detect-speech-language "$text")"
-              pocket-tts generate --quiet --language "$language" --voice eve --text "$text" --output-path "$audio"
-              pw-play --media-role Speech --volume 0.95 "$audio"
-            '';
-          })
-        ];
+        # Setting speechd.config replaces the package's entire configuration directory.
+        environment.etc."speech-dispatcher/clients".source = "${defaults}/clients";
+        environment.etc."speech-dispatcher/modules".source = "${defaults}/modules/*.conf";
       };
   };
 }

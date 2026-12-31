@@ -12,6 +12,15 @@
           virtualHosts.aw-phone = {
             listen = [ { addr = socket; } ];
             locations."/".return = 404;
+            locations."= /api/0/info" = {
+              proxyPass = "http://127.0.0.1:5600/api/0/info";
+              extraConfig = ''
+                if ($request_method != GET) { return 405; }
+                proxy_set_header Host 127.0.0.1;
+                proxy_set_header Authorization "";
+                access_log off;
+              '';
+            };
             locations."= /api/0/import" = {
               proxyPass = "http://127.0.0.1:5600/api/0/import";
               extraConfig = ''
@@ -61,7 +70,7 @@
             export WORK_TIMER_BREAK_SECONDS="''${WORK_TIMER_BREAK_SECONDS:-${toString breakSeconds}}"
             export WORK_TIMER_BREAK_TARGET="''${WORK_TIMER_BREAK_TARGET:-${toString breakTargetSeconds}}"
             export WORK_TIMER_SHIFT_SECONDS="''${WORK_TIMER_SHIFT_SECONDS:-${toString shiftSeconds}}"
-            exec python3 ${./activity-tracking/work_timer.py} "$@"
+            exec python3 -P ${./activity-tracking/work_timer.py} "$@"
           '';
         };
       in

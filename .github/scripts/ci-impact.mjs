@@ -3,14 +3,14 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const documentation = 'formatting agent-docs';
-const lightweight = 'formatting hex-annotate-t3 automations agent-docs check-flake-file ci-workflow cloudflare-ingress-drift home-state-backup';
+// Host-dependent checks share the configuration evaluator via @rest.
+const lightweight = 'formatting hex-annotate-t3 automations agent-docs check-flake-file ci-workflow';
 const isolated = 'host-persistence-vm';
 
-const full = reason => ({
-  runPersistenceVm: true,
-  runTofu: true,
+const full = (reason, { vm = true, tofu = true } = {}) => ({
+  runPersistenceVm: vm,
   checkMatrix: { include: [
-    { group: 'lightweight', checks: lightweight },
+    { group: 'lightweight', checks: lightweight, tofu },
     { group: 'configuration', checks: ['@rest', ...`${lightweight} ${isolated}`.split(' ').map(c => `!${c}`)].join(' ') },
   ] },
   reason,
@@ -53,17 +53,25 @@ export function classifyChanges(paths, eventName = 'pull_request') {
   if (paths.every(documentationOnly)) {
     return {
       runPersistenceVm: false,
-      runTofu: false,
       checkMatrix: { include: [{ group: 'documentation', checks: documentation }] },
       reason: 'documentation-only change',
     };
   }
-  return {
-    runPersistenceVm: paths.some(path => persistenceInputs.has(path)),
-    runTofu: paths.some(affectsTofu),
-    checkMatrix: full().checkMatrix,
-    reason: 'selected by changed paths',
-  };
+  if (paths.every(path => path.startsWith('infra/') || documentationOnly(path))) {
+    return {
+      runPersistenceVm: false,
+      // On full runs, configuration already takes longer than lightweight checks plus OpenTofu.
+      checkMatrix: { include: [
+        { group: 'lightweight', checks: `${lightweight} cloudflare-ingress-drift` },
+        { group: 'opentofu', tofu: true },
+      ] },
+      reason: 'infrastructure and documentation only',
+    };
+  }
+  return full('selected by changed paths', {
+    vm: paths.some(path => persistenceInputs.has(path)),
+    tofu: paths.some(affectsTofu),
+  });
 }
 
 export function detect(eventName = process.env.GITHUB_EVENT_NAME, cwd) {
@@ -80,7 +88,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const impact = detect();
   const outputs = [
     `run_persistence_vm=${impact.runPersistenceVm}`,
-    `run_tofu=${impact.runTofu}`,
     `check_matrix=${JSON.stringify(impact.checkMatrix)}`,
   ].join('\n') + '\n';
   appendFileSync(process.env.GITHUB_OUTPUT, outputs);

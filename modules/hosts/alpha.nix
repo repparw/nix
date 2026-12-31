@@ -14,7 +14,6 @@
       den.aspects.notifications
       den.aspects.workstation
       den.aspects.nixos-services._.firmware
-      den.aspects.nixos-services._.free-model-watch
       den.aspects.nixos-services._.vanta
     ];
 
@@ -28,6 +27,7 @@
       }:
       let
         home = config.users.users.repparw.home;
+        impermanent = config.environment ? persistence."/persist";
         btrfsRootDevice = "/dev/disk/by-uuid/1337eff3-56ef-4918-8726-b5d0f3c3c041";
         mkBtrfsSubvol = subvol: {
           device = btrfsRootDevice;
@@ -149,7 +149,7 @@
 
         modules.monitoring.health.disks = [
           {
-            mount = "/";
+            mount = if impermanent then "/persist" else "/";
             warn = 90;
             crit = 93;
           }
@@ -173,10 +173,6 @@
           "/home/containers/media/hdd"
           "/home/containers/media/seagate"
         ];
-
-        modules.free-model-watch.enable = true;
-
-        modules.vanta.enable = true;
 
         boot = {
           kernelPackages = pkgs.linuxPackages_latest;
@@ -223,25 +219,37 @@
           boot.initrd.luks.devices = lib.mkForce { };
         };
 
+        modules.persistence = {
+          mutableAccounts = true;
+          directories = [
+            "/var/lib"
+            "/var/log"
+            "/git"
+          ];
+        };
+
         fileSystems = {
-          "/" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
+          "/" =
+            if impermanent then
+              {
+                device = "tmpfs";
+                fsType = "tmpfs";
+                options = [
+                  "mode=0755"
+                  "size=50%"
+                ];
+              }
+            else
+              mkBtrfsSubvol "@";
+
+          "/persist" = mkBtrfsSubvol (if impermanent then "@" else "@persist") // {
+            neededForBoot = true;
           };
 
           "/home" = mkBtrfsSubvol "@home";
 
           "/nix" = mkBtrfsSubvol "@nix";
 
-          "/persist" = mkBtrfsSubvol "@persist" // {
-            neededForBoot = true;
-          };
-
-          # Separate subvolume so an active swapfile never blocks snapshots of `@`.
-          # Do not pass `nodatacow` as a Btrfs mount option here: Btrfs mount options
-          # are filesystem-wide, whereas `chattr +C /.swap` and `btrfs filesystem mkswapfile`
-          # (invoked automatically by NixOS `swapDevices`) apply NOCOW + no-compression
-          # strictly to `@swap` and its swapfile.
           "/.swap" = {
             device = btrfsRootDevice;
             fsType = "btrfs";
@@ -293,6 +301,11 @@
         };
 
         nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
+        hardware.amdgpu.overdrive = {
+          enable = true;
+          # Preserve the driver's 0xfff7bfff defaults and add only Overdrive (0x4000).
+          ppfeaturemask = "0xfff7ffff";
+        };
         hardware.cpu.amd.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
         powerManagement.cpuFreqGovernor = "powersave";
 
@@ -307,6 +320,7 @@
 
         services = {
           displayManager.autoLogin.user = "repparw";
+          lact.enable = true;
           moonshine.user = "repparw";
           udev.extraRules = ''
             # Disable USB autosuspend for Intel AX210 Bluetooth to fix sleep/wake

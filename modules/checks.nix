@@ -77,23 +77,10 @@
 
           fleet-failed-units = import ./_tests/fleet-failed-units.nix { inherit inputs lib pkgs; };
 
-          free-model-watch =
-            pkgs.runCommandLocal "check-free-model-watch"
-              {
-                LOCALE_ARCHIVE = "${pkgs.glibcLocales}/lib/locale/locale-archive";
-                nativeBuildInputs = with pkgs; [
-                  python3
-                  bash
-                  coreutils
-                  jq
-                  gnused
-                  gnugrep
-                ];
-              }
-              ''
-                python ${./_tests/free-model-watch.py} ${inputs.self.nixosConfigurations.alpha.config.modules.free-model-watch.script}/bin/free-model-watch
-                touch $out
-              '';
+          package-notes-snapshot = pkgs.runCommandLocal "check-package-notes-snapshot" { } ''
+            ${pkgs.python3}/bin/python3 -B ${./_tests/package-notes-snapshot.py} ${./scripts/package-notes-snapshot.py}
+            touch "$out"
+          '';
 
           ci-workflow =
             let
@@ -175,7 +162,10 @@
                 touch $out
               '';
 
-          service-definitions = import ./_tests/service-definitions.nix { inherit inputs lib pkgs; };
+          service-definitions = import ./_tests/service-definitions.nix {
+            inherit inputs lib pkgs;
+            registrationType = den.attributes.service-registry.type;
+          };
         }
         // lib.genAttrs hosts evalHost;
     };
