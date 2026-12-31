@@ -7,7 +7,7 @@
         hostname = "paper";
         port = 8000;
         auth = "one_factor";
-        container = true;
+        containerOctet = 6;
         monitor = true;
         healthcheck = "/accounts/login/";
         backupRelativePath = "paper/export";
@@ -39,7 +39,6 @@
 
         containers.paperless = servicesLib.mkContainer {
           inherit cfg;
-          extraOptions.localAddress = "${cfg.bridgePrefix}.6";
           privateUsers = 393216;
           # First boot on slow storage can spend minutes in the scheduler
           # preStart (Django migrate + Tantivy reindex) before nspawn sees

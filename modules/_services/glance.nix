@@ -19,7 +19,6 @@ in
 
   containers.glance = servicesLib.mkContainer {
     inherit cfg;
-    extraOptions.localAddress = "${cfg.bridgePrefix}.3";
     privateUsers = "pick";
     bindMounts = {
       "/assets" = {

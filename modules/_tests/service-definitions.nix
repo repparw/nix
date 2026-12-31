@@ -14,30 +14,6 @@ let
   fleetRegistryMatches =
     registryNames alpha == registryNames pi && registryNames alpha == registryNames epsilon;
 
-  inherit (import ../_services/lib.nix { inherit lib pkgs; }) mkContainer validContainerAddresses;
-  validPair =
-    address:
-    validContainerAddresses "10.0.0" {
-      first.localAddress = "10.0.0.2";
-      second.localAddress = address;
-    };
-  addresses = host: lib.mapAttrs (_: container: container.localAddress) host.containers;
-  withEarlierName =
-    (inputs.self.nixosConfigurations.epsilon.extendModules {
-      modules = [
-        {
-          modules.services.definitions.aardvark = {
-            host = "epsilon";
-            container = true;
-          };
-          containers.aardvark = mkContainer {
-            cfg = epsilon.modules.services;
-            extraOptions.localAddress = "${epsilon.modules.services.bridgePrefix}.254";
-          };
-        }
-      ];
-    }).config;
-
   acceptsRegistration =
     value:
     let
@@ -85,7 +61,13 @@ let
       first = route;
       second = route;
     })
+    && !(accepts {
+      first.containerOctet = 2;
+      second.containerOctet = 2;
+    })
     && lib.all (service: !(accepts { inherit service; })) [
+      { containerOctet = 1; }
+      { containerOctet = 255; }
       { hostname = "app"; }
       {
         monitor = true;
@@ -224,16 +206,6 @@ assert
   };
 assert !acceptsDefinition { backupRelativePath = "a/../b"; };
 assert !acceptsDefinition { backup.path = "/srv/../outside"; };
-assert validPair "10.0.0.254";
-assert lib.all (address: !validPair address) [
-  null
-  "10.0.0.1"
-  "10.0.0.2"
-  "10.0.0.255"
-  "10.0.1.3"
-  "10.0.0.3/32"
-];
-assert removeAttrs (addresses withEarlierName) [ "aardvark" ] == addresses epsilon;
 assert fleetRegistryMatches;
 assert validationMatches;
 assert ingressPolicyMatches;

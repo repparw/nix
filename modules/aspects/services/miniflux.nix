@@ -70,7 +70,7 @@ in
         hostname = "rss";
         port = 8081;
         auth = "one_factor";
-        container = true;
+        containerOctet = 5;
         monitor = true;
         healthcheck = "/healthcheck";
         backupRelativePath = "miniflux";
@@ -119,7 +119,6 @@ in
 
         containers.miniflux = servicesLib.mkContainer {
           inherit cfg;
-          extraOptions.localAddress = "${cfg.bridgePrefix}.5";
           extraOptions.timeoutStartSec = "10min";
           bindMounts = {
             "/var/lib/postgresql" = {

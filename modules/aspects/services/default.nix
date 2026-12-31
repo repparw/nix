@@ -7,7 +7,6 @@
       config,
       lib,
       options,
-      pkgs,
       service-registry,
       ...
     }:
@@ -48,8 +47,9 @@
         lib.filterAttrs (_: host: host ? lanAddress) hostMeta
       );
       svc = config.modules.services;
-      inherit (import ../../_services/lib.nix { inherit lib pkgs; }) validContainerAddresses;
-      localContainers = lib.filterAttrs (_: s: s.host == svc.hostName && s.container) svc.definitions;
+      localContainers = lib.filterAttrs (
+        _: s: s.host == svc.hostName && s.containerOctet != null
+      ) svc.definitions;
       configDir = toString svc.configDir;
       localExternalBackupPaths = lib.filter (path: !(lib.hasPrefix "${configDir}/" path)) (
         lib.mapAttrsToList (_: service: service.backup.path) (
@@ -71,14 +71,16 @@
 
       config = lib.mkMerge [
         {
+          containers = lib.mapAttrs (_: s: {
+            localAddress = "${svc.bridgePrefix}.${toString s.containerOctet}";
+          }) localContainers;
+
           assertions = [
             {
-              assertion = lib.attrNames localContainers == lib.attrNames config.containers;
-              message = "Container names on ${svc.hostName} must match the local service registry.";
-            }
-            {
-              assertion = validContainerAddresses svc.bridgePrefix config.containers;
-              message = "Containers on ${svc.hostName} need unique IPv4 addresses in ${svc.bridgePrefix}.2–254.";
+              assertion = lib.all (name: localContainers ? ${name} && config.containers.${name}.privateNetwork) (
+                lib.attrNames config.containers
+              );
+              message = "Each container on ${svc.hostName} must have a registry octet and a private network.";
             }
           ];
 

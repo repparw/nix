@@ -22,7 +22,7 @@
       name = "archisteamfarm";
       definition = {
         auth = "bypass";
-        container = true;
+        containerOctet = 2;
         backupRelativePath = "archisteamfarm";
       };
     };
@@ -55,7 +55,6 @@
 
         containers.archisteamfarm = servicesLib.mkContainer {
           inherit cfg;
-          extraOptions.localAddress = "${cfg.bridgePrefix}.2";
           bindMounts = {
             "/var/lib/archisteamfarm" = {
               hostPath = "${cfg.configDir}/archisteamfarm";
