@@ -86,6 +86,7 @@ in
               };
               "gitlab.com" = external // {
                 User = "git";
+                IdentityFile = "~/.ssh/id_mldsa44_ed25519";
               };
               tv = external // {
                 HostName = "192.168.0.48";
