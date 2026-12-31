@@ -5,7 +5,7 @@
 }:
 let
   restore =
-    host: root:
+    host: root: exports:
     let
       backup = inputs.self.nixosConfigurations.${host}.config.services.restic.backups.offsite;
       filesFrom = pkgs.writeText "home-files-${host}" (
@@ -23,11 +23,27 @@ let
       touch "$home/Projects/nixpkgs/untracked" "$home/Documents/keep"
       echo photo > "$home/Pictures/a photo"
 
+      # Check path selection here. The service checks validate the archive contents.
+      identity=/etc/sops/age/keys.txt
+      fixtures=("$identity" ${lib.escapeShellArgs exports})
+      for file in "''${fixtures[@]}"; do
+        install -Dm600 /dev/null "$TMPDIR$file"
+        echo "${host} $file" > "$TMPDIR$file"
+      done
       export RUNTIME_DIRECTORY="$TMPDIR/stage"
       bash "$selector" > includes
+      for path in ${lib.escapeShellArgs backup.paths}; do
+        if [[ -e "$TMPDIR$path" ]]; then echo "$TMPDIR$path" >> includes; fi
+      done
       sed "s|^/|$TMPDIR/|" ${excludes} > excludes
-      restic backup --files-from=includes --exclude-file=excludes
-      restic restore --verify latest --target restored-${host}
+      restic backup --json --host ${host} --files-from=includes --exclude-file=excludes > backup.json
+      id=$(jq -er 'select(.message_type == "summary") | .snapshot_id' backup.json)
+      restic restore --verify "$id" --target restored-${host}
+      for file in "''${fixtures[@]}"; do
+        cmp "$TMPDIR$file" "restored-${host}$TMPDIR$file"
+        rm "$TMPDIR$file"
+      done
+      test "$(stat -c %a "restored-${host}$TMPDIR$identity")" = 600
 
       restored="restored-${host}$home"
       cmp "$home/Pictures/a photo" "$restored/Pictures/a photo"
@@ -53,6 +69,7 @@ assert builtins.match ".*prepare-backup-exports[.]py.*-backupPrepareCommand.*" a
 pkgs.runCommandLocal "check-home-state-backup"
   {
     nativeBuildInputs = [
+      pkgs.jq
       pkgs.restic
       pkgs.sqlite
     ];
@@ -81,7 +98,9 @@ pkgs.runCommandLocal "check-home-state-backup"
     echo baseline > "$home/Documents/obsidian/note"
     cp "$home/Documents/obsidian/note" "$home/$listings/vault.path1.lst"
     cp "$home/Documents/obsidian/note" "$home/$listings/vault.path2.lst"
-    ${restore "alpha" snapshot}
+    ${restore "alpha" snapshot [
+      "${snapshot}/containers/config/jellyfin/data/backups/jellyfin-backup-fixture.zip"
+    ]}
     test ! -e "$restored/Documents/Memorias/private"
     test ! -e "$restored/Documents/db-shm"
     test -f "$restored/$work/keep.md"
@@ -93,11 +112,15 @@ pkgs.runCommandLocal "check-home-state-backup"
     home="$TMPDIR/home/repparw"
     mkdir -p "$home/services" "$home/.ssh"
     touch "$home/services/state" "$home/.ssh/id_ecdsa"
-    ${restore "epsilon" "/home"}
+    ${restore "epsilon" "/home" [
+      "/home/containers/config/miniflux/miniflux-backup-fixture.sql.gz"
+      "/home/containers/config/paper/export/manifest.json"
+      "/var/lib/wealthfolio-backup/current/wealthfolio.tar"
+    ]}
     test ! -e "$restored/services"
     test -f "$restored/.ssh/id_ecdsa"
 
-    ${restore "pi" "/home"}
+    ${restore "pi" "/home" [ ]}
     db="$home/.t3/userdata/statev2.sqlite"
     mv "$db" "$db.real"
     ln -s "$db.real" "$db"

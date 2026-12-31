@@ -1,4 +1,4 @@
-{ ... }:
+{ inputs, ... }:
 let
   style = import ../_style.nix;
 
@@ -17,6 +17,28 @@ let
               end)
       ' ${style.schemeYamlFor pkgs} > "$out"
     '';
+
+  mkCreateBackup =
+    pkgs: backupDir:
+    pkgs.writeShellApplication {
+      name = "miniflux-create-backup";
+      runtimeInputs = [
+        pkgs.postgresql
+        pkgs.coreutils
+        pkgs.gzip
+      ];
+      text = ''
+        set -euo pipefail
+        path="${backupDir}/miniflux-backup-$(date --iso-8601=seconds).sql.gz"
+        temporary=$(mktemp "${backupDir}/.miniflux-backup.XXXXXX")
+        trap 'rm -f "$temporary"' EXIT
+        pg_dump --dbname='postgres:///miniflux' --format=plain --no-owner \
+          | gzip -9 > "$temporary"
+        gzip --test "$temporary"
+        mv "$temporary" "$path"
+        echo "backup created: $path"
+      '';
+    };
 
   # Writes the generated stylesheet into users.stylesheet. Peer auth as the
   # miniflux OS/db user is the same path the backup job uses for pg_dump.
@@ -91,25 +113,7 @@ in
         service = cfg.definitions.miniflux;
         stateDir = "${cfg.configDir}/miniflux";
         backupDir = "/srv/backups";
-        createBackup = pkgs.writeShellApplication {
-          name = "miniflux-create-backup";
-          runtimeInputs = [
-            pkgs.postgresql
-            pkgs.coreutils
-            pkgs.gzip
-          ];
-          text = ''
-            set -euo pipefail
-            path="${backupDir}/miniflux-backup-$(date --iso-8601=seconds).sql.gz"
-            temporary=$(mktemp "${backupDir}/.miniflux-backup.XXXXXX")
-            trap 'rm -f "$temporary"' EXIT
-            pg_dump --dbname='postgres:///miniflux' --format=plain --no-owner \
-              | gzip -9 > "$temporary"
-            gzip --test "$temporary"
-            mv "$temporary" "$path"
-            echo "backup created: $path"
-          '';
-        };
+        createBackup = mkCreateBackup pkgs backupDir;
         applyStylixTheme = mkApplyStylixTheme pkgs;
       in
       {
@@ -192,6 +196,45 @@ in
   perSystem =
     { pkgs, ... }:
     {
+      checks.miniflux-backup =
+        let
+          # Exercise the deployed server major with the exporter's own pg_dump.
+          server =
+            inputs.self.nixosConfigurations.epsilon.config.containers.miniflux.config.services.postgresql.package;
+          major = pkgs.lib.versions.major server.version;
+        in
+        pkgs.runCommandLocal "miniflux-backup"
+          {
+            nativeBuildInputs = [
+              (pkgs.lib.getBin pkgs."postgresql_${major}")
+              pkgs.gzip
+              (mkCreateBackup pkgs "exports")
+            ];
+          }
+          ''
+            set -o pipefail
+            export PGHOST="$TMPDIR" PGDATA="$TMPDIR/cluster"
+            initdb --encoding=UTF8 --auth-local=trust --auth-host=reject
+            pg_ctl -o "-k $PGHOST -c listen_addresses= -c unix_socket_permissions=0700" -w start
+            trap 'pg_ctl -m fast -w stop' EXIT
+            createuser miniflux
+            createdb -O miniflux miniflux
+            createdb -O miniflux restored
+            export PGUSER=miniflux
+            psql -X -v ON_ERROR_STOP=1 miniflux -c "CREATE TABLE feeds(id int); INSERT INTO feeds VALUES (42)"
+            mkdir exports
+            if PGHOST="$TMPDIR/missing" miniflux-create-backup; then exit 1; fi
+            test -z "$(ls -A exports)"
+            miniflux-create-backup
+
+            shopt -s nullglob
+            dump=(exports/miniflux-backup-*.sql.gz)
+            test "''${#dump[@]}" = 1
+            gzip -dc "''${dump[0]}" | psql -X -1 -v ON_ERROR_STOP=1 -d restored -f -
+            test "$(psql -XAt restored -c 'SELECT id FROM feeds')" = 42
+            touch "$out"
+          '';
+
       checks.miniflux-stylix-theme =
         pkgs.runCommandLocal "check-miniflux-stylix-theme"
           {
