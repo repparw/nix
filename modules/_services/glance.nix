@@ -14,7 +14,6 @@ in
     extraInputRules = ''iifname "ve-glance" ip daddr ${cfg.bridgePrefix}.1 tcp dport 443 accept comment "Glance local HTTPS service probes"'';
     extraForwardRules = ''
       iifname "ve-glance" oifname "tailscale0" ip daddr { ${cfg.hostAddresses.alpha}, ${cfg.hostAddresses.pi} } accept comment "glance monitor checks via tailscale"
-      iifname "tailscale0" oifname "ve-glance" ct state established,related accept comment "container tailscale replies"
     '';
   };
 
