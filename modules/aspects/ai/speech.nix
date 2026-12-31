@@ -5,8 +5,6 @@
       { config, pkgs, ... }:
       let
         defaults = "${config.services.speechd.package}/etc/speech-dispatcher";
-        # The installer reads the catalogue next to its script. Keep the model,
-        # attribution files and Eve, and advertise only the installed voice.
         pocket =
           pkgs.runCommand "pocket-en-eve"
             {
@@ -27,7 +25,6 @@
               awk '/^\[/ { keep = $0 == "[model]" || $0 == "[voice eve]" } keep' \
                 "$share/models/pocket-en.ini" > models/pocket-en.ini
               XDG_DATA_HOME="$PWD" ./audiocpp-models.py install pocket-en
-              # SOURCE includes the installation timestamp.
               rm audiocpp-tts/pocket-en/SOURCE
               mkdir "$out"
               mv audiocpp-tts/pocket-en "$out/"
