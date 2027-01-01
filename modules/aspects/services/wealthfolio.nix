@@ -18,7 +18,6 @@
       {
         config,
         lib,
-        options,
         pkgs,
         ...
       }:
@@ -137,8 +136,6 @@
               mode = "0700";
             }
           ];
-        }
-        // lib.optionalAttrs (options ? modules.backup.exports) {
           backup.exports.wealthfolio = servicesLib.backupUnit null "wealthfolio-backup.service";
         };
 

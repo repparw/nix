@@ -6,7 +6,6 @@
     {
       config,
       lib,
-      options,
       service-registry,
       ...
     }:
@@ -69,40 +68,37 @@
         ../../_services/backend-firewall.nix
       ];
 
-      config = lib.mkMerge [
-        {
-          containers = lib.mapAttrs (_: s: {
-            localAddress = "${svc.bridgePrefix}.${toString s.containerOctet}";
-          }) localContainers;
+      config = {
+        containers = lib.mapAttrs (_: s: {
+          localAddress = "${svc.bridgePrefix}.${toString s.containerOctet}";
+        }) localContainers;
 
-          assertions = [
-            {
-              assertion = lib.all (name: localContainers ? ${name} && config.containers.${name}.privateNetwork) (
-                lib.attrNames config.containers
-              );
-              message = "Each container on ${svc.hostName} must have a registry octet and a private network.";
-            }
-          ];
+        assertions = [
+          {
+            assertion = lib.all (name: localContainers ? ${name} && config.containers.${name}.privateNetwork) (
+              lib.attrNames config.containers
+            );
+            message = "Each container on ${svc.hostName} must have a registry octet and a private network.";
+          }
+        ];
 
-          systemd.services.systemd-machined = {
-            overrideStrategy = "asDropin";
-            requires = [ "systemd-machined.socket" ];
-            after = [ "systemd-machined.socket" ];
-          };
+        systemd.services.systemd-machined = {
+          overrideStrategy = "asDropin";
+          requires = [ "systemd-machined.socket" ];
+          after = [ "systemd-machined.socket" ];
+        };
 
-          modules.services = {
-            inherit definitions hostAddresses hostLanAddresses;
-          };
+        modules.services = {
+          inherit definitions hostAddresses hostLanAddresses;
+        };
 
-          networking.hosts = lib.mkIf (config.networking.hostName != svc.publicEdgeHost) {
-            ${lanIp} = lanNames;
-          };
-        }
-        (lib.optionalAttrs (options ? modules.backup.paths) {
-          modules.backup.paths =
-            lib.optional config.modules.backup.liveHome configDir ++ localExternalBackupPaths;
-        })
-      ];
+        networking.hosts = lib.mkIf (config.networking.hostName != svc.publicEdgeHost) {
+          ${lanIp} = lanNames;
+        };
+
+        modules.backup.paths =
+          lib.optional config.modules.backup.liveHome configDir ++ localExternalBackupPaths;
+      };
     };
 
   den.aspects.media-stack = {

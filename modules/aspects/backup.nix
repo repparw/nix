@@ -3,10 +3,46 @@ let
   directoryExcludes = map (name: "**/${name}/**") (
     builtins.fromJSON (builtins.readFile ../scripts/backup/excluded-directories.json)
   );
+
+  schemaModule =
+    { lib, ... }:
+    {
+      key = "modules/aspects/backup.nix#schema";
+
+      options.modules.backup = {
+        liveHome = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Select home backup paths directly from the live home directory instead of a host-managed snapshot.";
+        };
+        requiredServiceDatabases = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          description = "SQLite files relative to ~/services that must be snapshotted before publishing.";
+        };
+        exports = lib.mkOption {
+          description = "Commands that must succeed for an offsite snapshot to be complete.";
+          default = { };
+          type = lib.types.attrsOf (lib.types.nonEmptyListOf lib.types.str);
+        };
+        paths = lib.mkOption {
+          description = "Directories the offsite restic job covers on this host.";
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+        };
+        excludes = lib.mkOption {
+          description = "Host-specific paths or globs excluded from the offsite backup.";
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+        };
+      };
+    };
 in
 {
   den.aspects.backup = {
     includes = [ den.aspects.backup._.restic ];
+
+    provides.schema.nixos = schemaModule;
 
     provides.home.homeManager =
       { lib, ... }:
@@ -53,33 +89,10 @@ in
         resticCommand = "${inhibit}${lib.getExe backup.package}${options} --retry-lock=2h";
       in
       {
-        options.modules.backup = {
-          liveHome = lib.mkOption {
-            type = lib.types.bool;
-            default = true;
-            description = "Select home backup paths directly from the live home directory instead of a host-managed snapshot.";
-          };
-          requiredServiceDatabases = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-            description = "SQLite files relative to ~/services that must be snapshotted before publishing.";
-          };
-          exports = lib.mkOption {
-            description = "Commands that must succeed for an offsite snapshot to be complete.";
-            default = { };
-            type = lib.types.attrsOf (lib.types.nonEmptyListOf lib.types.str);
-          };
-          paths = lib.mkOption {
-            description = "Directories the offsite restic job covers on this host.";
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-          };
-          excludes = lib.mkOption {
-            description = "Host-specific paths or globs excluded from the offsite backup.";
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-          };
-        };
+        # `key` in schemaModule deduplicates against the fleet-wide
+        # den.aspects.backup._.schema include in defaults.
+        imports = [ schemaModule ];
+
         config.modules.persistence.directories = [
           {
             directory = "/var/lib/backup-exports";
