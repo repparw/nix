@@ -4,7 +4,7 @@ set -euo pipefail
 host=$1
 source_repo=$2
 destination=$3
-restic=(restic --retry-lock=10m --no-cache --limit-upload 4096 --limit-download 4096)
+restic=(restic --retry-lock=10m --limit-upload 4096 --limit-download 4096)
 target=("${restic[@]}" -r "$destination" --password-file "$CREDENTIALS_DIRECTORY/claro")
 source_password="$CREDENTIALS_DIRECTORY/drive"
 drive=("${restic[@]}" -r "$source_repo" --password-file "$source_password")
@@ -29,6 +29,8 @@ snapshots=$("${drive[@]}" snapshots --json --host "$host" --tag fleet-complete,p
 ids=$(jq -er '.[].id' <<<"$snapshots")
 mapfile -t ids <<<"$ids"
 "${target[@]}" copy --from-repo "$source_repo" --from-password-file "$source_password" "${ids[@]}"
+# Limit the copy, not the read-only verification of already stored packs.
+unset RCLONE_MAX_TRANSFER
 # Both tag and copy rewrite IDs. Reject skipped copies and a newer destination.
 "${target[@]}" "${verified[@]}" | jq -e --argjson src "$snapshots" '
     def identity: [(.original // .id), .tree, .time, .hostname, .tags];

@@ -80,6 +80,7 @@
           };
           script = ''
             export TMPDIR="$RUNTIME_DIRECTORY" RCLONE_CONFIG="$RUNTIME_DIRECTORY/rclone.conf"
+            export RESTIC_CACHE_DIR="$RUNTIME_DIRECTORY/cache"
             # Isolate OAuth refresh from both direct jobs.
             cp "$CREDENTIALS_DIRECTORY/producer" "$RCLONE_CONFIG"
             chmod 600 "$RCLONE_CONFIG"
