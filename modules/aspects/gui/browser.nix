@@ -336,7 +336,7 @@ in
             });
 
         home.file = {
-          # Import manually in personal Helium. Extension policy applies to every profile.
+          # Import manually in each Vimium C profile. Extension policy applies to every profile.
           ".config/vimium-c/settings.json".source = ./vimium-c.json;
           ".config/tridactyl/themes/stylix.css" = lib.mkIf hasStylix {
             text = tridactylReaderCss;
