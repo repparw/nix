@@ -47,24 +47,41 @@ def build_fixture(root, *, include_secrets=True, populate=True):
     return src, key, registry, databases
 
 
+def run_exporter(root, src, key, *, extra_env=None, expect_ok=True):
+    stage = root / "stage"
+    stage.mkdir(exist_ok=True)
+    env = dict(os.environ, WF_SRC=str(src), WF_KEY=str(key), WF_STAGE=str(stage))
+    if extra_env:
+        env.update(extra_env)
+    result = subprocess.run(
+        [sys.executable, exporter],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if expect_ok:
+        assert result.returncode == 0, (
+            f"expected success, got {result.returncode}: {result.stderr}"
+        )
+    else:
+        assert result.returncode != 0, f"expected failure, got 0: {result.stdout}"
+        assert not (stage / "wealthfolio.tar").exists()
+    return stage, result
+
+
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     src, key, registry, databases = build_fixture(root, populate=False)
     vault = src / "secrets.json"
-    stage = root / "stage"
-    env = dict(os.environ, WF_SRC=str(src), WF_KEY=str(key), WF_STAGE=str(stage))
     with create_database(databases[0], 0) as first:
-        stage.mkdir()
-        result = subprocess.run(
-            [sys.executable, exporter], env=env, capture_output=True
-        )
-        assert result.returncode != 0
-        assert b"missing or shared database" in result.stderr
-        assert not (stage / "wealthfolio.tar").exists()
+        _, result = run_exporter(root, src, key, expect_ok=False)
+        assert "missing or shared database" in result.stderr
 
         others = [create_database(path, i) for i, path in enumerate(databases[1:], 1)]
         try:
-            subprocess.run([sys.executable, exporter], env=env, check=True)
+            stage, _ = run_exporter(root, src, key)
         finally:
             for db in others:
                 db.close()
@@ -101,10 +118,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (src / "scratch" / "ignored.txt").write_bytes(b"ignore me")
     (src / "backups").mkdir()
     (src / "backups" / "ignored.txt").write_bytes(b"ignore me too")
-    stage = root / "stage"
-    stage.mkdir()
-    env = dict(os.environ, WF_SRC=str(src), WF_KEY=str(key), WF_STAGE=str(stage))
-    subprocess.run([sys.executable, exporter], env=env, check=True, timeout=10)
+    stage, _ = run_exporter(root, src, key)
     archive = stage / "wealthfolio.tar"
     with tarfile.open(archive) as tar:
         names = set(tar.getnames())
@@ -125,29 +139,16 @@ def assert_rejected(mutate):
         external_dir.mkdir()
         (external_dir / "leak.txt").write_bytes(b"outside-dir-secret")
         mutate(src, canary, external_dir, databases)
-        stage = root / "stage"
-        stage.mkdir()
-        env = dict(os.environ, WF_SRC=str(src), WF_KEY=str(key), WF_STAGE=str(stage))
-        result = subprocess.run(
-            [sys.executable, exporter],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        assert result.returncode != 0, f"expected failure, got 0: {result.stdout}"
-        assert not (stage / "wealthfolio.tar").exists()
+        run_exporter(root, src, key, expect_ok=False)
 
 
 def replace_with_symlink(target, link_dest):
-    if target.exists() or target.is_symlink():
-        target.unlink()
+    target.unlink(missing_ok=True)
     os.symlink(link_dest, target)
 
 
 def replace_with_fifo(target):
-    if target.exists() or target.is_symlink():
-        target.unlink()
+    target.unlink(missing_ok=True)
     os.mkfifo(target)
 
 
@@ -222,24 +223,15 @@ with tempfile.TemporaryDirectory() as tmp:
         f"os.execv({real_sqlite3!r}, [{real_sqlite3!r}, *sys.argv[1:]])\n"
     )
     os.chmod(shim, 0o700)
-    stage = root / "stage"
-    stage.mkdir()
-    env = dict(
-        os.environ,
-        PATH=f"{shim_dir}:{os.environ['PATH']}",
-        WF_SRC=str(src),
-        WF_KEY=str(key),
-        WF_STAGE=str(stage),
-        SWAP_TARGET=str(src / "wealthfolio.db"),
-        EXTERNAL_DB=str(external_db),
+    _, result = run_exporter(
+        root,
+        src,
+        key,
+        extra_env={
+            "PATH": f"{shim_dir}:{os.environ['PATH']}",
+            "SWAP_TARGET": str(src / "wealthfolio.db"),
+            "EXTERNAL_DB": str(external_db),
+        },
+        expect_ok=False,
     )
-    result = subprocess.run(
-        [sys.executable, exporter],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert result.returncode != 0, f"expected -nofollow failure, got 0: {result.stdout}"
     assert "unable to open database" in result.stderr, result.stderr
-    assert not (stage / "wealthfolio.tar").exists()
