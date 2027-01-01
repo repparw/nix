@@ -136,10 +136,11 @@ class MetricsTests(unittest.TestCase):
         settings = {
             "requiredUnits": [],
             "exports": ["paperless"],
-            "claroReplica": True,
+            "claroReplicas": "pi epsilon",
             "probes": ["paperless"],
         }
         report = {"finishedAt": 99, "exports": {"paperless": {"status": "complete"}}}
+        stamps = {}
 
         def exists(path):
             return str(path).endswith("offsite.json")
@@ -148,20 +149,29 @@ class MetricsTests(unittest.TestCase):
             patch.object(collector, "command", return_value="failed.service"),
             patch.object(collector, "reboot_required", return_value=0),
             patch.object(Path, "exists", exists),
-            patch.object(Path, "is_file", side_effect=[True, False]),
+            patch.object(Path, "is_file", lambda path: path.name in stamps),
             patch.object(
                 Path,
                 "read_text",
-                lambda path: "42" if path.name == "pi" else json.dumps(report),
+                lambda path: stamps.get(path.name, json.dumps(report)),
             ),
         ):
-            text, state = collector.host_metrics(settings, {}, 100)
-            rebooted, _ = collector.host_metrics(settings, state, 200)
+            state = {"claroSince": 10, "claroLastSuccess": 42}
+            text, state = collector.host_metrics(settings, state, 100)
+            stamps["epsilon"] = "175"
+            copied, state = collector.host_metrics(settings, state, 200)
+            stamps.clear()
+            rebooted, _ = collector.host_metrics(settings, state, 300)
         self.assertIn('fleet_failed_unit{name="failed.service"} 1', text)
         self.assertIn(
-            'fleet_backup_claro_monitoring_since_timestamp_seconds{host="pi"} 100', text
+            'fleet_backup_claro_monitoring_since_timestamp_seconds{host="epsilon"} 100',
+            text,
         )
-        for sample in (text, rebooted):
+        epsilon = 'fleet_backup_claro_last_success_timestamp_seconds{host="epsilon"}'
+        self.assertNotIn(epsilon, text)
+        for sample in (copied, rebooted):
+            self.assertIn(f"{epsilon} 175", sample)
+        for sample in (text, copied, rebooted):
             self.assertIn(
                 'fleet_backup_claro_last_success_timestamp_seconds{host="pi"} 42',
                 sample,
