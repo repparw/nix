@@ -58,7 +58,7 @@
             jq
           ];
           environment.GOMAXPROCS = "1";
-          environment.CLARO_REPLICAS = "pi epsilon";
+          environment.CLARO_REPLICAS = "pi epsilon alpha";
           serviceConfig = {
             Type = "oneshot";
             DynamicUser = true;
@@ -70,7 +70,7 @@
             Nice = 17;
             IOSchedulingClass = "idle";
             MemoryMax = "1G";
-            TimeoutStartSec = "230min";
+            TimeoutStartSec = "340min";
             LoadCredential = [
               "drive:${config.sops.secrets.resticPassword.path}"
               "claro:${config.sops.secrets.claroReplicaPassword.path}"
@@ -83,15 +83,21 @@
             # Isolate OAuth refresh from both direct jobs.
             cp "$CREDENTIALS_DIRECTORY/producer" "$RCLONE_CONFIG"
             chmod 600 "$RCLONE_CONFIG"
-            # Recheck the shared 4 GiB allowance after each copy, even a partial one.
             set -o pipefail
             failed=0
             for host in $CLARO_REPLICAS; do
-              used=$(rclone size claro:restic-v2 --json | jq -er '.bytes | numbers | select(. >= 0)')
-              remaining=$((4 * 1024 * 1024 * 1024 - used - 32 * 1024 * 1024))
+              # Only Pi and Epsilon share the 4 GiB allowance during overlap.
+              if [[ $host == alpha ]]; then
+                remaining=$(rclone about claro: --json | jq -er '.free | numbers | select(. >= 0)')
+              else
+                used=$(rclone size claro:restic-v2 --exclude '/alpha/**' --json | jq -er '.bytes | numbers | select(. >= 0)')
+                remaining=$((4 * 1024 * 1024 * 1024 - used))
+              fi
+              remaining=$((remaining - 32 * 1024 * 1024))
               if (( remaining <= 0 )); then
                 echo "Claro replica allowance exhausted before $host" >&2
-                exit 1
+                failed=1
+                continue
               fi
               RCLONE_MAX_TRANSFER="''${remaining}B" RCLONE_CUTOFF_MODE=HARD \
                 timeout -k 1m 110m ${pkgs.runtimeShell} ${../scripts/backup/copy.sh} \
