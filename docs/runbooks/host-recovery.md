@@ -13,13 +13,19 @@ Use a trusted root shell with Restic, rclone and jq. Keep credentials, listings 
 restored files private. Choose **one** credential source, then [inspect the
 archive](#restore-into-an-isolated-directory). Never rehearse over live data.
 
-For Drive or direct Claro on a surviving host, use the credentials rendered by
-[SOPS](../../modules/aspects/backup.nix). The Claro replica uses a separate password.
+On a surviving host, use the [SOPS credentials](../../modules/aspects/backup.nix)
+for Drive, direct Claro and archived Claro repositories.
 
 ```sh
 export RESTIC_PASSWORD_FILE=/run/secrets/resticPassword
 export RCLONE_CONFIG=/run/secrets/rendered/rclone.conf
 ```
+
+For a Claro replica on Epsilon, use the same rclone config and set
+`RESTIC_PASSWORD_FILE=/run/secrets/claroReplicaPassword` instead. Other hosts
+can access the provider but lack that password. If Epsilon is lost, follow
+the offline procedure below with `provider=replica`. The shared provider
+credential allows deletion even without the repository password.
 
 ## Recovery after losing the whole fleet
 
@@ -32,9 +38,10 @@ Set `identity` to its absolute path. Compare `age-keygen -y "$identity"` with
 replace it. Historical revisions may require the previous identity.
 
 From the repository root, use Bash with tracing off and `age`, `sops` and
-`jq` installed. Set `provider` to `drive`, `legacy` (direct Claro), or `replica`
-(Claro v2). Use a clean shell for each provider. For a replica, use a Git
-revision containing the encrypted `claroReplicaPassword`. Stop on any error.
+`jq` installed. Set `provider` to `drive`, `legacy` (direct Claro), `archive`
+(direct Claro saved on Drive), or `replica` (Claro v2). Use a clean shell for
+each provider. For a replica, use a Git revision containing the encrypted
+`claroReplicaPassword`. Stop on any error.
 
 ```sh
 set -euo pipefail
@@ -45,12 +52,12 @@ trap 'rm -rf -- "$rescue"' EXIT
 decrypt() { env -i PATH="$PATH" HOME="$rescue" SOPS_AGE_KEY_FILE="$identity" sops decrypt "$@"; }
 export RESTIC_PASSWORD_FILE="$rescue/password" RCLONE_CONFIG="$rescue/rclone.conf"
 case "$provider" in
-  drive|legacy) decrypt --extract '["resticPassword"]' secrets/backup.sops.yaml ;;
+  drive|archive|legacy) decrypt --extract '["resticPassword"]' secrets/backup.sops.yaml ;;
   replica) decrypt --extract '["claroReplicaPassword"]' secrets/epsilon/users.sops.yaml ;;
   *) exit 2 ;;
 esac > "$RESTIC_PASSWORD_FILE"
 decrypt --output-type json secrets/rclone.sops.yaml | jq -er --arg provider "$provider" '
-  if $provider == "drive" then
+  if $provider == "drive" or $provider == "archive" then
     "[gdrive]
 type = drive
 scope = drive
@@ -76,22 +83,27 @@ and remove the rescue copy of the identity separately.
 
 ## Restore into an isolated directory
 
-Set `host` and `provider` before selecting a snapshot. Before enabling
-`modules.backup.verifiedDrive`, independently restore a known good Drive
-capture and its Claro replica using only the offline identity above. Match
-the host, capture time and tree. Tagging and copying can change snapshot IDs.
-Check the archived export report and restored SQLite integrity on both sides.
-Never promote an incomplete capture. Keep direct Claro running throughout.
+Set `host` and `provider` before selecting a snapshot. For an archive, list
+`rclone lsf gd-crypt:restic-archive/ --dirs-only` and set `archive_date` to the
+directory's date suffix. The archive retains the direct job's snapshot IDs
+and report names. Verify it separately with `restic check --read-data`.
 
-Before retiring a direct job, verify fresh scheduled replication, alert delivery
-and independent restores. Preserve the last known-good direct backup and any
-unique history. Check untagged snapshots separately. A newer capture alone
-cannot prove historical coverage.
+Independently restore a known good Drive capture and its Claro replica using
+only the offline identity above. Match the host, capture time and tree.
+Tagging and copying can change snapshot IDs. Check the archived export
+report and restored SQLite integrity on both sides. Never promote an
+incomplete capture.
+
+Use `pre-migration` on named checkpoints before routine retention runs.
+Keep the last known-good direct backup and unique history until their
+replacements have been restored independently. Check untagged snapshots
+separately. A newer capture alone cannot prove historical coverage.
 
 ```sh
 set -euo pipefail
 case "$provider" in
   drive) export RESTIC_REPOSITORY="rclone:gd-crypt:restic/${host:?}" ;;
+  archive) export RESTIC_REPOSITORY="rclone:gd-crypt:restic-archive/${host:?}-${archive_date:?}" ;;
   legacy) export RESTIC_REPOSITORY="rclone:claro:restic/${host:?}" ;;
   replica) export RESTIC_REPOSITORY="rclone:claro:restic-v2/${host:?}" ;;
   *) exit 2 ;;
@@ -109,7 +121,7 @@ For current captures, require a complete report before proceeding.
 
 ```sh
 report=offsite.json
-if [[ $provider == legacy ]]; then report=claro.json; fi
+if [[ $provider == legacy || $provider == archive ]]; then report=claro.json; fi
 restic dump "$SNAPSHOT_ID" "/var/lib/backup-exports/$report" | jq -es 'length == 1 and .[0].status == "complete"'
 ```
 

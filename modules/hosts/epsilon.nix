@@ -40,11 +40,29 @@
         espDevice = "/dev/disk/by-uuid/4DD2-903D";
         espPartDevice = config.disko.devices.disk.main.content.partitions.ESP.device;
         rootMountPoint = config.disko.rootMountPoint;
+        discordNotify =
+          (import ../_services/lib.nix { inherit lib pkgs; }).mkDiscordNotify
+            config.modules.services.discordChannelId;
+        claroSpace = pkgs.writeShellApplication {
+          name = "claro-space";
+          runtimeInputs = [
+            pkgs.coreutils
+            pkgs.rclone
+            pkgs.jq
+            discordNotify
+          ];
+          text = ''
+            free=$(timeout 45s rclone --config ${config.services.restic.backups.offsite.rcloneConfigFile} about claro: --json |
+              jq -ser 'select(length == 1) | .[0].free | numbers | select(. >= 0 and . == floor)')
+            if (( free <= 4 * 1024 * 1024 * 1024 )); then
+              discord-notify post "Low Claro backup space: $((free / 1024 / 1024)) MiB free." >/dev/null
+            fi
+          '';
+        };
       in
       {
         imports = [ inputs.disko.nixosModules.disko ];
 
-        modules.backup.verifiedDrive = true;
         sops.secrets.claroReplicaPassword.sopsFile = ../../secrets/epsilon/users.sops.yaml;
         systemd.services.restic-copy-claro = {
           description = "Replicate verified Drive backups to Claro";
@@ -59,7 +77,7 @@
             jq
           ];
           environment.GOMAXPROCS = "1";
-          environment.CLARO_REPLICAS = "pi epsilon";
+          environment.CLARO_REPLICAS = "pi epsilon alpha";
           serviceConfig = {
             Type = "oneshot";
             DynamicUser = true;
@@ -70,8 +88,11 @@
             UMask = "0077";
             Nice = 17;
             IOSchedulingClass = "idle";
-            MemoryMax = "1G";
-            TimeoutStartSec = "230min";
+            # Restic holds two repository indexes while copying.
+            MemoryMax = "2G";
+            TimeoutStartSec = "340min";
+            # Check once even on copy failure. Keep the bot token root-only and preserve the copy result.
+            ExecStopPost = "-+${lib.getExe claroSpace}";
             LoadCredential = [
               "drive:${config.sops.secrets.resticPassword.path}"
               "claro:${config.sops.secrets.claroReplicaPassword.path}"
@@ -81,22 +102,13 @@
           script = ''
             export TMPDIR="$RUNTIME_DIRECTORY" RCLONE_CONFIG="$RUNTIME_DIRECTORY/rclone.conf"
             export RESTIC_CACHE_DIR="$RUNTIME_DIRECTORY/cache"
-            # Isolate OAuth refresh from both direct jobs.
+            # Isolate OAuth refresh from the Drive producer.
             cp "$CREDENTIALS_DIRECTORY/producer" "$RCLONE_CONFIG"
             chmod 600 "$RCLONE_CONFIG"
-            # Recheck the shared 4 GiB allowance after each copy, even a partial one.
-            set -o pipefail
             failed=0
             for host in $CLARO_REPLICAS; do
-              used=$(rclone size claro:restic-v2 --json | jq -er '.bytes | numbers | select(. >= 0)')
-              remaining=$((4 * 1024 * 1024 * 1024 - used - 32 * 1024 * 1024))
-              if (( remaining <= 0 )); then
-                echo "Claro replica allowance exhausted before $host" >&2
-                exit 1
-              fi
-              RCLONE_MAX_TRANSFER="''${remaining}B" RCLONE_CUTOFF_MODE=HARD \
-                timeout -k 1m 110m ${pkgs.runtimeShell} ${../scripts/backup/copy.sh} \
-                  "$host" "rclone:gd-crypt:restic/$host" "rclone:claro:restic-v2/$host" || failed=1
+              timeout -k 1m 110m ${pkgs.runtimeShell} ${../scripts/backup/copy.sh} \
+                "$host" "rclone:gd-crypt:restic/$host" "rclone:claro:restic-v2/$host" || failed=1
             done
             exit "$failed"
           '';
