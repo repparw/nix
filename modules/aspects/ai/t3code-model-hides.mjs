@@ -19,8 +19,8 @@ function selectPicks(eligible, minQ, maxCost) {
     if (!frontier.length || m.quality > frontier.at(-1).quality) frontier.push(m);
   }
   if (frontier.length === 1) return frontier;
-  // The route ceiling is in token units. Anchor task costs to the pool instead.
-  const reference = maxCost ?? sorted.at(-1).cost;
+  // The route ceiling is in token units. Only frontier points should set the task reference.
+  const reference = maxCost ?? frontier.at(-1).cost;
   const width = m => Math.log(reference / m.cost) + 0.25;
   let bestArea = -Infinity, best;
   for (const [i, a] of frontier.entries()) {
@@ -70,13 +70,14 @@ async function taskCosts(keyFile) {
     const url = "https://artificialanalysis.ai/api/v2/language/models/free?page=" + page;
     const { intelligence_index_version: v, pagination, data } = await get(url, { "x-api-key": key });
     version ??= v;
-    pages ??= pagination.total_pages;
+    pages ??= pagination?.total_pages;
     if (!Number.isFinite(v) || v <= 0 || v !== version || !Number.isSafeInteger(pages) ||
-        pages < page || pagination.page !== page || pagination.total_pages !== pages ||
+        pages < page || pagination?.page !== page || pagination.total_pages !== pages ||
         pagination.has_more !== (page < pages) || !Array.isArray(data) || !data.length) {
       throw new Error("Inconsistent Intelligence Index response");
     }
     for (const row of data) {
+      if (typeof row?.model_creator?.name !== "string" || typeof row.name !== "string") continue;
       const quality = row.evaluations?.artificial_analysis_intelligence_index;
       const cost = row.artificial_analysis_intelligence_index_cost?.cost_per_task?.total_cost;
       const creator = row.model_creator.name.toLowerCase();
@@ -86,12 +87,33 @@ async function taskCosts(keyFile) {
       const name = publisher + "/" + row.name.toLowerCase();
       // Ambiguous identities stay unranked even when only one row has a price.
       rows[name] = !(name in rows) && validQuality(quality) && Number.isFinite(cost) && cost > 0
-        ? { quality, cost } : null;
+        ? { quality, cost, pricing: row.pricing } : null;
     }
     if (page === pages) break;
   }
   if (!Object.values(rows).some(Boolean)) throw new Error("Missing task costs");
   return { version, rows };
+}
+
+// AA reports a reference cost, not route usage. Without per-component token
+// counts we can only reprice it when the listed rates share one multiplier.
+function estimateTask(row, route) {
+  const ref = row?.pricing;
+  if (!ref || !route) return null;
+  const input = ref.price_1m_input_tokens, output = ref.price_1m_output_tokens;
+  if (![input, output, route.input, route.output].every(x => Number.isFinite(x) && x > 0)) return null;
+  const scale = route.input / input;
+  const matches = (rate, base) => Number.isFinite(rate) && Number.isFinite(base) &&
+    rate >= 0 && Math.abs(rate - base * scale) <= 1e-9 * rate;
+  if (!matches(route.output, output)) return null;
+  for (const [rate, base] of [
+    [route.cache_read, ref.price_1m_cache_hit_tokens],
+    [route.cache_write, ref.price_1m_cache_write_tokens],
+  ]) {
+    if (rate != null && base != null && !matches(rate, base)) return null;
+  }
+  const estimatedCost = row.cost * scale;
+  return Number.isFinite(estimatedCost) && estimatedCost > 0 ? { quality: row.quality, estimatedCost } : null;
 }
 
 // The free API identifies effort in the full model name. Match the advertised
@@ -101,6 +123,8 @@ function benchmarkName({ id, name, reasoning }) {
   const publisher = id.split("/")[0];
   const effort = reasoning?.default_enabled === false || reasoning?.default_effort === "none"
     ? "non-reasoning" : reasoning?.default_effort;
+  if (reasoning && effort !== "non-reasoning" &&
+      (!effort || (!reasoning.mandatory && reasoning.default_enabled !== true))) return null;
   // AA uses MiniMax-M4 and GLM-5.3-Flash where OpenRouter displays spaces.
   const title = name.replace(/^[^:]+: /, "");
   const release = publisher === "minimax" || publisher === "z-ai" ? title.replaceAll(" ", "-") : title;
@@ -134,9 +158,10 @@ export async function metadata(keyFile, previous) {
     // Metered routes must resolve to one specific model, even on fallback.
     const short = id.split("/").at(-1);
     const identity = benchmark && benchmarkName(model);
-    const task = identity && identities.get(identity).length === 1 ? benchmark.rows[identity] : null;
+    const task = identity && identities.get(identity).length === 1
+      ? estimateTask(benchmark.rows[identity], providers.openrouter?.models?.[id]?.cost) : null;
     for (const key of new Set([slug, id, short, short.replaceAll(".", "-")])) {
-      metered[key] = key in metered ? null : { quality, date, task };
+      metered[key] = key in metered ? null : { quality, date, task: key === id ? task : null };
     }
     // Preserve the existing latest-release aliases for free and subscription picks.
     if (!validQuality(quality)) continue;
@@ -171,7 +196,7 @@ function catalog(id, driver) {
 }
 
 export function plan(policy, catalogs, { scores, costs, metered = scores }) {
-  const candidates = [];
+  const candidates = [], decisions = {};
   for (const [instance, ids] of Object.entries(catalogs)) {
     const { subscription } = policy.instances[instance];
     for (const id of ids) {
@@ -182,31 +207,39 @@ export function plan(policy, catalogs, { scores, costs, metered = scores }) {
       const name = subscription ? id : id.slice(route.length + 1);
       const score = kind === "metered" ? metered[name]
         : scores[kind === "free" ? name.replace(/[:-]free$/, "") : name];
-      if (!score?.task && !validQuality(score?.quality)) continue;
+      // Apply the route limit independently of matches, quality and pool size.
+      if (price > policy.maxCost) (decisions[instance] ??= {})[id] = false;
+      // The default effort and scaled prices belong only to this OpenRouter route.
+      const task = policy.artificialAnalysisKeyFile && route === "openrouter" && score?.task?.estimatedCost
+        ? score.task : null;
+      if (!task && !validQuality(score?.quality)) continue;
       const pool = [instance, route, kind].filter(Boolean).join("/");
-      candidates.push({ id, instance, kind, pool, price, ...score });
+      candidates.push({ id, instance, kind, pool, price, ...score, task });
     }
   }
 
-  const picks = {}, decisions = {}, roles = {}, selected = [];
+  const picks = {}, roles = {}, selected = [];
   // OpenRouter's scores are unversioned. Compute each floor from its own index.
   const floor = Math.max(0, ...candidates.map(m => m.quality).filter(validQuality)) * policy.minQualityRatio;
   const taskFloor = Math.max(0, ...candidates.map(m => m.task?.quality ?? 0)) * policy.minQualityRatio;
   for (const [pool, models] of Map.groupBy(candidates, m => m.pool)) {
     // Fall back as a pool. Never compare dollars per task with dollars per million tokens.
-    const measured = models.some(m => m.task && m.price <= policy.maxCost);
-    const ranked = measured
-      ? models.filter(m => m.task).map(m => ({ ...m, ...m.task }))
-      : models.filter(m => validQuality(m.quality)).map(m => ({ ...m, cost: m.price }));
-    const minQ = measured ? taskFloor : floor;
-    const eligible = ranked.filter(m => m.quality >= minQ && m.price <= policy.maxCost);
-    const keep = selectPicks(eligible, minQ, measured ? undefined : policy.maxCost);
+    const affordable = models.filter(m => m.price <= policy.maxCost);
+    // Preserve the catalog-wide quality guard even if AA covers only low-end
+    // models. Never substitute a catalog score for the paired AA score.
+    const eligible = affordable.filter(m => !validQuality(m.quality) || m.quality >= floor);
+    const estimates = eligible.filter(m => m.task?.quality >= taskFloor)
+      .map(m => ({ ...m, quality: m.task.quality, cost: m.task.estimatedCost }));
+    const keep = estimates.length
+      ? selectPicks(estimates, taskFloor)
+      : selectPicks(eligible.filter(m => validQuality(m.quality))
+        .map(m => ({ ...m, cost: m.price })), floor, policy.maxCost);
     if (!keep.length) continue;
     picks[pool] = keep.map(m => m.id);
     if (keep[0].kind !== "metered") selected.push(...keep);
-    for (const m of models) {
-      // Missing task data leaves visibility alone unless the route exceeds the spending limit.
-      if (measured && !m.task && m.price <= policy.maxCost) continue;
+    for (const m of affordable) {
+      // Without an estimate preserve visibility if the legacy quality floor is met.
+      if (estimates.length && !m.task && m.quality >= floor) continue;
       (decisions[m.instance] ??= {})[m.id] = picks[pool].includes(m.id);
     }
   }
