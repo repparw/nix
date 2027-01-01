@@ -73,6 +73,22 @@
             exec python3 -P ${./activity-tracking/work_timer.py} "$@"
           '';
         };
+        watcher = lib.recursiveUpdate {
+          Unit = {
+            After = [ "graphical-session.target" ];
+            PartOf = [ "graphical-session.target" ];
+            StartLimitIntervalSec = 0;
+          };
+          Service = {
+            Restart = "on-failure";
+            RestartSec = 5;
+            UMask = "0077";
+            LockPersonality = true;
+            NoNewPrivileges = true;
+            RestrictNamespaces = true;
+          };
+          Install.WantedBy = [ "graphical-session.target" ];
+        };
       in
       {
         home.packages = [ workTimer ];
@@ -87,48 +103,21 @@
         };
 
         # Keep window titles and idle events on the local loopback server.
-        systemd.user.services.activitywatch-wayland = {
-          Unit = {
-            Description = "ActivityWatch Wayland window and idle watcher";
-            After = [ "graphical-session.target" ];
-            PartOf = [ "graphical-session.target" ];
-            StartLimitIntervalSec = 0;
-          };
-          Service = {
-            ExecStart = lib.getExe pkgs.aw-watcher-window-wayland;
-            Restart = "on-failure";
-            RestartSec = 5;
-            UMask = "0077";
-            LockPersonality = true;
-            NoNewPrivileges = true;
-            RestrictNamespaces = true;
-          };
-          Install.WantedBy = [ "graphical-session.target" ];
+        systemd.user.services.activitywatch-wayland = watcher {
+          Unit.Description = "ActivityWatch Wayland window and idle watcher";
+          Service.ExecStart = lib.getExe pkgs.aw-watcher-window-wayland;
         };
 
-        systemd.user.services.work-timer = {
-          Unit = {
-            Description = "Local work timer and ActivityWatch presence watcher";
-            After = [
-              "activitywatch.service"
-              "graphical-session.target"
-              "pipewire-pulse.service"
-            ];
-            PartOf = [ "graphical-session.target" ];
-            StartLimitIntervalSec = 0;
-          };
-          Service = {
-            ExecStart = "${lib.getExe workTimer} daemon";
-            Restart = "on-failure";
-            RestartSec = 5;
-            StateDirectory = "work-timer";
-            StateDirectoryMode = "0700";
-            UMask = "0077";
-            LockPersonality = true;
-            NoNewPrivileges = true;
-            RestrictNamespaces = true;
-          };
-          Install.WantedBy = [ "graphical-session.target" ];
+        systemd.user.services.work-timer = watcher {
+          Unit.Description = "Local work timer and ActivityWatch presence watcher";
+          Unit.After = [
+            "activitywatch.service"
+            "graphical-session.target"
+            "pipewire-pulse.service"
+          ];
+          Service.ExecStart = "${lib.getExe workTimer} daemon";
+          Service.StateDirectory = "work-timer";
+          Service.StateDirectoryMode = "0700";
         };
 
         systemd.user.services.activitywatch.Service.UMask = "0077";
