@@ -21,6 +21,7 @@
     }
   ],
   "keyMappings": [
+    "map <c-v> passNextKey",
     "map J nextTab wrap=false",
     "map K previousTab wrap=false",
     "map gd moveTabToNewWindow",
