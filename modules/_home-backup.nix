@@ -46,7 +46,9 @@
         install -d -m 0700 "''${target%/*}"
         (
           cd "''${target%/*}"
-          sqlite3 -readonly -nofollow -noinit -batch -bail "$source" '.timeout 30000' '.backup snapshot.tmp'
+          # Hold one read snapshot so concurrent WAL commits cannot restart the copy.
+          sqlite3 -readonly -nofollow -noinit -batch -bail "$source" '.timeout 30000' \
+            'BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;' '.backup snapshot.tmp' >/dev/null
           # Reading a WAL-mode copy normally creates sidecars absent from the include list.
           [[ "$(sqlite3 -readonly -noinit 'file:snapshot.tmp?immutable=1' 'PRAGMA quick_check')" == ok ]]
           mv snapshot.tmp "$target"
