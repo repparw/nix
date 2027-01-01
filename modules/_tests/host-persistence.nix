@@ -87,10 +87,7 @@ assert lib.assertMsg (
     "/var/log"
     "/git"
   ]
-  && lib.all (job: lib.elem "/git" alpha.services.restic.backups.${job}.paths) [
-    "offsite"
-    "claro"
-  ]
+  && lib.elem "/git" alpha.services.restic.backups.offsite.paths
   && (builtins.head alpha.swapDevices).device == "/.swap/swapfile"
   && lib.elem "/persist" alpha.services.btrfs.autoScrub.fileSystems
   && !(lib.elem "/" alpha.services.btrfs.autoScrub.fileSystems)

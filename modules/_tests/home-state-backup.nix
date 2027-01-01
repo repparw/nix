@@ -34,12 +34,12 @@ let
       test -f "$restored/Documents/keep"
       test ! -e "$restored/Projects/nixpkgs/untracked"
       db="$restored/.t3/userdata/statev2.sqlite"
-      ${lib.optionalString (host == "pi") ''
+      ${lib.optionalString (host != "alpha") ''
         test ! -e "$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite-wal"
         test ! -e "$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite-shm"
         test ! -e "$db"
         test ! -e "$db-wal"
-        db="restored-pi$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite"
+        db="restored-${host}$RUNTIME_DIRECTORY/home/.t3/userdata/statev2.sqlite"
         test ! -e "$db-wal"
       ''}
       test "$(sqlite3 "$db" 'SELECT value FROM sample')" = committed

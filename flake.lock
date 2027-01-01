@@ -119,11 +119,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797949780,
-        "narHash": "sha256-XwF3dhY89Ztg4EbR8qpMmMKSh+DkQxdv7xvbB/QtM/w=",
+        "lastModified": 1798698284,
+        "narHash": "sha256-QAeC6HlmUwsCD/99BMtaN+iAP7cKx+dgJThEjwyKbn0=",
         "owner": "nix-community",
         "repo": "disko",
-        "rev": "2e99380b326b8007a24c3ab27551a9de8c652e1c",
+        "rev": "8eca3aab851775a085ffac33064f23d25af1ae5d",
         "type": "github"
       },
       "original": {
@@ -142,11 +142,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798603300,
-        "narHash": "sha256-nMG5kxU7YOlw5GzebHU0f6Oz6SxhGk9WKn1t0pLmcBk=",
+        "lastModified": 1798690388,
+        "narHash": "sha256-0yY925SlFlmgvMe7C5+kaOyZFSZZhzOphvz/aXL1K70=",
         "owner": "petrkozorezov",
         "repo": "firefox-addons-nix",
-        "rev": "d12cdd01417b5e227b415d23d5898a2e414b97d5",
+        "rev": "ec8fd302bb547ed70024818519f3d5a5562b7af7",
         "type": "github"
       },
       "original": {
@@ -264,7 +264,7 @@
       "locked": {
         "narHash": "sha256-D0U800jdZ8Dw7628gS5XtBwyUi5CEwN8yP+zsQ3VVYA=",
         "type": "file",
-        "url": "https://github.com/Citrinate/FreePackages/releases/download/1.7.2.4/FreePackages.zip"
+        "url": "https://github.com/Citrinate/FreePackages/releases/latest/download/FreePackages.zip"
       },
       "original": {
         "type": "file",
@@ -354,11 +354,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798625128,
-        "narHash": "sha256-UJsOFe6Ii5MK8bjpIAvvWugGlc5MQIulBgBoJhVvVmI=",
+        "lastModified": 1798734104,
+        "narHash": "sha256-EBfOTNraBMMW7TN1BMB571D4r5aC3E7eRLOfl+CaSck=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "92be9b8251824b857fdc27ace1b413b00a3a53d3",
+        "rev": "74d075d0d6b249101f52b7c9c2ad9f3967442931",
         "type": "github"
       },
       "original": {
@@ -459,11 +459,11 @@
     "personal-skills": {
       "flake": false,
       "locked": {
-        "lastModified": 1798570129,
-        "narHash": "sha256-DBUa7BM3xiaMlAwRgZ35RthUMwqJ5pNqonPd6xGjz2c=",
+        "lastModified": 1798755886,
+        "narHash": "sha256-OV2dEstWFJmy7qeZkpY+FNHAFAICoo6eyefXaq8wSQ8=",
         "owner": "repparw",
         "repo": "skills",
-        "rev": "4be636d86109fdd9b11191d2bf519d8b363c3a20",
+        "rev": "4bd24b974d1ab81f5e07fbea4913c0e49cc29a14",
         "type": "github"
       },
       "original": {
@@ -581,7 +581,7 @@
       "locked": {
         "narHash": "sha256-qe7hNbbawNBzEQEiI97xD16oCt4wrrAJIJmQRTzCUBE=",
         "type": "file",
-        "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/latest-linux.yml"
+        "url": "https://github.com/pingdotgg/t3code/releases/latest/download/latest-linux.yml"
       },
       "original": {
         "type": "file",
@@ -593,7 +593,7 @@
       "locked": {
         "narHash": "sha256-ZUjNsbz/Z7LcWNnSA55LlPB1HN1DD0KZViPr6ybnnio=",
         "type": "file",
-        "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/SHA256SUMS"
+        "url": "https://github.com/pingdotgg/t3code/releases/latest/download/SHA256SUMS"
       },
       "original": {
         "type": "file",
