@@ -138,3 +138,35 @@ test("fall back only for the route without a match and reject duplicate release 
   assert.deepEqual(picks["opencode/direct/metered"], [other]);
   assert.equal(decisions.opencode[route(kimi)], undefined);
 });
+
+test("current shortlist uses Muse without borrowing SubQ Max or dropping the Grok price guard", async t => {
+  const { file, data, models, catalogs, pages } = fixture(t);
+  const muse = "meta/muse-ember-1.1", subq = "subquadratic/subq-savant-1.5";
+  data.push(model(muse, "Meta: Muse Ember 1.1", 37, "max"),
+    model(subq, "Subquadratic: SubQ Savant 1.5", 38, "high"));
+  models[muse] = price(0.07, 0.35);
+  models[subq] = price(0.1);
+  catalogs.opencode.push(route(muse), route(subq));
+  // The public leaderboard omits deprecated Grok 4.7 and labels SubQ's Max run without an effort.
+  for (const page of pages) page.data = page.data.filter(m => m.model_creator.name !== "SpaceXAI");
+  pages[0].data.push(row("Meta", "Muse Ember 1.1 (Max)", 37.37, 0.0932),
+    row("Subquadratic", "SubQ Savant 1.5", 37.52, 0.919));
+  const fallback = plan(policy, catalogs, await metadata());
+  assert.deepEqual(fallback.picks[pool], [route(kimi), route(subq)]);
+  const measured = plan(policy, catalogs, await metadata(file));
+  assert.deepEqual(measured.picks[pool], [route(kimi), route(muse)]);
+  assert.equal(measured.decisions.opencode[route(subq)], undefined);
+  assert.equal(measured.decisions.opencode[route(grok)], false);
+  assert.deepEqual(measured.roles, fallback.roles);
+});
+
+test("match hyphenated MiniMax and GLM releases only at the exact effort", async t => {
+  const { file, data, pages } = fixture(t);
+  const mini = "minimax/minimax-m4", glm = "z-ai/glm-5.3-flash";
+  data.push(model(mini, "MiniMax: MiniMax M4", 43, "max"), model(glm, "Z.ai: GLM 5.3 Flash", 26, "max"));
+  pages[0].data.push(row("MiniMax", "MiniMax-M4 (Max)", 43.39, 1.80),
+    row("MiniMax", "MiniMax-M4 (Low)", 37.8, 1.19), row("Z.ai", "GLM-5.3-Flash (Max)", 25.9, 1.25));
+  const { metered } = await metadata(file);
+  assert.deepEqual(metered[mini].task, { quality: 43.39, cost: 1.80 });
+  assert.deepEqual(metered[glm].task, { quality: 25.9, cost: 1.25 });
+});

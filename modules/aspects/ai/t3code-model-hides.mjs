@@ -101,7 +101,10 @@ function benchmarkName({ id, name, reasoning }) {
   const publisher = id.split("/")[0];
   const effort = reasoning?.default_enabled === false || reasoning?.default_effort === "none"
     ? "non-reasoning" : reasoning?.default_effort;
-  return (publisher + "/" + name.replace(/^[^:]+: /, "") + (effort ? " (" + effort + ")" : "")).toLowerCase();
+  // AA uses MiniMax-M4 and GLM-5.3-Flash where OpenRouter displays spaces.
+  const title = name.replace(/^[^:]+: /, "");
+  const release = publisher === "minimax" || publisher === "z-ai" ? title.replaceAll(" ", "-") : title;
+  return (publisher + "/" + release + (effort ? " (" + effort + ")" : "")).toLowerCase();
 }
 
 export async function metadata(keyFile, previous) {
@@ -201,7 +204,11 @@ export function plan(policy, catalogs, { scores, costs, metered = scores }) {
     if (!keep.length) continue;
     picks[pool] = keep.map(m => m.id);
     if (keep[0].kind !== "metered") selected.push(...keep);
-    for (const m of ranked) (decisions[m.instance] ??= {})[m.id] = keep.includes(m);
+    for (const m of models) {
+      // Missing task data leaves visibility alone unless the route exceeds the spending limit.
+      if (measured && !m.task && m.price <= policy.maxCost) continue;
+      (decisions[m.instance] ??= {})[m.id] = picks[pool].includes(m.id);
+    }
   }
   selected.sort(byQuality);
   const best = selected.find(m => m.kind === "subscription");
