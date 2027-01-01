@@ -53,12 +53,53 @@
         '';
       };
     provides.to-users.homeManager =
-      { pkgs, ... }:
+      { config, pkgs, ... }:
+      let
+        games = "${config.home.homeDirectory}/Games";
+        saves = "Games/savegames";
+        archive = "${config.home.homeDirectory}/${saves}/ludusavi";
+      in
       {
+        services.ludusavi = {
+          enable = true;
+          frequency = "*-*-* 00:15:00";
+          settings = {
+            roots = [
+              {
+                store = "other";
+                path = games;
+              }
+              {
+                store = "other";
+                path = "${games}/Heroic";
+              }
+              {
+                store = "heroic";
+                path = "${config.xdg.configHome}/heroic";
+              }
+            ];
+            backup.path = archive;
+            restore.path = archive;
+            cloud.synchronize = false;
+
+            # This checkout sets BB_DATA_DIR outside the packaged port's default.
+            customGames = [
+              {
+                name = "Bloodborne (bbport)";
+                integration = "extend";
+                files = [
+                  "${games}/bbport/source/data/user/savedata"
+                  "${games}/bbport/source/data/bbport.ini"
+                  "${config.xdg.configHome}/bbport-launcher/settings.json"
+                ];
+              }
+            ];
+          };
+        };
+
         home.backup.paths = [
-          # Put new manual exports here. Keep existing saves until they have
-          # another verified copy; automatic discovery misses several of them.
-          "Games/savegames"
+          saves
+          # Keep direct coverage until the catalog can recover the existing saves.
           ".config/unity3d"
           ".config/Wasteland3"
           ".config/Loop_Hero"
