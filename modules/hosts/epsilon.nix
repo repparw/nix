@@ -47,7 +47,7 @@
         modules.backup.verifiedDrive = true;
         sops.secrets.claroReplicaPassword.sopsFile = ../../secrets/epsilon/users.sops.yaml;
         systemd.services.restic-copy-claro = {
-          description = "Replicate verified Pi backups to Claro";
+          description = "Replicate verified Drive backups to Claro";
           after = [
             "network-online.target"
             "restic-backups-offsite.service"
@@ -59,6 +59,7 @@
             jq
           ];
           environment.GOMAXPROCS = "1";
+          environment.CLARO_REPLICAS = "pi epsilon";
           serviceConfig = {
             Type = "oneshot";
             DynamicUser = true;
@@ -70,7 +71,7 @@
             Nice = 17;
             IOSchedulingClass = "idle";
             MemoryMax = "1G";
-            TimeoutStartSec = "110min";
+            TimeoutStartSec = "230min";
             LoadCredential = [
               "drive:${config.sops.secrets.resticPassword.path}"
               "claro:${config.sops.secrets.claroReplicaPassword.path}"
@@ -79,19 +80,25 @@
           };
           script = ''
             export TMPDIR="$RUNTIME_DIRECTORY" RCLONE_CONFIG="$RUNTIME_DIRECTORY/rclone.conf"
+            export RESTIC_CACHE_DIR="$RUNTIME_DIRECTORY/cache"
             # Isolate OAuth refresh from both direct jobs.
             cp "$CREDENTIALS_DIRECTORY/producer" "$RCLONE_CONFIG"
             chmod 600 "$RCLONE_CONFIG"
-            # During overlap the two seeds share 4 GiB. Leave room for lock and index writes.
+            # Recheck the shared 4 GiB allowance after each copy, even a partial one.
             set -o pipefail
-            used=$(rclone size claro:restic-v2 --json | jq -er '.bytes | numbers | select(. >= 0)')
-            remaining=$((4 * 1024 * 1024 * 1024 - used - 32 * 1024 * 1024))
-            if (( remaining <= 0 )); then
-              echo "Claro replica allowance exhausted" >&2
-              exit 1
-            fi
-            export RCLONE_MAX_TRANSFER="''${remaining}B" RCLONE_CUTOFF_MODE=HARD
-            exec ${pkgs.runtimeShell} ${../scripts/backup/copy.sh} pi rclone:gd-crypt:restic/pi rclone:claro:restic-v2/pi
+            failed=0
+            for host in $CLARO_REPLICAS; do
+              used=$(rclone size claro:restic-v2 --json | jq -er '.bytes | numbers | select(. >= 0)')
+              remaining=$((4 * 1024 * 1024 * 1024 - used - 32 * 1024 * 1024))
+              if (( remaining <= 0 )); then
+                echo "Claro replica allowance exhausted before $host" >&2
+                exit 1
+              fi
+              RCLONE_MAX_TRANSFER="''${remaining}B" RCLONE_CUTOFF_MODE=HARD \
+                timeout -k 1m 110m ${pkgs.runtimeShell} ${../scripts/backup/copy.sh} \
+                  "$host" "rclone:gd-crypt:restic/$host" "rclone:claro:restic-v2/$host" || failed=1
+            done
+            exit "$failed"
           '';
         };
         systemd.timers.restic-copy-claro = {

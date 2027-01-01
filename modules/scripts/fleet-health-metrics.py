@@ -187,24 +187,29 @@ def host_metrics(settings, state, now):
             state.setdefault("since", now),
         ),
     ]
-    if settings.get("claroReplica"):
-        stamp = Path("/var/lib/restic-copy/pi")
+    for host in settings.get("claroReplicas", "").split():
+        stamp = Path("/var/lib/restic-copy") / host
+        replica = state.setdefault("claro", {}).setdefault(host, {})
+        if host == "pi" and "claroSince" in state:
+            replica["since"] = state.pop("claroSince")
+            if "claroLastSuccess" in state:
+                replica["success"] = state.pop("claroLastSuccess")
         lines.append(
             metric(
                 "fleet_backup_claro_monitoring_since_timestamp_seconds",
-                state.setdefault("claroSince", now),
-                host="pi",
+                replica.setdefault("since", now),
+                host=host,
             )
         )
         # Epsilon's root is tmpfs. Keep the capture time across reboots.
         if stamp.is_file():
-            state["claroLastSuccess"] = int(stamp.read_text())
-        if "claroLastSuccess" in state:
+            replica["success"] = int(stamp.read_text())
+        if "success" in replica:
             lines.append(
                 metric(
                     "fleet_backup_claro_last_success_timestamp_seconds",
-                    state["claroLastSuccess"],
-                    host="pi",
+                    replica["success"],
+                    host=host,
                 )
             )
     if settings["exports"]:
