@@ -29,8 +29,6 @@ snapshots=$("${drive[@]}" snapshots --json --host "$host" --tag fleet-complete,p
 ids=$(jq -er '.[].id' <<<"$snapshots")
 mapfile -t ids <<<"$ids"
 "${target[@]}" copy --from-repo "$source_repo" --from-password-file "$source_password" "${ids[@]}"
-# Limit the copy, not the read-only verification of already stored packs.
-unset RCLONE_MAX_TRANSFER
 # Both tag and copy rewrite IDs. Reject skipped copies and a newer destination.
 "${target[@]}" "${verified[@]}" | jq -e --argjson src "$snapshots" '
     def identity: [(.original // .id), .tree, .time, .hostname, .tags];

@@ -40,6 +40,25 @@
         espDevice = "/dev/disk/by-uuid/4DD2-903D";
         espPartDevice = config.disko.devices.disk.main.content.partitions.ESP.device;
         rootMountPoint = config.disko.rootMountPoint;
+        discordNotify =
+          (import ../_services/lib.nix { inherit lib pkgs; }).mkDiscordNotify
+            config.modules.services.discordChannelId;
+        claroSpace = pkgs.writeShellApplication {
+          name = "claro-space";
+          runtimeInputs = [
+            pkgs.coreutils
+            pkgs.rclone
+            pkgs.jq
+            discordNotify
+          ];
+          text = ''
+            free=$(timeout 45s rclone --config ${config.services.restic.backups.offsite.rcloneConfigFile} about claro: --json |
+              jq -ser 'select(length == 1) | .[0].free | numbers | select(. >= 0 and . == floor)')
+            if (( free <= 4 * 1024 * 1024 * 1024 )); then
+              discord-notify post "Low Claro backup space: $((free / 1024 / 1024)) MiB free." >/dev/null
+            fi
+          '';
+        };
       in
       {
         imports = [ inputs.disko.nixosModules.disko ];
@@ -71,6 +90,8 @@
             IOSchedulingClass = "idle";
             MemoryMax = "1G";
             TimeoutStartSec = "340min";
+            # Check once even on copy failure. Keep the bot token root-only and preserve the copy result.
+            ExecStopPost = "-+${lib.getExe claroSpace}";
             LoadCredential = [
               "drive:${config.sops.secrets.resticPassword.path}"
               "claro:${config.sops.secrets.claroReplicaPassword.path}"
@@ -83,29 +104,10 @@
             # Isolate OAuth refresh from both direct jobs.
             cp "$CREDENTIALS_DIRECTORY/producer" "$RCLONE_CONFIG"
             chmod 600 "$RCLONE_CONFIG"
-            set -o pipefail
             failed=0
             for host in $CLARO_REPLICAS; do
-              # Only Pi and Epsilon share the 4 GiB allowance during overlap.
-              if [[ $host == alpha ]]; then
-                remaining=$(rclone about claro: --json | jq -er '.free | numbers | select(. >= 0)')
-              else
-                used=$(rclone size claro:restic-v2 --exclude '/alpha/**' --json | jq -er '.bytes | numbers | select(. >= 0)') &&
-                  remaining=$((4 * 1024 * 1024 * 1024 - used))
-              fi || {
-                echo "Cannot determine Claro replica allowance for $host" >&2
-                failed=1
-                continue
-              }
-              remaining=$((remaining - 32 * 1024 * 1024))
-              if (( remaining <= 0 )); then
-                echo "Claro replica allowance exhausted before $host" >&2
-                failed=1
-                continue
-              fi
-              RCLONE_MAX_TRANSFER="''${remaining}B" RCLONE_CUTOFF_MODE=HARD \
-                timeout -k 1m 110m ${pkgs.runtimeShell} ${../scripts/backup/copy.sh} \
-                  "$host" "rclone:gd-crypt:restic/$host" "rclone:claro:restic-v2/$host" || failed=1
+              timeout -k 1m 110m ${pkgs.runtimeShell} ${../scripts/backup/copy.sh} \
+                "$host" "rclone:gd-crypt:restic/$host" "rclone:claro:restic-v2/$host" || failed=1
             done
             exit "$failed"
           '';
