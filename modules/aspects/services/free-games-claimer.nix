@@ -27,7 +27,6 @@
         claimer = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.free-games-claimer;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         discordNotify = servicesLib.mkDiscordNotify cfg.discordChannelId;
-        claimDiff = pkgs.writeText "claim-diff.jq" (builtins.readFile ./free-games-claimer/claim-diff.jq);
 
         claimScript = pkgs.writeShellApplication {
           name = "free-games-claim";
@@ -42,22 +41,6 @@
             ${builtins.readFile ./free-games-claimer/claim.sh}
           '';
         };
-
-        notifyScript = pkgs.writeShellApplication {
-          name = "free-games-notify";
-          runtimeInputs = with pkgs; [
-            coreutils
-            discordNotify
-            jq
-            python3
-            util-linux
-          ];
-          text = ''
-            FGC_NOTIFY_STATE_DIR=${notifyStateDir}
-            FGC_CLAIM_DIFF=${claimDiff}
-            ${builtins.readFile ./free-games-claimer/notify.sh}
-          '';
-        };
       in
       {
         users.groups.fgc.gid = 348;
@@ -68,11 +51,18 @@
           home = stateDir;
         };
 
+        users.groups.fgc-notify = { };
+        users.users.fgc-notify = {
+          isSystemUser = true;
+          group = "fgc-notify";
+          extraGroups = [ "fgc" ];
+        };
+
         systemd.tmpfiles.rules = [
-          "d ${stateDir} 0700 fgc fgc - -"
-          "d ${stateDir}/data 0700 fgc fgc - -"
-          "d ${stateDir}/logs 0700 fgc fgc - -"
-          "d ${notifyStateDir} 0700 root root - -"
+          "d ${stateDir} 0710 fgc fgc - -"
+          "d ${stateDir}/data 0710 fgc fgc - -"
+          "d ${stateDir}/logs 0710 fgc fgc - -"
+          "d ${notifyStateDir} 0700 fgc-notify fgc-notify - -"
         ];
 
         fonts.packages = with pkgs; [
@@ -84,6 +74,9 @@
           description = "Claim free games on GOG";
           wants = [ "network-online.target" ];
           after = [ "network-online.target" ];
+          # Distinct instances let systemd propagate MONITOR_* for both outcomes.
+          onSuccess = [ "free-games-notify@success.service" ];
+          onFailure = [ "free-games-notify@failure.service" ];
           unitConfig = {
             StartLimitIntervalSec = "23h";
             StartLimitBurst = 4;
@@ -101,7 +94,7 @@
             LOGIN_TIMEOUT = "600";
           };
           preStart = ''
-            mkdir -p "$FGC_DATA_DIR/browser" "$FGC_DATA_DIR/screenshots/gog"
+            mkdir -pm 0700 "$FGC_DATA_DIR/browser" "$FGC_DATA_DIR/screenshots/gog"
           '';
           serviceConfig = {
             Type = "oneshot";
@@ -111,19 +104,41 @@
             User = "fgc";
             Group = "fgc";
             ExecStart = "${claimScript}/bin/free-games-claim";
-            ExecStopPost = "+${notifyScript}/bin/free-games-notify";
             TimeoutStartSec = "2h";
             MemoryMax = "3G";
             TasksMax = 1024;
+            UMask = "0027";
+            NoNewPrivileges = true;
+            PrivateTmp = true;
+            ProtectSystem = "strict";
+            ProtectHome = "read-only";
+            ReadWritePaths = [ stateDir ];
+          };
+        };
+
+        systemd.services."free-games-notify@" = {
+          description = "Report the GOG claim result";
+          # A retry must wait until we have read the previous attempt's files.
+          before = [ "free-games-claimer.service" ];
+          path = [ discordNotify ];
+          environment = {
+            DISCORD_ENV_FILE = "%d/hermes-env";
+            FGC_STATE_DIR = stateDir;
+            FGC_NOTIFY_STATE_DIR = notifyStateDir;
+          };
+          serviceConfig = {
+            Type = "oneshot";
+            User = "fgc-notify";
+            LoadCredential = "hermes-env:${config.sops.secrets.hermes-env.path}";
+            ExecStart = "${lib.getExe pkgs.python3} -I ${./free-games-claimer/notify.py}";
+            TimeoutStartSec = "5min";
+            MemoryMax = "256M";
             UMask = "0077";
             NoNewPrivileges = true;
             PrivateTmp = true;
             ProtectSystem = "strict";
             ProtectHome = "read-only";
-            ReadWritePaths = [
-              stateDir
-              notifyStateDir
-            ];
+            ReadWritePaths = [ notifyStateDir ];
           };
         };
 
@@ -150,14 +165,12 @@
             nativeBuildInputs = with pkgs; [
               bash
               coreutils
-              jq
               python3
               xvfb-run
             ];
           }
           ''
             export PYTHONDONTWRITEBYTECODE=1
-            python3 ${./free-games-claimer}/claim-diff.test.py
             python3 ${./free-games-claimer}/notify.test.py
             python3 ${./free-games-claimer}/claim.test.py
             touch $out

@@ -2,7 +2,8 @@
 set -euo pipefail
 
 logs="${FGC_STATE_DIR:?}/logs"
-printf 'pending\n' >"$logs/gog.status"
+: >"$logs/gog.log"
+printf '%s pending\n' "$INVOCATION_ID" >"$logs/gog.status"
 
 # GOG runs headless by default; SHOW=1 starts Xvfb and FGC_ENABLE_VNC=1
 # opts into x11vnc on loopback for interactive login/captcha recovery.
@@ -21,7 +22,7 @@ echo "=== gog: run started ==="
 store_rc=0
 node "${FGC_CLAIMER_DIR:?}/gog.js" >"$logs/gog.log" 2>&1 || store_rc=$?
 if (( store_rc )); then echo "=== gog: failed (exit $store_rc) ==="; fi
-printf '%s\n' "$store_rc" >"$logs/gog.status"
+printf '%s %s\n' "$INVOCATION_ID" "$store_rc" >"$logs/gog.status"
 tail -n 5 "$logs/gog.log" || true
 case "$store_rc" in
   0|75) exit "$store_rc" ;;

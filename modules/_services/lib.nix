@@ -36,8 +36,8 @@ in
           echo "usage: discord-notify post <content>" >&2
           exit 2
         fi
-        # shellcheck disable=SC1091
-        source /run/secrets/hermes-env
+        # shellcheck source=/dev/null
+        source "''${DISCORD_ENV_FILE:-/run/secrets/hermes-env}"
         token="''${DISCORD_BOT_TOKEN:-}"
         token="''${token%$'\r'}"
         if [[ -z "$token" || "$token" == *[$'\r\n']* ]]; then

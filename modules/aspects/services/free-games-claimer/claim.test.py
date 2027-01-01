@@ -19,6 +19,7 @@ class ClaimTest(unittest.TestCase):
                 "FGC_STATE_DIR": root,
                 "FGC_CLAIMER_DIR": root,
                 "SHOW": show,
+                "INVOCATION_ID": "attempt",
             }
             if vnc is not None:
                 env["FGC_ENABLE_VNC"] = vnc
@@ -53,7 +54,9 @@ class ClaimTest(unittest.TestCase):
             self.assertEqual(
                 result.returncode, code if code in (0, 75) else 1, result.stderr
             )
-            self.assertEqual((logs / "gog.status").read_text().strip(), str(code))
+            self.assertEqual(
+                (logs / "gog.status").read_text().strip(), f"attempt {code}"
+            )
             display = (logs / "gog.log").read_text().strip()
             self.assertRegex(display, r"^:\d+$" if show == "1" else "^$")
             record = root / "vnc"
