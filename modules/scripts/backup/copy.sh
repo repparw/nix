@@ -38,5 +38,7 @@ mapfile -t ids <<<"$ids"
     # Protecting an already copied capture creates a second snapshot at the same time.
     max_by(.time).time == $src[0].time and (($src | map(identity)) - map(identity) == [])'
 "${target[@]}" check --read-data-subset=5%
+"${target[@]}" forget --host "$host" --tag fleet-complete --group-by host --keep-tag pre-migration \
+    --keep-within 1d --keep-daily 7 --keep-weekly 2 --prune
 echo "$captured" > "$STATE_DIRECTORY/$host.new"
 mv "$STATE_DIRECTORY/$host.new" "$STATE_DIRECTORY/$host"

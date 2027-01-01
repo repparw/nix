@@ -37,6 +37,11 @@ restic init
 echo legacy > data
 restic backup --host pi --time "$(date -d '4 days ago' +%F) 00:00:00" data
 old_day=$(date -d '3 days ago' +%F)
+# Restic also keeps the oldest snapshot until the daily window fills.
+capture baseline "$old_day 00:00:00" true
+baseline=$(latest)
+capture retry "$old_day 00:30:00" true
+retry=$(latest)
 capture old "$old_day 01:00:00" true
 old=$(latest)
 target init --from-repo src --from-password-file drive --copy-chunker-params
@@ -49,6 +54,7 @@ reject bash -e "$POST_BACKUP" # No matching invocation left to promote.
 restic snapshots --json | jq -e '
     any(.tags == null or .tags == []) and any(.tags[]? == "pre-migration") and
     ([.[] | select(.tags[]? == "fleet-incomplete")] | length == 2)'
+restic snapshots --json | jq -e --arg id "$retry" 'all(.id != $id)'
 restic dump "$old" /report.json | jq -e '.status == "complete"'
 reject bash "$1" pi src missing
 test ! -e missing
@@ -83,10 +89,13 @@ restic list snapshots | sort | cmp - before-stdin
 restic snapshots --json | jq -e 'any(.tags[]? == "run-exit3")'
 # The older checkpoint has never been copied. A newer capture is already ready.
 restic tag --add pre-migration --add schema-192 "$old"
+# An earlier same-day replica is superseded by the protected checkpoint.
+target copy --from-repo src --from-password-file drive "$baseline"
+target backup --host pi --time "$old_day 00:30:00" --tag fleet-complete data
 "${copy[@]}"
 check_stamp 23:20:00
-target snapshots --json | jq -e --arg id "$replica" 'length == 4 and any(.id == $id) and all(.tags | index("fleet-complete"))'
-# Protect all four Drive captures, then retry without losing the original snapshots.
+target snapshots --json | jq -e --arg id "$replica" 'length == 5 and any(.id == $id) and all(.tags | index("fleet-complete"))'
+# Protect all five Drive captures, then retry without losing the original snapshots.
 restic tag --add pre-migration --tag fleet-complete
 "${copy[@]}"
 "${copy[@]}"
@@ -98,10 +107,10 @@ for repo in src dst; do
     id=$("${cmd[@]}" snapshots --tag fleet-complete --json | jq -er 'max_by(.time).id')
     "${cmd[@]}" restore --verify "$id" --target "restore-$repo"
     grep -Fx third "restore-$repo/data"
-    old=$("${cmd[@]}" snapshots --tag fleet-complete,pre-migration --json | jq -er 'select(length == 4) | min_by(.time).id')
+    old=$("${cmd[@]}" snapshots --tag fleet-complete,pre-migration,schema-192 --json | jq -er 'select(length == 1) | .[0].id')
     "${cmd[@]}" restore --verify "$old" --target "old-$repo"
     grep -Fx old "old-$repo/data"
-    "${cmd[@]}" snapshots --tag fleet-complete,pre-migration,schema-192 --json | jq -e 'length == 1'
+    "${cmd[@]}" snapshots --tag fleet-complete,pre-migration --json | jq -e 'length == 5'
     mv offline "$other"
 done
 

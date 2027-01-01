@@ -88,17 +88,16 @@ Set `host` and `provider` before selecting a snapshot. For an archive, list
 directory's date suffix. The archive retains the direct job's snapshot IDs
 and report names. Verify it separately with `restic check --read-data`.
 
-Before switching a host to verified Drive captures, independently restore a
-known good Drive capture and its Claro replica using only the offline identity
-above. Match the host, capture time and tree. Tagging and copying can change
-snapshot IDs. Check the archived export report and restored SQLite integrity
-on both sides.
-Never promote an incomplete capture. Keep direct Claro running throughout.
+Independently restore a known good Drive capture and its Claro replica using
+only the offline identity above. Match the host, capture time and tree.
+Tagging and copying can change snapshot IDs. Check the archived export
+report and restored SQLite integrity on both sides. Never promote an
+incomplete capture.
 
-Before retiring a direct job, verify fresh scheduled replication, alert delivery
-and independent restores. Preserve the last known-good direct backup and any
-unique history. Check untagged snapshots separately. A newer capture alone
-cannot prove historical coverage.
+Use `pre-migration` on named checkpoints before routine retention runs.
+Keep the last known-good direct backup and unique history until their
+replacements have been restored independently. Check untagged snapshots
+separately. A newer capture alone cannot prove historical coverage.
 
 ```sh
 set -euo pipefail
