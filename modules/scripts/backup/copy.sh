@@ -4,7 +4,7 @@ set -euo pipefail
 host=$1
 source_repo=$2
 destination=$3
-restic=(restic --retry-lock=10m --limit-upload 4096 --limit-download 4096)
+restic=(restic --retry-lock=30m --limit-upload 4096 --limit-download 4096)
 target=("${restic[@]}" -r "$destination" --password-file "$CREDENTIALS_DIRECTORY/claro")
 source_password="$CREDENTIALS_DIRECTORY/drive"
 drive=("${restic[@]}" -r "$source_repo" --password-file "$source_password")
@@ -25,7 +25,10 @@ fi
 snapshots=$("${drive[@]}" snapshots --json --host "$host" --tag fleet-complete,pre-migration |
     jq -ce --argjson latest "$latest" '
         [$latest, (.[] | select(.id != $latest.id))]
-        | select(all(.[]; (.tags - ["fleet-complete", "pre-migration"] == []) and (.id | test("^[0-9a-f]{64}$"))))')
+        | select(all(.[];
+            (.id | test("^[0-9a-f]{64}$")) and
+            (.tags | index("fleet-complete")) and
+            all(.tags[]; . != "fleet-incomplete" and (startswith("run-") | not))))')
 ids=$(jq -er '.[].id' <<<"$snapshots")
 mapfile -t ids <<<"$ids"
 "${target[@]}" copy --from-repo "$source_repo" --from-password-file "$source_password" "${ids[@]}"

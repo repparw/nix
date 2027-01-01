@@ -82,7 +82,7 @@ reject restic backup --host pi --stdin-from-command -- bash -c 'echo fragment; e
 restic list snapshots | sort | cmp - before-stdin
 restic snapshots --json | jq -e 'any(.tags[]? == "run-exit3")'
 # The older checkpoint has never been copied. A newer capture is already ready.
-restic tag --add pre-migration "$old"
+restic tag --add pre-migration --add schema-192 "$old"
 "${copy[@]}"
 check_stamp 23:20:00
 target snapshots --json | jq -e --arg id "$replica" 'length == 4 and any(.id == $id) and all(.tags | index("fleet-complete"))'
@@ -101,5 +101,13 @@ for repo in src dst; do
     old=$("${cmd[@]}" snapshots --tag fleet-complete,pre-migration --json | jq -er 'select(length == 4) | min_by(.time).id')
     "${cmd[@]}" restore --verify "$old" --target "old-$repo"
     grep -Fx old "old-$repo/data"
+    "${cmd[@]}" snapshots --tag fleet-complete,pre-migration,schema-192 --json | jq -e 'length == 1'
     mv offline "$other"
+done
+
+# A descriptive label is fine, but a partial promotion must fail closed.
+for tag in fleet-incomplete run-unfinished; do
+    restic tag --add "$tag" "$(latest)"
+    reject "${copy[@]}"
+    restic tag --remove "$tag" "$(latest)"
 done

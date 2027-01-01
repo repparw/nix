@@ -14,13 +14,18 @@ restored files private. Choose **one** credential source, then [inspect the
 archive](#restore-into-an-isolated-directory). Never rehearse over live data.
 
 On a surviving host, use the [SOPS credentials](../../modules/aspects/backup.nix)
-for Drive, direct Claro and archived Claro repositories. The Claro replica uses
-a separate password.
+for Drive, direct Claro and archived Claro repositories.
 
 ```sh
 export RESTIC_PASSWORD_FILE=/run/secrets/resticPassword
 export RCLONE_CONFIG=/run/secrets/rendered/rclone.conf
 ```
+
+For a Claro replica on Epsilon, use the same rclone config and set
+`RESTIC_PASSWORD_FILE=/run/secrets/claroReplicaPassword` instead. Other hosts
+can access the provider but lack that password. If Epsilon is lost, follow
+the offline procedure below with `provider=replica`. The shared provider
+credential allows deletion even without the repository password.
 
 ## Recovery after losing the whole fleet
 

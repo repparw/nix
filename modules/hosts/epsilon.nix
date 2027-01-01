@@ -88,7 +88,8 @@
             UMask = "0077";
             Nice = 17;
             IOSchedulingClass = "idle";
-            MemoryMax = "1G";
+            # Restic holds two repository indexes while copying.
+            MemoryMax = "2G";
             TimeoutStartSec = "340min";
             # Check once even on copy failure. Keep the bot token root-only and preserve the copy result.
             ExecStopPost = "-+${lib.getExe claroSpace}";

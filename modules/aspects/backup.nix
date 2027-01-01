@@ -239,12 +239,17 @@ in
               exclude = directoryExcludes ++ bcfg.excludes;
               extraBackupArgs = [
                 "--one-file-system"
+                "--retry-lock=2h"
               ];
               extraOptions = [
                 "rclone.program=${lib.getExe pkgs.rclone}"
                 "rclone.connections=2"
               ];
-              checkOpts = [ "--read-data-subset=5%" ];
+              # The copier holds a shared Drive lock. The subsequent check needs exclusive access.
+              checkOpts = [
+                "--retry-lock=2h"
+                "--read-data-subset=5%"
+              ];
               timerConfig = {
                 OnCalendar = onCalendar;
                 RandomizedDelaySec = "15min";
