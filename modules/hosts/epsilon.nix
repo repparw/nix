@@ -90,9 +90,13 @@
               if [[ $host == alpha ]]; then
                 remaining=$(rclone about claro: --json | jq -er '.free | numbers | select(. >= 0)')
               else
-                used=$(rclone size claro:restic-v2 --exclude '/alpha/**' --json | jq -er '.bytes | numbers | select(. >= 0)')
-                remaining=$((4 * 1024 * 1024 * 1024 - used))
-              fi
+                used=$(rclone size claro:restic-v2 --exclude '/alpha/**' --json | jq -er '.bytes | numbers | select(. >= 0)') &&
+                  remaining=$((4 * 1024 * 1024 * 1024 - used))
+              fi || {
+                echo "Cannot determine Claro replica allowance for $host" >&2
+                failed=1
+                continue
+              }
               remaining=$((remaining - 32 * 1024 * 1024))
               if (( remaining <= 0 )); then
                 echo "Claro replica allowance exhausted before $host" >&2
