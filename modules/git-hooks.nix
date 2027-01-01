@@ -55,7 +55,7 @@
         seed_direnv() {
           local src_root="$1"
           local expected_fp="$2"
-          local src_fp rc rc_name profile_src profile_name profile_target tmp_dir
+          local src_fp rc rc_name profile_src profile_name profile_target tmp_rc
           [ ! -e "$PWD/.direnv" ] || return 0
           [ -d "$src_root/.direnv" ] || return 0
           src_fp="$(bootstrap_fingerprint "$src_root")" || return 0
@@ -77,17 +77,15 @@
 
           rc_name="''${rc##*/}"
           profile_name="''${profile_src##*/}"
-          tmp_dir="$PWD/.direnv.bootstrap.$$"
-          ${pkgs.lib.getExe' pkgs.coreutils "rm"} -rf "$tmp_dir"
-          if ${pkgs.lib.getExe' pkgs.coreutils "mkdir"} -p "$tmp_dir/bin" \
-            && ${pkgs.lib.getExe' pkgs.nix "nix-store"} --add-root "$tmp_dir/$profile_name" --indirect --realise "$profile_target" >/dev/null \
-            && ${pkgs.lib.getExe pkgs.python3} -c 'import pathlib, sys; pathlib.Path(sys.argv[2]).write_text(pathlib.Path(sys.argv[1]).read_text().replace(sys.argv[3], sys.argv[4]))' \
-              "$rc" "$tmp_dir/$rc_name" "$src_root/outputs/out" "$PWD/outputs/out" \
-            && ${pkgs.lib.getExe' pkgs.coreutils "touch"} "$tmp_dir/$rc_name" \
-            && ${pkgs.lib.getExe' pkgs.coreutils "mv"} "$tmp_dir" "$PWD/.direnv"; then
-            return 0
+          # Let nix-direnv rebuild if registration fails. Another process may already own this directory.
+          ${pkgs.lib.getExe' pkgs.coreutils "mkdir"} "$PWD/.direnv" || return 0
+          ${pkgs.lib.getExe' pkgs.nix "nix-store"} --add-root "$PWD/.direnv/$profile_name" --indirect --realise "$profile_target" >/dev/null || return 0
+          tmp_rc="$(${pkgs.lib.getExe' pkgs.coreutils "mktemp"} "$PWD/.direnv/.seed.XXXXXX")" || return 0
+          if ${pkgs.lib.getExe pkgs.python3} -c 'import pathlib, sys; pathlib.Path(sys.argv[2]).write_text(pathlib.Path(sys.argv[1]).read_text().replace(sys.argv[3], sys.argv[4]))' \
+            "$rc" "$tmp_rc" "$src_root/outputs/out" "$PWD/outputs/out"; then
+            ${pkgs.lib.getExe' pkgs.coreutils "mv"} -nT "$tmp_rc" "$PWD/.direnv/$rc_name"
           fi
-          ${pkgs.lib.getExe' pkgs.coreutils "rm"} -rf "$tmp_dir"
+          ${pkgs.lib.getExe' pkgs.coreutils "rm"} -f "$tmp_rc"
           return 0
         }
 
