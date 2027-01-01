@@ -48,7 +48,6 @@ in
       let
         exports = config.modules.backup.exports;
         serviceHome = lib.escapeShellArg "${config.users.users.repparw.home}/services";
-        verified = job: job == "offsite" && config.modules.backup.verifiedDrive;
         report = job: "/var/lib/backup-exports/${job}.json";
         prepare = "${lib.getExe pkgs.python3} -P ${../scripts/prepare-backup-exports.py}";
         declarations = pkgs.writeText "backup-exports.json" (builtins.toJSON exports);
@@ -74,7 +73,7 @@ in
             postStart = ''
               ${lib.getExe pkgs.jq} -es 'length == 1 and .[0].status == "complete"' ${exportReport} >/dev/null
               ${
-                if verified job then
+                if job == "offsite" then
                   ''
                     # Exit 3 can leave a snapshot. Only promote this successful invocation.
                     set -o pipefail
@@ -104,7 +103,6 @@ in
       in
       {
         options.modules.backup = {
-          verifiedDrive = lib.mkEnableOption "verified Drive captures alongside direct Claro backups";
           liveHome = lib.mkOption {
             type = lib.types.bool;
             default = true;
@@ -158,7 +156,7 @@ in
         );
         config.services.restic.backups = lib.genAttrs jobs (job: {
           paths = lib.mkAfter [ (report job) ];
-          extraBackupArgs = lib.optional (verified job) "--tag=fleet-incomplete,run-\${INVOCATION_ID}";
+          extraBackupArgs = lib.optional (job == "offsite") "--tag=fleet-incomplete,run-\${INVOCATION_ID}";
         });
       };
 
@@ -257,8 +255,8 @@ in
         {
           assertions = [
             {
-              assertion = bcfg.verifiedDrive -> bcfg.liveHome && bcfg.exports ? services;
-              message = "Verified Drive capture requires a live home and staged service databases.";
+              assertion = bcfg.liveHome -> bcfg.exports ? services;
+              message = "Live home backups require staged service databases.";
             }
           ];
           modules.backup = {
@@ -341,7 +339,7 @@ in
           services.restic.backups = {
             offsite = mkResticBackup {
               repository = "rclone:gd-crypt:restic/${config.networking.hostName}";
-              verified = bcfg.verifiedDrive;
+              verified = true;
               onCalendar = "*-*-* 01:00:00";
             };
             claro = mkResticBackup {

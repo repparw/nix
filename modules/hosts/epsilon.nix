@@ -44,7 +44,6 @@
       {
         imports = [ inputs.disko.nixosModules.disko ];
 
-        modules.backup.verifiedDrive = true;
         sops.secrets.claroReplicaPassword.sopsFile = ../../secrets/epsilon/users.sops.yaml;
         systemd.services.restic-copy-claro = {
           description = "Replicate verified Drive backups to Claro";

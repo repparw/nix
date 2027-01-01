@@ -6,7 +6,6 @@ let
       (import ../aspects/backup.nix { den = null; }).den.aspects.backup.nixos
       (import ../aspects/persistence.nix { inputs = { }; }).den.aspects.persistence.provides.schema.nixos
     ];
-    modules.backup.verifiedDrive = true;
     modules.backup.exports.app = [ "true" ];
     services.restic.backups = pkgs.lib.genAttrs [ "offsite" "claro" ] (job: {
       repository = "/var/lib/test-repo-${job}";
