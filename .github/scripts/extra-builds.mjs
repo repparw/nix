@@ -6,22 +6,6 @@ import { changedPaths } from './ci-impact.mjs';
 
 const runners = new Set(['ubuntu-24.04', 'ubuntu-24.04-arm']);
 
-// Build the fleet's selected, patched Hermes derivations natively on each
-// target architecture (Epsilon's server package on aarch64-linux and
-// Alpha's desktop package on x86_64-linux), not stubbed NixOS toplevels.
-const hermesBuilds = [
-  {
-    name: 'hermes-epsilon-server',
-    runner: 'ubuntu-24.04-arm',
-    command: 'nix build --no-link --print-build-logs --no-update-lock-file ".#nixosConfigurations.epsilon.config.containers.hermes.config.services.hermes-agent.package"',
-  },
-  {
-    name: 'hermes-alpha-desktop',
-    runner: 'ubuntu-24.04',
-    command: 'nix build --no-link --print-build-logs --no-update-lock-file ".#nixosConfigurations.alpha.config.home-manager.users.repparw.modules.hermes-desktop.package"',
-  },
-];
-
 export function parseExtraBuilds(raw) {
   if (!String(raw ?? '').trim()) return [];
   let parsed;
@@ -55,8 +39,7 @@ export function parseExtraBuilds(raw) {
 export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged = () => false, paths = [] } = {}) {
   if (eventName === 'workflow_dispatch') return parseExtraBuilds(extraBuilds);
   if (eventName !== 'pull_request') return [];
-  const hermesChanged = inputChanged('hermes-agent') || paths.includes('modules/_packages/hermes-agent.nix');
-  const builds = hermesChanged ? [...hermesBuilds] : [];
+  const builds = [];
   if (inputChanged('anomaly-hex')) {
     builds.push({
       name: 'hex-alpha',
@@ -80,15 +63,16 @@ export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged 
   // Host evaluation uses stubs. Build the real packages when a pin can
   // replace a fallback or a PR changes or deletes a workaround.
   const packagesChanged = inputChanged('nixpkgs') || paths.some(path => path.startsWith('modules/aspects/upstream/'));
+  const desktop = [];
   const arm = [];
   if (packagesChanged) {
-    builds.push({
-      name: 'alpha-packages',
-      runner: 'ubuntu-24.04',
-      command: 'nix build --no-link --print-build-logs --no-update-lock-file ' +
-        '.#nixosConfigurations.alpha.pkgs.tasks-org .#nixosConfigurations.alpha.config.modules.vanta.package .#nixosConfigurations.alpha.pkgs.wpaperd',
-    });
+    desktop.push('.#nixosConfigurations.alpha.pkgs.tasks-org', '.#nixosConfigurations.alpha.pkgs.vanta-agent',
+      '.#nixosConfigurations.alpha.pkgs.wpaperd', '.#opencode-browse');
     arm.push('.#nixosConfigurations.epsilon.config.containers.glance.config.services.glance.package');
+  }
+  if (inputChanged('nixpkgs') || paths.includes('modules/aspects/nh-retention.patch') || paths.includes('modules/aspects/nix.nix')) {
+    desktop.push('.#nixosConfigurations.alpha.config.programs.nh.package');
+    arm.push('.#nixosConfigurations.pi.config.programs.nh.package');
   }
   if (packagesChanged || inputChanged('freepackages') || paths.includes('modules/_packages/freepackages.nix') || paths.includes('modules/aspects/services/archisteamfarm.nix')) {
     arm.push('.#packages.aarch64-linux.freepackages');
@@ -100,11 +84,15 @@ export function extraBuildsForEvent({ eventName, extraBuilds = '', inputChanged 
     path === 'modules/aspects/services/tasks-mcp.nix' || path.startsWith('modules/aspects/services/tasks-mcp/'))) {
     arm.push('.#checks.aarch64-linux.tasks-mcp');
   }
-  if (arm.length) builds.push({
-    name: 'arm-packages',
-    runner: 'ubuntu-24.04-arm',
-    command: `nix build --no-link --print-build-logs --no-update-lock-file ${arm.join(' ')}`,
-  });
+  for (const [name, runner, targets] of [
+    ['alpha-packages', 'ubuntu-24.04', desktop],
+    ['arm-packages', 'ubuntu-24.04-arm', arm],
+  ]) {
+    if (targets.length) builds.push({
+      name, runner,
+      command: `nix build --no-link --print-build-logs --no-update-lock-file ${targets.join(' ')}`,
+    });
+  }
   return builds;
 }
 

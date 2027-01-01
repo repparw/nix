@@ -1,42 +1,22 @@
 { ... }:
 let
-  # Stylix has no Miniflux target and Miniflux's built-in themes are embedded
-  # in the binary, so the Stylix palette is applied through the per-user
-  # Custom CSS (users.stylesheet) instead of a package patch: no Miniflux
-  # rebuild and no API credential to provision. Epsilon runs Miniflux
-  # without the style aspect, so the scheme and font name come from the
-  # shared helper that modules/aspects/style.nix feeds to Stylix rather than
-  # through config.lib.stylix.colors.
   style = import ../_style.nix;
 
-  # Generated from the base16 scheme; also usable verbatim as a paste into
-  # Miniflux Settings > Custom CSS. Only variables are overridden, so the
-  # stock Dark - Sans Serif layout stays underneath.
   mkStylixCss =
     pkgs:
-    pkgs.runCommand "miniflux-stylix.css"
-      {
-        nativeBuildInputs = [
-          pkgs.yq-go
-          pkgs.gnugrep
-          pkgs.gettext
-        ];
-        fontFamily = style.sansFontName;
-      }
-      ''
-        scheme=${style.schemeYamlFor pkgs}
-        for name in base00 base01 base02 base03 base04 base05 base08 base09 base0A base0B base0C base0D base0E base0F; do
-          value=$(yq -r ".palette.$name" "$scheme")
-          if ! printf %s "$value" | grep -Eq '^#[0-9a-fA-F]{6}$'; then
-            echo "miniflux-stylix: invalid palette color $name: $value" >&2
-            exit 1
-          fi
-          export "$name=$value"
-        done
-
-        envsubst '$fontFamily $base00 $base01 $base02 $base03 $base04 $base05 $base08 $base09 $base0A $base0B $base0C $base0D $base0E $base0F' \
-          < ${./miniflux/stylix.css} > "$out"
-      '';
+    pkgs.runCommand "miniflux-stylix.css" { fontFamily = style.sansFontName; } ''
+      ${pkgs.gojq}/bin/gojq -ejs --yaml-input --rawfile css ${./miniflux/stylix.css} '
+        if length != 1 then error("expected one scheme") end
+        | .[0].palette as $palette | $css
+        | gsub("\\$(?:\\{(?<braced>[a-zA-Z_]\\w*)\\}|(?<name>[a-zA-Z_]\\w*|\\$)?)";
+            (.braced // .name // error("invalid placeholder")) as $key
+            | if $key == "$" then "$"
+              elif $key == "fontFamily" then env.fontFamily
+              else ($palette[$key] | strings | select(test("^#[0-9a-fA-F]{6}$")))
+                // error("invalid palette color \($key)")
+              end)
+      ' ${style.schemeYamlFor pkgs} > "$out"
+    '';
 
   # Writes the generated stylesheet into users.stylesheet. Peer auth as the
   # miniflux OS/db user is the same path the backup job uses for pg_dump.
@@ -90,7 +70,7 @@ in
         hostname = "rss";
         port = 8081;
         auth = "one_factor";
-        container = true;
+        containerOctet = 5;
         monitor = true;
         healthcheck = "/healthcheck";
         backupRelativePath = "miniflux";
@@ -134,10 +114,7 @@ in
       in
       {
         modules = lib.optionalAttrs (options ? modules.backup.exports) {
-          backup.exports.miniflux = {
-            unit = "miniflux-backup.service";
-            machine = "miniflux";
-          };
+          backup.exports.miniflux = servicesLib.backupUnit "miniflux" "miniflux-backup.service";
         };
 
         containers.miniflux = servicesLib.mkContainer {

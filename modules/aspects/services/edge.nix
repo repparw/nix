@@ -14,7 +14,7 @@
         definition = {
           port = 8080;
           auth = "bypass";
-          container = true;
+          containerOctet = 3;
         };
       }
     ];

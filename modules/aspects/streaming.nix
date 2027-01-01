@@ -167,6 +167,9 @@ in
                 pre_command = [ [ (lib.getExe steam-stop-desktop) ] ];
                 post_command = [ [ "${steam-restore-trigger}/bin/steam-restore-trigger" ] ];
                 env.XDG_DATA_DIRS = "${config.services.moonshine.package}/share:/run/current-system/sw/share";
+                # xpadneo reports Moonshine's Xbox One pad as an Xbox 360.
+                # Use evdev because the 360 HIDAPI driver ignores its 17-byte reports.
+                env.SDL_JOYSTICK_HIDAPI_XBOX_360 = "0";
                 stdout = "journal";
                 stderr = "journal";
               }

@@ -1,17 +1,20 @@
-"""Stage service trees privately, with standalone SQLite snapshots."""
+"""Snapshot live SQLite databases. Only Wealthfolio needs a standalone tree."""
 
 from contextlib import closing
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sqlite3
 import stat
 import subprocess
 import sys
-import tempfile
 
 
+EXCLUDED_DIRS = json.loads(
+    Path(__file__).with_name("excluded-directories.json").read_text()
+)
 SIDECARS = ("-wal", "-shm", "-journal")
 SQLITE_HEADER = b"SQLite format 3\x00"
 
@@ -68,13 +71,14 @@ def snapshot_database(parent, name, destination):
             raise ValueError(f"SQLite snapshot failed validation: {name}")
 
 
-def copy_tree(source, destination, *, required=(), exclude=(), strict=False):
-    """Copy under a private staging root. Strict mode rejects links, special files and opaque .db files."""
+def copy_tree(source, destination, *, required=(), exclude=(), live_excludes=None):
+    strict = live_excludes is None
     databases = set()
 
     def copy_directory(parent, relative):
         target = destination / relative
-        target.mkdir(mode=0o700)
+        if strict:
+            target.mkdir(mode=0o700)
         # A database sorts before its sidecars. Never copy a live journal
         # beside a standalone snapshot or an alias to a database.
         skip_sidecars = set()
@@ -85,44 +89,67 @@ def copy_tree(source, destination, *, required=(), exclude=(), strict=False):
             if name in skip_sidecars:
                 continue
             output = target / name
-            attrs = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            try:
+                attrs = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                if stat.S_ISDIR(attrs.st_mode):
+                    if not strict and name in EXCLUDED_DIRS:
+                        continue
+                    child = open_child(parent, name, os.O_RDONLY | os.O_DIRECTORY)
+                elif stat.S_ISREG(attrs.st_mode):
+                    child = open_child(parent, name, os.O_RDONLY)
+            except FileNotFoundError:
+                if strict:
+                    raise
+                # A disappearing temporary file must not drop the whole service tree.
+                # Required databases are checked after the scan.
+                live_excludes.append(path)
+                continue
             if stat.S_ISDIR(attrs.st_mode):
-                child = open_child(parent, name, os.O_RDONLY | os.O_DIRECTORY)
                 try:
                     copy_directory(child, path)
                 finally:
                     os.close(child)
                 continue
             if not strict and stat.S_ISLNK(attrs.st_mode):
-                output.symlink_to(os.readlink(name, dir_fd=parent))
-                os.chown(output, attrs.st_uid, attrs.st_gid, follow_symlinks=False)
+                live_excludes.extend(
+                    path.with_name(name + suffix) for suffix in SIDECARS
+                )
                 skip_sidecars.update(name + suffix for suffix in SIDECARS)
                 continue
             if not strict and stat.S_ISSOCK(attrs.st_mode):
                 continue
             if not stat.S_ISREG(attrs.st_mode):
                 raise ValueError(f"unsupported backup file: {path}")
-            with os.fdopen(open_child(parent, name, os.O_RDONLY), "rb") as reader:
+            with os.fdopen(child, "rb") as reader:
                 attrs = os.fstat(reader.fileno())
                 header = reader.read(len(SQLITE_HEADER))
                 if header == SQLITE_HEADER:
+                    if not strict:
+                        target.mkdir(parents=True, exist_ok=True, mode=0o700)
+                        live_excludes.append(path)
+                        live_excludes.extend(
+                            path.with_name(name + suffix) for suffix in SIDECARS
+                        )
                     snapshot_database(parent, name, output)
                     databases.add(path)
                     skip_sidecars.update(name + suffix for suffix in SIDECARS)
-                else:
-                    if strict and name.endswith(".db"):
+                elif strict:
+                    if name.endswith(".db"):
                         raise ValueError(
                             f"unsupported non-plaintext SQLite database: {path}"
                         )
                     with output.open("xb") as writer:
                         writer.write(header)
                         shutil.copyfileobj(reader, writer)
+                else:
+                    continue
             copy_metadata(output, attrs)
 
-        copy_metadata(target, os.fstat(parent))
+        if strict:
+            copy_metadata(target, os.fstat(parent))
 
     def copy_metadata(output, attrs):
-        # The enclosing generation stays root-only even for shifted container UIDs.
+        # The job runtime directory stays root-only even for shifted container UIDs.
         if not strict:
             os.chown(output, attrs.st_uid, attrs.st_gid)
         os.chmod(
@@ -141,34 +168,64 @@ def copy_tree(source, destination, *, required=(), exclude=(), strict=False):
     return sorted(databases)
 
 
-def prepare(source, state, required):
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temporary = Path(tempfile.mkdtemp(prefix="snapshot-", dir=state))
-    pending = state / f".current-{temporary.name}"
-    try:
-        databases = copy_tree(source, temporary / "services", required=required)
-        if not databases:
-            raise ValueError("no SQLite databases in service export")
-        manifest = temporary / "manifest.json"
-        manifest.write_text(
-            json.dumps({"sqlite": [f"services/{db}" for db in databases]}) + "\n"
+def prepare(source, runtime, required):
+    # Restic also uploads unaffected sources after a failed export. Publish the
+    # two roots only after every SQLite snapshot and its exclusions are ready.
+    include = runtime / "services.include"
+    exclude = runtime / "services.exclude"
+    include.write_bytes(b"")
+    exclude.write_bytes(b"")
+    snapshots = runtime / "services"
+    snapshots.mkdir(mode=0o700)
+    ignored = []
+    databases = copy_tree(source, snapshots, required=required, live_excludes=ignored)
+    if not databases:
+        raise ValueError("no SQLite databases in service export")
+    with exclude.open("w") as file:
+        for relative in ignored:
+            # Restic expands environment variables and treats lines as globs.
+            path = str(source / relative)
+            if path != path.rstrip() or "\r" in path or "\n" in path:
+                raise ValueError("unsafe Restic exclusion path")
+            literal = re.sub(r"([\\*?\[\]])", r"\\\1", path.replace("$", "$$"))
+            print(literal, file=file)
+    pending = runtime / "services.pending"
+    pending.write_text(f"{source}\n{snapshots}\n")
+    os.replace(pending, include)
+
+
+def verify(source, runtime, listing):
+    # A live rescan misses databases removed between upload and promotion.
+    def sizes(directory):
+        return {
+            path: path.stat().st_size for path in directory.rglob("*") if path.is_file()
+        }
+
+    missing = sizes(runtime / "services")
+    if not missing:
+        raise ValueError("no staged SQLite databases")
+    missing.update(sizes(runtime / "home"))
+    for node in map(json.loads, listing):
+        if node.get("type") != "file":
+            continue
+        path = Path(node["path"])
+        if missing.get(path) == node.get("size", 0):
+            del missing[path]
+        elif path.is_relative_to(source):
+            with os.fdopen(secure_open(path, os.O_RDONLY), "rb") as file:
+                if os.fstat(file.fileno()).st_ino != node["inode"]:
+                    raise ValueError(f"replaced during backup: {path}")
+                if file.read(len(SQLITE_HEADER)) == SQLITE_HEADER:
+                    raise ValueError(f"unstaged SQLite database: {path}")
+    if missing:
+        raise ValueError(
+            f"missing archived SQLite databases or size mismatch: {sorted(missing)}"
         )
-        current = state / "current"
-        previous = current.resolve() if current.is_symlink() else None
-        pending.symlink_to(temporary.name)
-        os.replace(pending, current)
-    except BaseException:
-        pending.unlink(missing_ok=True)
-        shutil.rmtree(temporary)
-        raise
-    if (
-        previous is not None
-        and previous.parent == state
-        and previous.name.startswith("snapshot-")
-    ):
-        shutil.rmtree(previous)
-    print(f"prepared {len(databases)} SQLite snapshots", file=sys.stderr)
 
 
 if __name__ == "__main__":
-    prepare(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:])
+    runtime = Path(os.environ["RUNTIME_DIRECTORY"])
+    if sys.argv[2:] == ["--verify"]:
+        verify(Path(sys.argv[1]), runtime, sys.stdin)
+    else:
+        prepare(Path(sys.argv[1]), runtime, sys.argv[2:])

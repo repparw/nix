@@ -1,5 +1,6 @@
 {
   den,
+  inputs,
   ...
 }:
 {
@@ -12,6 +13,7 @@
       den.aspects.media-stack
       den.aspects.monitoring
       den.aspects.notifications
+      den.aspects.persistence
       den.aspects.workstation
       den.aspects.nixos-services._.firmware
       den.aspects.nixos-services._.vanta
@@ -27,17 +29,25 @@
       }:
       let
         home = config.users.users.repparw.home;
+        impermanent = config.environment ? persistence."/persist";
+        # Live-compatibility pins (see the `disko` block below). The current
+        # disk has no usable GPT PARTLABELs (`/dev/disk/by-partlabel` does not
+        # exist on alpha; p2 has none), so Disko's by-partlabel devices cannot
+        # boot it as-is. These by-uuid paths keep the evaluated config identical
+        # to the pre-Disko one until an explicit relabel/reinstall replaces them.
         btrfsRootDevice = "/dev/disk/by-uuid/1337eff3-56ef-4918-8726-b5d0f3c3c041";
-        mkBtrfsSubvol = subvol: {
-          device = btrfsRootDevice;
-          fsType = "btrfs";
-          options = [
-            "subvol=${subvol}"
-            "noatime"
-            "compress=zstd"
-            "discard=async"
-          ];
-        };
+        espDevice = "/dev/disk/by-uuid/FBF2-5114";
+        luksDevice = "/dev/disk/by-uuid/25e33edd-ba4c-484b-be6c-3949e17f7d60";
+        # Shared by the Disko layout and the live pins below. Disko appends
+        # `subvol=<name>` itself; the pins spell it first to preserve the exact
+        # pre-Disko option order.
+        btrfsMountOptions = [
+          "noatime"
+          "compress=zstd"
+          "discard=async"
+        ];
+        mkBtrfsOptions = subvol: [ "subvol=${subvol}" ] ++ btrfsMountOptions;
+        swapSizeMiB = 16384;
         homeBackup = config.home-manager.users.repparw.home.backup;
         projectState = [
           # Cloudflare encrypts its state, so the plaintext OpenTofu checks do not apply.
@@ -108,13 +118,24 @@
             inherit lib pkgs;
             home = snapshotHome job;
             inherit (homeBackup) requiredDirectories;
-            paths = homeBackup.paths ++ projectState ++ criticalHomeState;
+            paths =
+              homeBackup.paths
+              ++ projectState
+              ++ criticalHomeState
+              ++ lib.concatMap (db: [
+                db
+                "${db}-wal"
+                "${db}-journal"
+              ]) homeBackup.sqlite;
             extraPaths = [ "${snapshot job}/containers/config" ];
           };
         };
       in
       {
-        imports = [ (modulesPath + "/installer/scan/not-detected.nix") ];
+        imports = [
+          (modulesPath + "/installer/scan/not-detected.nix")
+          inputs.disko.nixosModules.disko
+        ];
 
         nix.settings = {
           max-jobs = 2;
@@ -126,6 +147,7 @@
         modules.backup = {
           liveHome = false;
           paths = [
+            "/git"
             "/var/lib/bluetooth"
             "/var/lib/fail2ban"
             "/var/lib/fleet-unit-state"
@@ -148,7 +170,7 @@
 
         modules.monitoring.health.disks = [
           {
-            mount = "/";
+            mount = if impermanent then "/persist" else "/";
             warn = 90;
             crit = 93;
           }
@@ -173,8 +195,6 @@
           "/home/containers/media/seagate"
         ];
 
-        modules.vanta.enable = true;
-
         boot = {
           kernelPackages = pkgs.linuxPackages_latest;
           initrd = {
@@ -188,18 +208,14 @@
               "sd_mod"
               "aesni_intel"
             ];
-            luks.devices."cryptroot" = {
-              device = "/dev/disk/by-uuid/25e33edd-ba4c-484b-be6c-3949e17f7d60";
-              allowDiscards = true;
-              bypassWorkqueues = true;
-              crypttabExtraOpts = [ "tpm2-device=auto" ];
-            };
+            # Disko (below) provides the rest of `cryptroot` from its LUKS
+            # settings; only the device path is pinned to the live UUID.
+            luks.devices.cryptroot.device = lib.mkForce luksDevice;
           };
           kernelModules = [ "kvm-amd" ];
           loader = {
             systemd-boot = {
               enable = true;
-              configurationLimit = 10;
               consoleMode = "max";
               bootCounting.enable = true;
             };
@@ -220,41 +236,153 @@
           boot.initrd.luks.devices = lib.mkForce { };
         };
 
+        modules.persistence = {
+          mutableAccounts = true;
+          directories = [
+            "/var/lib"
+            "/var/log"
+            "/git"
+          ];
+        };
+
+        # Disko layout for the root NVMe only. `/mnt/hdd` and `/mnt/seagate`
+        # below are deliberately outside it, so the generated Disko script can
+        # never touch the secondary data disks.
+        disko = {
+          enableConfig = true;
+          devices.nodev."/" = lib.mkIf impermanent {
+            device = "tmpfs";
+            fsType = "tmpfs";
+            mountOptions = [
+              "mode=0755"
+              "size=50%"
+            ];
+          };
+          devices.disk.main = {
+            type = "disk";
+            device = "/dev/disk/by-id/nvme-WD_Blue_SN570_1TB_21452E800497";
+            content = {
+              type = "gpt";
+              partitions = {
+                ESP = {
+                  # Live ESP is 549M.
+                  size = "549M";
+                  type = "EF00";
+                  content = {
+                    type = "filesystem";
+                    format = "vfat";
+                    # Live vfat label.
+                    extraArgs = [
+                      "-n"
+                      "BOOT"
+                    ];
+                    mountpoint = "/boot";
+                    mountOptions = [
+                      "fmask=0137"
+                      "dmask=0027"
+                    ];
+                  };
+                };
+                luks = {
+                  size = "100%";
+                  content = {
+                    type = "luks";
+                    name = "cryptroot";
+                    settings = {
+                      allowDiscards = true;
+                      bypassWorkqueues = true;
+                      crypttabExtraOpts = [ "tpm2-device=auto" ];
+                    };
+                    content = {
+                      type = "btrfs";
+                      # Live Btrfs label.
+                      extraArgs = [
+                        "-L"
+                        "nixos"
+                      ];
+                      subvolumes = {
+                        "@" = {
+                          name = "@";
+                          mountpoint = if impermanent then "/persist" else "/";
+                          mountOptions = btrfsMountOptions;
+                        };
+                        "@home" = {
+                          name = "@home";
+                          mountpoint = "/home";
+                          mountOptions = btrfsMountOptions;
+                        };
+                        "@nix" = {
+                          name = "@nix";
+                          mountpoint = "/nix";
+                          mountOptions = btrfsMountOptions;
+                        };
+                        "@persist" = lib.mkIf (!impermanent) {
+                          name = "@persist";
+                          mountpoint = "/persist";
+                          mountOptions = btrfsMountOptions;
+                        };
+                        "@swap" = {
+                          name = "@swap";
+                          mountpoint = "/.swap";
+                          mountOptions = [ "noatime" ];
+                          swap.swapfile = {
+                            size = "${toString swapSizeMiB}M";
+                            path = "swapfile";
+                          };
+                        };
+                      };
+                    };
+                  };
+                };
+              };
+            };
+          };
+        };
+
+        # Live-compatibility pins over Disko's generated config. Without the
+        # device pins, the deployed system would use Disko's by-partlabel
+        # devices (ESP/LUKS) and `/dev/mapper/cryptroot` (Btrfs), neither of
+        # which matches the live disk. The option pins preserve the exact
+        # pre-Disko lists and stop duplicate concatenation (notably with
+        # btrfs-maintenance's identical `/` list). Remove these pins only
+        # together with a relabel or reinstall that adopts Disko's devices.
         fileSystems = {
-          "/" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
+          # `mkForce` on options also overrides NixOS's automatic
+          # `x-initrd.mount` for needed-for-boot mounts, so spell it out.
+          "/" = lib.mkIf (!impermanent) {
+            device = lib.mkForce btrfsRootDevice;
+            options = lib.mkForce ([ "x-initrd.mount" ] ++ mkBtrfsOptions "@");
           };
 
-          "/home" = mkBtrfsSubvol "@home";
+          "/home" = {
+            device = lib.mkForce btrfsRootDevice;
+            options = lib.mkForce (mkBtrfsOptions "@home");
+          };
 
-          "/nix" = mkBtrfsSubvol "@nix";
+          "/nix" = {
+            device = lib.mkForce btrfsRootDevice;
+            options = lib.mkForce ([ "x-initrd.mount" ] ++ mkBtrfsOptions "@nix");
+          };
 
-          "/persist" = mkBtrfsSubvol "@persist" // {
+          "/persist" = {
+            device = lib.mkForce btrfsRootDevice;
+            options = lib.mkForce (
+              [ "x-initrd.mount" ] ++ mkBtrfsOptions (if impermanent then "@" else "@persist")
+            );
             neededForBoot = true;
           };
 
-          # Separate subvolume so an active swapfile never blocks snapshots of `@`.
-          # Do not pass `nodatacow` as a Btrfs mount option here: Btrfs mount options
-          # are filesystem-wide, whereas `chattr +C /.swap` and `btrfs filesystem mkswapfile`
-          # (invoked automatically by NixOS `swapDevices`) apply NOCOW + no-compression
-          # strictly to `@swap` and its swapfile.
           "/.swap" = {
-            device = btrfsRootDevice;
-            fsType = "btrfs";
-            options = [
+            device = lib.mkForce btrfsRootDevice;
+            options = lib.mkForce [
               "subvol=@swap"
               "noatime"
             ];
           };
 
+          # `fsType` and options come unchanged from Disko above.
           "/boot" = {
-            device = "/dev/disk/by-uuid/FBF2-5114";
-            fsType = "vfat";
-            options = [
-              "fmask=0137"
-              "dmask=0027"
-            ];
+            device = lib.mkForce espDevice;
           };
 
           "/mnt/hdd" = {
@@ -290,13 +418,20 @@
         };
 
         nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
+        hardware.amdgpu.overdrive = {
+          enable = true;
+          # Preserve the driver's 0xfff7bfff defaults and add only Overdrive (0x4000).
+          ppfeaturemask = "0xfff7ffff";
+        };
         hardware.cpu.amd.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
         powerManagement.cpuFreqGovernor = "powersave";
 
-        swapDevices = [
+        # `mkForce` keeps this single sized entry instead of also merging
+        # Disko's unsized swapfile entry for the same device.
+        swapDevices = lib.mkForce [
           {
             device = "/.swap/swapfile";
-            size = 16384;
+            size = swapSizeMiB;
           }
         ];
 
@@ -304,6 +439,7 @@
 
         services = {
           displayManager.autoLogin.user = "repparw";
+          lact.enable = true;
           moonshine.user = "repparw";
           udev.extraRules = ''
             # Disable USB autosuspend for Intel AX210 Bluetooth to fix sleep/wake
@@ -353,27 +489,20 @@
             linkConfig.WakeOnLan = "magic";
           };
           networks = {
-            "10-eth" = {
-              dns = [
-                "1.1.1.1"
-                "1.0.0.1"
-              ];
-              linkConfig.RequiredForOnline = "routable";
-            };
+            "10-eth".linkConfig.RequiredForOnline = "routable";
             "20-wifi" = {
               matchConfig.Name = "wlan0";
               linkConfig.RequiredForOnline = "no";
-              networkConfig = {
-                DHCP = "yes";
-                Domains = "~.";
+              networkConfig.DHCP = "yes";
+              dhcpV4Config = {
+                RouteMetric = 3000;
+                UseDNS = false;
               };
-              dhcpV4Config.RouteMetric = 3000;
+              dhcpV6Config.UseDNS = false;
+              ipv6AcceptRAConfig.UseDNS = false;
             };
           };
         };
-
-        services.resolved.settings.Resolve.DNSOverTLS = true;
-
       };
   };
 

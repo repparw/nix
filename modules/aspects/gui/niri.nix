@@ -59,6 +59,11 @@
         screenshotArea = screenshotAction "Screenshot Area" "screenshot" {
           show-pointer = false;
         };
+        # A cast shows whatever is behind a hidden overlay.
+        hideFromScreencast = {
+          _args = [ "screencast" ];
+          _props.kind = "hide";
+        };
         titledSpawn = title: command: {
           _props.hotkey-overlay-title = title;
           spawn = command;
@@ -82,14 +87,15 @@
             action
           ];
         };
-        fishTerm =
+        shell = osConfig.users.users.${config.home.username}.shell;
+        shellTerm =
           title: args: cmd:
           titledSpawn title (
             [ "xdg-terminal-exec" ]
             ++ args
             ++ [
               "--"
-              "fish"
+              (if lib.isDerivation shell then "${shell}${shell.shellPath}" else shell)
               "-ic"
               cmd
             ]
@@ -170,6 +176,7 @@
               always-center-single-column = { };
               center-focused-column = "never";
               empty-workspace-above-first = { };
+              fullscreen-backdrop-color = "transparent";
               default-column-display = "tabbed";
               tab-indicator.hide-when-single-tab = { };
               default-column-width.proportion = 0.5;
@@ -211,7 +218,12 @@
               "Mod+Shift+V" = titledSpawn "Send Clipboard or Files to Phone" [
                 "kdeconnect-send-clipboard"
               ];
-              "Mod+E" = fishTerm "File Manager (Terminal)" [ "--app-id=filemanager" ] "yazi";
+              "Mod+E" = titledSpawn "File Manager (Terminal)" [
+                "xdg-terminal-exec"
+                "--app-id=filemanager"
+                "--"
+                "yazi"
+              ];
               "Mod+Shift+E" = titledSpawn "File Manager (GUI)" [ "nautilus" ];
               "Mod+F" = titledAction "Maximize" "maximize-window-to-edges";
               "Mod+Alt+F" = titledAction "Toggle Floating" "toggle-window-floating";
@@ -241,7 +253,7 @@
                 "-c"
                 "SDL_RENDER_DRIVER=opengl scrcpy --select-tcpip -S"
               ];
-              "Mod+T" = fishTerm "Top" [ ] "top";
+              "Mod+T" = shellTerm "Top" [ ] "top";
               "Mod+Alt+T" = titledSpawn "Grab Text" [ "grabtext" ];
               "Mod+V" = titledSpawn "Clipboard" [
                 "vicinae"
@@ -265,7 +277,7 @@
               "Ctrl+Alt+Shift+E" = spawn [ "Discord" ];
               "Ctrl+Alt+Shift+F" = spawn [
                 "wpctl"
-                "set-source-mute"
+                "set-mute"
                 "@DEFAULT_SOURCE@"
                 "toggle"
               ];
@@ -300,9 +312,9 @@
                 };
                 spawn-sh = "loginctl lock-session && sleep 3 && niri msg action power-off-monitors";
               };
-              "Mod+U" = fishTerm "Update System" [ "--hold" ] "nrsu";
-              "Mod+R" = fishTerm "Raspberry Pi" [ ] "rpi";
-              "Mod+Alt+R" = fishTerm "VPS" [ ] "eps";
+              "Mod+U" = shellTerm "Update System" [ "--hold" ] "nrsu";
+              "Mod+R" = shellTerm "Raspberry Pi" [ ] "rpi";
+              "Mod+Alt+R" = shellTerm "VPS" [ ] "eps";
               "Mod+Comma" = titledSpawn "Show Layout" [
                 "ndrop"
                 "-c"
@@ -335,6 +347,7 @@
               {
                 window-rule = {
                   match._props.app-id = "^io[.]github[.]nokse22[.]teleprompter$";
+                  block-out-from = hideFromScreencast;
                   open-floating = true;
                   open-on-output = "DP-1";
                   default-column-width.fixed = 600;
@@ -344,6 +357,12 @@
                     y = 0;
                     relative-to = "top";
                   };
+                };
+              }
+              {
+                layer-rule = {
+                  match._props.namespace = "^ashell-toast-layer$";
+                  block-out-from = hideFromScreencast;
                 };
               }
               {
@@ -403,7 +422,7 @@
                 window-rule = {
                   match._props.app-id = "^(steam_app_.*)$";
                   open-fullscreen = true;
-                  variable-refresh-rate = true;
+                  variable-refresh-rate = "fullscreen-only";
                   open-on-output = "DP-1";
                 };
               }

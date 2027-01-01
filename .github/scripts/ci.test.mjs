@@ -8,10 +8,12 @@ import { classifyChanges } from './ci-impact.mjs';
 import { extraBuildsForEvent, parseExtraBuilds } from './extra-builds.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
-const gateScript = join(root, '.github/scripts/ci-gate.sh');
 
 test('the aggregate respects only classifier-authorized skips', () => {
-  const runGate = (overrides = {}) => spawnSync('bash', [gateScript], {
+  const workflow = readFileSync(join(root, '.github/workflows/revision-validation.yml'), 'utf8');
+  const gate = workflow.split(' - name: Require every validation group\n')[1];
+  const script = gate.match(/^        run: \|\n((?:          .*\n)+)/m)[1];
+  const runGate = (overrides = {}) => spawnSync('bash', ['-c', script], {
     env: {
       ...process.env,
       CHANGES_RESULT: 'success',
@@ -120,16 +122,28 @@ test('a single failing check runs once and invalid selections never build', () =
 
 test('nixpkgs updates and workaround deletions build the selected packages natively', () => {
   const event = { eventName: 'pull_request' };
-  const builds = extraBuildsForEvent({ ...event, inputChanged: name => name === 'nixpkgs' });
-  const [desktop, arm] = builds;
-  assert.equal(desktop.runner, 'ubuntu-24.04');
-  assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
-  assert.match(desktop.command, /alpha\.config\.modules\.vanta\.package/);
-  assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
-  assert.equal(arm.runner, 'ubuntu-24.04-arm');
-  assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
-  assert.match(arm.command, /checks\.aarch64-linux\.t3code-mcp/);
-  assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/upstream/removed.nix'] }), builds);
+  for (const change of [{ inputChanged: name => name === 'nixpkgs' }, { paths: ['modules/aspects/upstream/removed.nix'] }]) {
+    const builds = extraBuildsForEvent({ ...event, ...change });
+    const [desktop, arm] = builds;
+    assert.equal(desktop.runner, 'ubuntu-24.04');
+    assert.match(desktop.command, /alpha\.pkgs\.tasks-org/);
+    assert.match(desktop.command, /alpha\.pkgs\.vanta-agent/);
+    assert.match(desktop.command, /alpha\.pkgs\.wpaperd/);
+    assert.match(desktop.command, /\.#opencode-browse\b/);
+    assert.equal(arm.runner, 'ubuntu-24.04-arm');
+    assert.match(arm.command, /epsilon\.config\.containers\.glance\.config\.services\.glance\.package/);
+    assert.match(arm.command, /checks\.aarch64-linux\.t3code-mcp/);
+  }
+});
+
+test('nh patch, package and nixpkgs changes build the configured nh on both architectures', () => {
+  for (const change of [{ paths: ['modules/aspects/nh-retention.patch'] }, { paths: ['modules/aspects/nix.nix'] },
+    { inputChanged: name => name === 'nixpkgs' }]) {
+    const builds = extraBuildsForEvent({ eventName: 'pull_request', ...change });
+    assert.deepEqual(builds.map(b => b.runner), ['ubuntu-24.04', 'ubuntu-24.04-arm']);
+    assert.match(builds[0].command, /alpha\.config\.programs\.nh\.package/);
+    assert.match(builds[1].command, /pi\.config\.programs\.nh\.package/);
+  }
 });
 
 test('Tasks MCP packaging, service and fixture changes each run the native ARM stack', () => {
@@ -148,22 +162,6 @@ test('Home Manager and AI changes still check ARM MCP settings independently', (
   assert.match(builds[0].command, /checks\.aarch64-linux\.t3code-mcp/);
   assert.doesNotMatch(builds[0].command, /glance/);
   assert.deepEqual(extraBuildsForEvent({ ...event, paths: ['modules/aspects/ai/mcp.nix'] }), builds);
-});
-
-test('Hermes input or recipe changes select native ARM and x86 builds once on PRs', () => {
-  const event = { eventName: 'pull_request', headRef: 'automation/flake-lock', inputChanged: name => name === 'hermes-agent' };
-  const builds = extraBuildsForEvent(event);
-  assert.deepEqual(builds.map(build => [build.name, build.runner]), [
-    ['hermes-epsilon-server', 'ubuntu-24.04-arm'],
-    ['hermes-alpha-desktop', 'ubuntu-24.04'],
-  ]);
-  assert.match(builds[0].command, /\.epsilon\.config\.containers\.hermes\.config\.services\.hermes-agent\.package/);
-  assert.match(builds[1].command, /\.alpha\.config\.home-manager\.users\.repparw\.modules\.hermes-desktop\.package/);
-  const recipe = { eventName: 'pull_request', paths: ['modules/_packages/hermes-agent.nix'] };
-  assert.deepEqual(extraBuildsForEvent(recipe), builds);
-  assert.deepEqual(extraBuildsForEvent({ ...event, ...recipe }), builds);
-  assert.deepEqual(extraBuildsForEvent({ ...event, headRef: 'feat/example' }), builds);
-  assert.deepEqual(extraBuildsForEvent({ ...event, eventName: 'push' }), []);
 });
 
 test('either T3 input or the recipe selects both native builds once', () => {
@@ -188,7 +186,6 @@ test('manual dispatch extra builds are validated JSON with a runner allowlist', 
   assert.deepEqual(
     extraBuildsForEvent({
       eventName: 'workflow_dispatch',
-      headRef: 'automation/flake-lock',
       extraBuilds: '[{"name":"mine","runner":"ubuntu-24.04-arm","command":"true","ignored":1}]',
     }),
     [{ name: 'mine', runner: 'ubuntu-24.04-arm', command: 'true' }],
@@ -203,4 +200,24 @@ test('manual dispatch extra builds are validated JSON with a runner allowlist', 
     '[{"name":"x","runner":"ubuntu-24.04"}]',
     '[{"name":"dup","runner":"ubuntu-24.04","command":"true"},{"name":"dup","runner":"ubuntu-24.04-arm","command":"true"}]',
   ]) assert.throws(() => parseExtraBuilds(raw), Error, raw);
+});
+
+test('cached nix-setup extends tarball-ttl while lock-update opts out', () => {
+  const action = readFileSync(join(root, '.github/actions/nix-setup/action.yml'), 'utf8');
+  const extraConf = action.match(/^        extra-conf: \|\n((?:          .*\n)+)/m)?.[1] ?? '';
+  assert.match(extraConf, /\$\{\{\s*inputs\.cache-inputs == 'true' && 'tarball-ttl = 604800' \|\| ''\s*\}\}/);
+  const lockUpdate = readFileSync(join(root, '.github/workflows/lock-update.yml'), 'utf8');
+  assert.match(lockUpdate, /uses:\s*\.\/\.github\/actions\/nix-setup\n\s+with:\n\s+cache-inputs:\s*'false'/);
+});
+
+test('lock PRs restore the same inputs without publishing a PR cache', () => {
+  const action = readFileSync(join(root, '.github/actions/nix-setup/action.yml'), 'utf8');
+  assert.equal(action.match(/^\s*(?:-\s+)?uses:\s*['"]?actions\/cache(?:\/\w+)?@/gim)?.length, 2);
+  const caches = [...action.matchAll(/^      if: (.+)\n      uses: actions\/cache(\/restore)?@\S+.*\n      with:\n((?:        .+\n)+)/gm)];
+  assert.equal(caches.length, 2);
+  const restore = caches.find(match => match[2] === '/restore');
+  const save = caches.find(match => !match[2]);
+  assert.equal(restore[1], "inputs.cache-inputs == 'true' && github.head_ref == 'automation/flake-lock'");
+  assert.equal(save[1], "inputs.cache-inputs == 'true' && github.head_ref != 'automation/flake-lock'");
+  assert.equal(restore[3], save[3]);
 });

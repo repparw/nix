@@ -38,6 +38,17 @@ class ServiceTest(unittest.TestCase):
                 handler.end_headers()
                 handler.wfile.write(self.pages[handler.path].encode())
 
+            def do_POST(handler):
+                key = (
+                    handler.path,
+                    handler.headers.get("Type"),
+                    handler.headers.get("Beta"),
+                )
+                self.requests.append(key)
+                handler.send_response(200 if key in self.pages else 400)
+                handler.end_headers()
+                handler.wfile.write(self.pages.get(key, "").encode())
+
             def log_message(self, *_):
                 pass
 
@@ -60,7 +71,8 @@ class ServiceTest(unittest.TestCase):
             json.dumps([self.firmware, self.release, *extra])
         )
         # urlwatch orders cached versions by whole seconds.
-        time.sleep(1.01)
+        if (self.state / "cache.db").exists():
+            time.sleep(1.02 - time.time() % 1)
         result = subprocess.run(
             ["urlwatch-automations", self.state, self.discord],
             cwd=self.state,
@@ -133,27 +145,42 @@ class ServiceTest(unittest.TestCase):
             extractor="nixosReleaseChanges",
             url=self.url + "/release",
         )
+
+        def response(device, version):
+            entry = {"type": device, "beta": "", "version": version}
+            return json.dumps({"msgState": 1, "error": "", "list": [entry]})
+
+        controller = ("/firmware", "75", "0")
+        receiver = ("/firmware", "76", "0")
         valid = {
-            "/firmware": '<div id="ultimate-2c-wireless"><!-- Controller firmware -->'
-            "<h5>Firmware v1</h5><!-- Adapter firmware --><h5>Firmware v2</h5>",
+            controller: response(75, 1.090000033378601),
+            receiver: response(76, 1.0299999713897705),
             "/release": test_extractors.NixosReleaseTest.BODY,
         }
         self.pages.update(valid)
         self.assertEqual(self.run_service(), [])
-        self.pages["/firmware"] = valid["/firmware"].replace("<h5>Firmware v1</h5>", "")
+        self.assertCountEqual(self.requests, valid)
+        self.pages[controller] = "broken"
+        self.pages[receiver] = response(76, 1.03)
         self.pages["/release"] = valid["/release"].split("Nested item")[0]
         self.assertEqual(self.run_service(), [])
-        self.assertEqual(self.run_service(), [])
-        (error,) = self.run_service()
-        for watcher in (self.firmware, self.release):
-            self.assertIn("ERROR: " + watcher["slug"], error)
+        self.pages[receiver] = response(76, 1.04)
+        (change,) = self.run_service()
+        self.assertIn("CHANGED: " + self.firmware["slug"] + " (receiver", change)
+        self.assertIn("+v1.04", change)
+        self.assertNotIn("controller", change)
+        _, error = self.run_service()
+        self.assertIn("ERROR: " + self.firmware["slug"] + " (controller", error)
+        self.assertIn("ERROR: " + self.release["slug"], error)
         self.assertNotIn("CHANGED:", error)
-        self.pages.update(valid)
-        self.assertEqual(self.run_service(), [error])
-        self.pages["/firmware"] = valid["/firmware"].replace("v1", "v3")
-        _, report = self.run_service()
-        self.assertIn("-controller v1, adapter v2", report)
-        self.assertIn("+controller v3, adapter v2", report)
+        self.pages[controller] = valid[controller]
+        self.pages["/release"] = valid["/release"]
+        self.assertEqual(self.run_service(), [change, error])
+        self.pages[controller] = response(75, 1.1)
+        _, _, report = self.run_service()
+        self.assertIn("-v1.09", report)
+        self.assertIn("+v1.10", report)
+        self.assertNotIn("receiver", report)
 
 
 if __name__ == "__main__":

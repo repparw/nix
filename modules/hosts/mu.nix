@@ -3,6 +3,7 @@
   den.aspects.mu = {
     includes = [
       den.aspects.locations._.oci-micro
+      den.aspects.disko-oci-micro
     ];
 
     nixos =

@@ -63,12 +63,10 @@ let
         packagesFor host.config host.options.services
       ) (lib.attrNames hosts);
     in
-    lib.listToAttrs (
-      lib.imap0 (index: package: {
-        name = "package-${toString index}";
-        value = package;
-      }) (hostPackages ++ selfPackages system)
-    );
+    lib.genAttrs' (hostPackages ++ selfPackages system) (package: {
+      name = builtins.unsafeDiscardStringContext (baseNameOf package.drvPath);
+      value = package;
+    });
 in
 {
   flake.ciPackages = lib.mapAttrs targetsFor den.hosts;

@@ -53,7 +53,11 @@ for check in "${checks[@]}"; do
   else
     result=failure
     failed=1
-    echo "::error title=$check failed::See $check.log in this job's artifacts"
+    if [[ "$check" == check-flake-file ]] && grep -qE -- '--- [^[:space:]]*/flake\.nix[[:space:]]' "ci-logs/$check.log"; then
+      echo '::error file=flake.nix,title=Generated flake is stale::Run nix run --no-update-lock-file .#write-flake and commit the updated flake.nix.'
+    else
+      echo "::error title=$check failed::See $check.log in this job's artifacts"
+    fi
   fi
   echo '::endgroup::'
   printf '%s: %s (%ss)\n' "$check" "$result" "$((SECONDS - started))" >> "$GITHUB_STEP_SUMMARY"

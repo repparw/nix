@@ -3,61 +3,10 @@ let
   inherit (lib) types mkOption;
   cfg = config.modules.services;
   serviceType = types.submodule {
-    options = {
-      hostname = mkOption {
-        type = types.nullOr types.str;
-        default = null;
-      };
+    options = import ./service-fields.nix { inherit lib; } // {
       host = mkOption {
         type = types.str;
         description = "Hosting machine name. Remote backends use hostAddresses; the current host uses the container bridge or 127.0.0.1.";
-      };
-      container = mkOption {
-        type = types.bool;
-        default = false;
-        description = "Whether this service runs in an nspawn container on its host.";
-      };
-      port = mkOption {
-        type = types.nullOr types.port;
-        default = null;
-      };
-      auth = mkOption {
-        type = types.enum [
-          "bypass"
-          "one_factor"
-          "two_factor"
-          "external"
-        ];
-        default = "one_factor";
-      };
-      backup = mkOption {
-        type = types.nullOr (
-          types.submodule {
-            options = {
-              path = mkOption { type = types.str; };
-            };
-          }
-        );
-        default = null;
-      };
-      monitor = mkOption {
-        type = types.bool;
-        default = false;
-      };
-      healthcheck = mkOption {
-        type = types.nullOr types.str;
-        default = null;
-        description = "Liveness path for Glance on the local HTTPS listener.";
-      };
-      monitorThroughIngress = mkOption {
-        type = types.bool;
-        default = false;
-        description = "Have Glance probe the public route instead of the backend.";
-      };
-      lanEdge = mkOption {
-        type = types.bool;
-        default = false;
-        description = "LAN clients resolve this vhost to lanEdgeHost instead of publicEdgeHost.";
       };
     };
   };
@@ -83,6 +32,7 @@ let
       unknownHosts = lib.attrNames (
         lib.filterAttrs (_: service: !(lib.hasAttr service.host hostAddresses)) definitions
       );
+      containers = lib.filter (s: s.containerOctet != null) (lib.attrValues definitions);
       hostnames = lib.filter (hostname: hostname != null) (
         lib.catAttrs "hostname" (lib.attrValues definitions)
       );
@@ -98,16 +48,13 @@ let
       throw "service definitions reference hosts missing from modules.services.hostAddresses: ${lib.concatStringsSep ", " unknownHosts}"
     else if duplicateHostnames != [ ] then
       throw "duplicate service definition hostnames: ${lib.concatStringsSep ", " duplicateHostnames}"
+    else if !lib.allUnique (map (s: { inherit (s) host containerOctet; }) containers) then
+      throw "duplicate container octet on the same host"
     else
       definitions;
 in
 {
   options.modules.services = {
-    rootDir = mkOption {
-      type = types.path;
-      default = "/home/containers";
-    };
-
     dataDir = mkOption {
       type = types.path;
       default = "/mnt/hdd/media";
@@ -120,12 +67,12 @@ in
 
     mediaPortalDir = mkOption {
       type = types.path;
-      default = "${cfg.rootDir}/media";
+      default = "/home/containers/media";
     };
 
     configDir = mkOption {
       type = types.path;
-      default = "${cfg.rootDir}/config";
+      default = "/home/containers/config";
     };
 
     domain = mkOption {

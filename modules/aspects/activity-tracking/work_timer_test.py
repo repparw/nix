@@ -197,6 +197,17 @@ class WorkTimerTests(unittest.TestCase):
             ],
         )
 
+    def test_toggle_starts_when_the_lock_is_acquired(self):
+        with (
+            patch.object(sys, "argv", ["work-timer", "work-toggle"]),
+            patch.object(timer.fcntl, "flock") as lock,
+            patch.object(
+                timer.time, "time", lambda: at(8, 1) if lock.called else at(8)
+            ),
+        ):
+            timer.main()
+        self.assertEqual(timer.load_state()["started_at"], at(8, 1))
+
     def test_delayed_probe_cannot_count_time_before_clock_in(self):
         s = timer.transition(timer.default_state(at(5)), "work-toggle", at(5))
         timer.tick(s, at(4, 59), "present")
@@ -303,6 +314,13 @@ class WorkTimerTests(unittest.TestCase):
             )
         )
         self.assertFalse(timer.all_outputs_off("{}"))
+
+    def test_idle_mic_skips_source_lookup(self):
+        with patch.object(timer, "run", return_value="[]") as run:
+            self.assertFalse(timer.mic_active())
+            run.assert_called_once_with(
+                ["pactl", "-f", "json", "list", "source-outputs"]
+            )
 
 
 if __name__ == "__main__":

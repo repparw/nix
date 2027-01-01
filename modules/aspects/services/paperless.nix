@@ -7,7 +7,7 @@
         hostname = "paper";
         port = 8000;
         auth = "one_factor";
-        container = true;
+        containerOctet = 6;
         monitor = true;
         healthcheck = "/accounts/login/";
         backupRelativePath = "paper/export";
@@ -29,10 +29,7 @@
       in
       {
         modules = lib.optionalAttrs (options ? modules.backup.exports) {
-          backup.exports.paperless = {
-            unit = "paperless-exporter.service";
-            machine = "paperless";
-          };
+          backup.exports.paperless = servicesLib.backupUnit "paperless" "paperless-exporter.service";
         };
 
         systemd.tmpfiles.rules = [

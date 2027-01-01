@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Local work timer and ActivityWatch presence watcher."""
 
 import fcntl
@@ -248,27 +247,32 @@ def all_outputs_off(raw_json=None):
 
 def mic_active(sources_json=None, outputs_json=None):
     try:
-        sources = json.loads(
-            run(["pactl", "-f", "json", "list", "sources"])
-            if sources_json is None
-            else sources_json
-        )
         outputs = json.loads(
             run(["pactl", "-f", "json", "list", "source-outputs"])
             if outputs_json is None
             else outputs_json
+        )
+        captures = [
+            stream.get("source")
+            for stream in outputs
+            if isinstance(stream, dict)
+            and not stream.get("corked", False)
+            and stream.get("properties", {}).get("media.name") != "Peak detect"
+        ]
+        if not captures:
+            return False
+        sources = json.loads(
+            run(["pactl", "-f", "json", "list", "sources"])
+            if sources_json is None
+            else sources_json
         )
     except (ValueError, TypeError):
         return False
     source_names = {
         s.get("index"): s.get("name", "") for s in sources if isinstance(s, dict)
     }
-    for stream in outputs:
-        if not isinstance(stream, dict) or stream.get("corked", False):
-            continue
-        if stream.get("properties", {}).get("media.name") == "Peak detect":
-            continue
-        src_name = source_names.get(stream.get("source"), "")
+    for source in captures:
+        src_name = source_names.get(source, "")
         if src_name and not src_name.endswith(".monitor"):
             return True
     return False
@@ -464,8 +468,8 @@ def main():
             f"{state['state']}: stretch {int(state['stretch_seconds'] // 60)}m; {today}; clock-in {clock_in_text}; {shift}"
         )
     elif command in ("work-toggle", "break-toggle"):
-        now = time.time()
         with state_lock():
+            now = time.time()
             save_state(transition(load_state(now), command, now))
     else:
         raise SystemExit(

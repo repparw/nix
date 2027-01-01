@@ -5,6 +5,13 @@
       { host, ... }:
       {
         nixos = {
+          services.resolved.settings.Resolve.DNSOverTLS = true;
+          networking.nameservers = [
+            "2620:fe::fe#dns.quad9.net"
+            "2620:fe::9#dns.quad9.net"
+            "2606:4700:4700::1112#security.cloudflare-dns.com"
+          ];
+
           systemd.network.networks."10-eth" = {
             matchConfig.Name = "eth0";
             address = [ "${host.lanAddress}/24" ];
@@ -78,23 +85,6 @@
 
       nixos = {
         nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
-
-        fileSystems = {
-          "/" = {
-            device = "/dev/disk/by-uuid/61d93295-69b3-4851-b245-53f83b6f58a0";
-            fsType = "ext4";
-          };
-
-          "/boot" = {
-            device = "/dev/disk/by-uuid/fb773a80-18eb-4cc4-bf2d-1f222bf8a207";
-            fsType = "ext4";
-          };
-
-          "/boot/efi" = {
-            device = "/dev/disk/by-uuid/580C-A9D7";
-            fsType = "vfat";
-          };
-        };
       };
     };
   };

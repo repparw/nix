@@ -59,21 +59,9 @@ in
             hex
             pkgs.jq
             pkgs.systemd
+            pkgs.util-linux
           ];
-          text = ''
-            if ! hex status >/dev/null 2>&1; then
-              hex start
-            fi
-            # Keep recording and stopping independent of OAuth approval.
-            systemctl --user start --no-block hex-annotate-t3.service || echo "T3 picker unavailable" >&2
-            # During a capture, draw would toggle the pen instead of stopping.
-            state=$(hex annotate status --json | jq -er '.state')
-            case "$state" in
-              idle) exec hex annotate draw ;;
-              recording) exec hex annotate stop ;;
-              *) echo "Unexpected Hex Annotate state" >&2; exit 1 ;;
-            esac
-          '';
+          text = builtins.readFile ./hex-annotate/toggle.sh;
         };
       in
       {
@@ -112,7 +100,12 @@ in
       };
   };
 
-  perSystem = { pkgs, ... }: {
+  perSystem = { pkgs, system, ... }: {
+    # The installed binary's closure omits the vendor tree shared by source-only Hex updates.
+    packages = pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+      hex-cargo-deps = inputs.anomaly-hex.packages.${system}.hex.cargoDeps;
+    };
+
     checks.hex-annotate-t3 = pkgs.runCommandLocal "hex-annotate-t3-tests" { } ''
       cd ${./hex-annotate}
       ${pythonFor pkgs}/bin/python -B -m unittest discover -v

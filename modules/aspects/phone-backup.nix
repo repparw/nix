@@ -3,6 +3,7 @@ let
   phone =
     { config, pkgs, ... }:
     let
+      servicesLib = import ../_services/lib.nix { inherit lib pkgs; };
       key = config.modules.phoneBackup.publicKeyFile;
       home = "/home/repparw";
       storage = "${home}/.phone-backup";
@@ -49,10 +50,13 @@ let
           group = "phone-backup";
           shell = "${pkgs.shadow}/bin/nologin";
           home = "/incoming";
+          # StrictModes rejects a direct key path under the group-writable Nix
+          # store. NixOS installs this as a root-owned regular file under /etc.
+          openssh.authorizedKeys.keyFiles = [ key ];
         };
         services.openssh.extraConfig = ''
           Match User phone-backup
-            AuthorizedKeysFile ${key}
+            AuthorizedKeysFile /etc/ssh/authorized_keys.d/%u
             AuthenticationMethods publickey
             ChrootDirectory ${jail}
             ForceCommand internal-sftp -d /incoming -u 0077 -P symlink,hardlink
@@ -109,7 +113,7 @@ let
           "${inbox}/*.partial"
           "${inbox}/**/*.partial"
         ];
-        modules.backup.exports.phone.unit = "phone-storage-ready.service";
+        modules.backup.exports.phone = servicesLib.backupUnit null "phone-storage-ready.service";
         systemd.services.phone-storage-ready = {
           # A check during rollback must not start a stopped mount.
           after = [ "srv-phone.mount" ];

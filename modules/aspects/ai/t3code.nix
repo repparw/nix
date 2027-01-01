@@ -174,11 +174,9 @@
 
         # Recover T3 threads and their attachments. A new provider session can
         # consume that history without restoring native session stores or login files.
+        home.backup.sqlite = [ ".t3/userdata/statev2.sqlite" ];
         home.backup.paths = [
           ".t3/workflows"
-          ".t3/userdata/statev2.sqlite"
-          ".t3/userdata/statev2.sqlite-wal"
-          ".t3/userdata/statev2.sqlite-journal"
           ".t3/userdata/attachments"
           ".t3/userdata/environment-id"
           ".t3/userdata/settings.json"
@@ -224,7 +222,6 @@
         programs.t3code = {
           enable = true;
           enableMcpIntegration = true;
-          package = lib.mkDefault pkgs.t3code-desktop;
 
           userSettings.providerInstances = providerInstances;
           userSettings.usageHistoryRetentionDays = 365;
@@ -243,45 +240,14 @@
       };
   };
 
-  # Desktop-session half of Connect: the launcher and the t3code:// handler
-  # only matter where a graphical browser runs. Hosts pick this up through
-  # aspect composition (den.aspects.desktop) instead of a capability flag.
   den.aspects.ai.provides.t3code-connect-desktop.homeManager =
+    { lib, ... }:
     {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
-    let
-      launcher = pkgs.writeShellScriptBin "t3code-desktop-connect" ''
-        export CODEX_HOME=${lib.escapeShellArg config.home.sessionVariables.CODEX_HOME}
-        export T3CODE_DESKTOP_LAUNCHER_PATH="$0"
-        exec ${lib.getExe' config.programs.t3code.package "t3code-desktop"} "$@"
-      '';
-    in
-    {
-      home.packages = [ launcher ];
-
       systemd.user.services.t3code = {
         Unit.After = [ "graphical-session.target" ];
         Install.WantedBy = lib.mkForce [ "graphical-session.target" ];
       };
 
-      # Browsers resolve URL schemes through GIO, which only consults
-      # `mimeinfo.cache` associations when `mimeapps.list` names a default.
-      xdg.mimeApps = {
-        enable = true;
-        defaultApplications."x-scheme-handler/t3code" = "t3code.desktop";
-      };
-
-      xdg.desktopEntries.t3code = {
-        name = "T3 Code (Alpha)";
-        exec = "t3code-desktop-connect %U";
-        icon = "t3code";
-        settings.StartupWMClass = "t3code";
-        categories = [ "Development" ];
-        mimeType = [ "x-scheme-handler/t3code" ];
-      };
+      xdg.mimeApps.defaultApplications."x-scheme-handler/t3code" = "t3code.desktop";
     };
 }

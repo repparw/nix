@@ -10,7 +10,7 @@
         hostname = "jellyfin";
         port = 8096;
         auth = "bypass";
-        container = true;
+        containerOctet = 2;
         monitor = true;
         lanEdge = true;
         healthcheck = "/health";
@@ -29,6 +29,7 @@
         cfg = config.modules.services;
         servicesLib = import ../../_services/lib.nix { inherit lib pkgs; };
         service = cfg.definitions.jellyfin;
+        baseUrl = servicesLib.serviceUrl cfg config "jellyfin";
         jellyfinBackupKeyFile = config.sops.secrets.jellyfinBackupKey.path;
 
         createBackup = pkgs.writeShellApplication {
@@ -52,11 +53,16 @@
                 exit 1
                 ;;
             esac
+            # At boot the container can be active before Jellyfin listens.
+            # Retry only the probe, since a repeated POST could create two archives.
+            curl -fsS --retry 30 --retry-connrefused --retry-delay 2 \
+              --retry-max-time 60 --max-time 5 -o /dev/null \
+              ${baseUrl}${service.healthcheck}
             response=$(curl -fsS -X POST \
               --header @- \
               -H "Content-Type: application/json" \
               -d '{}' \
-              ${servicesLib.serviceUrl cfg config "jellyfin"}/Backup/Create \
+              ${baseUrl}/Backup/Create \
               <<< "Authorization: MediaBrowser Client=Backup, Device=JellyfinBackup, DeviceId=jellyfin-backup, Version=1, Token=$key")
             path=$(jq -er '.Path | strings | select(length > 0)' <<< "$response")
             filename=$(basename "$path")
@@ -74,9 +80,7 @@
         config = lib.mkMerge [
           {
             modules = lib.optionalAttrs (options ? modules.backup.exports) {
-              backup.exports.jellyfin = {
-                unit = "jellyfin-backup.service";
-              };
+              backup.exports.jellyfin = servicesLib.backupUnit null "jellyfin-backup.service";
             };
 
             sops.secrets.jellyfinBackupKey = {

@@ -18,7 +18,7 @@
           definition = service.definition;
           resolvedDefinition =
             removeAttrs definition [ "backupRelativePath" ]
-            // lib.optionalAttrs (definition ? backupRelativePath) {
+            // lib.optionalAttrs (definition.backupRelativePath != null) {
               backup.path = "${config.modules.services.configDir}/${definition.backupRelativePath}";
             };
         in
@@ -47,6 +47,9 @@
         lib.filterAttrs (_: host: host ? lanAddress) hostMeta
       );
       svc = config.modules.services;
+      localContainers = lib.filterAttrs (
+        _: s: s.host == svc.hostName && s.containerOctet != null
+      ) svc.definitions;
       configDir = toString svc.configDir;
       localExternalBackupPaths = lib.filter (path: !(lib.hasPrefix "${configDir}/" path)) (
         lib.mapAttrsToList (_: service: service.backup.path) (
@@ -56,21 +59,31 @@
       domain = svc.domain;
       lanIp =
         hostLanAddresses.${svc.lanEdgeHost} or (throw "lanEdgeHost ${svc.lanEdgeHost} missing LAN address");
-      vhosts = lib.filterAttrs (_: service: (service.hostname or null) != null) generatedDefinitions;
+      vhosts = lib.filterAttrs (_: service: service.hostname != null) generatedDefinitions;
       fqdn = service: "${service.hostname}.${domain}";
-      lanNames = lib.mapAttrsToList (_: fqdn) (
-        lib.filterAttrs (_: service: service.lanEdge or false) vhosts
-      );
+      lanNames = lib.mapAttrsToList (_: fqdn) (lib.filterAttrs (_: service: service.lanEdge) vhosts);
     in
     {
       imports = [
         ../../_services/service-definitions.nix
-        ../../_services/address-allocator.nix
         ../../_services/backend-firewall.nix
       ];
 
       config = lib.mkMerge [
         {
+          containers = lib.mapAttrs (_: s: {
+            localAddress = "${svc.bridgePrefix}.${toString s.containerOctet}";
+          }) localContainers;
+
+          assertions = [
+            {
+              assertion = lib.all (name: localContainers ? ${name} && config.containers.${name}.privateNetwork) (
+                lib.attrNames config.containers
+              );
+              message = "Each container on ${svc.hostName} must have a registry octet and a private network.";
+            }
+          ];
+
           systemd.services.systemd-machined = {
             overrideStrategy = "asDropin";
             requires = [ "systemd-machined.socket" ];
@@ -93,10 +106,7 @@
     };
 
   den.aspects.media-stack = {
-    includes = with den.aspects.nixos-services._; [
-      arr
-      jellyfin
-    ];
+    includes = [ den.aspects.nixos-services._.jellyfin ];
 
     nixos =
       { config, lib, ... }:
@@ -115,8 +125,6 @@
               internalInterfaces = [ "ve-*" ];
             };
             firewall.extraInputRules = ''
-              iifname "ve-*" ip daddr ${cfg.bridgePrefix}.1 tcp dport 53 accept
-              iifname "ve-*" ip daddr ${cfg.bridgePrefix}.1 udp dport 53 accept
               iifname "ve-*" accept comment "trust container interfaces"
             '';
           };

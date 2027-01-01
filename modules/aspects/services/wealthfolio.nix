@@ -5,9 +5,10 @@
       name = "wealthfolio";
       definition = {
         hostname = "portfolio";
+        backup.path = "/var/lib/wealthfolio-backup/current";
         port = 18089;
         auth = "two_factor";
-        container = true;
+        containerOctet = 7;
         monitor = true;
         healthcheck = "/api/v1/auth/status";
       };
@@ -31,21 +32,32 @@
         owner = toString (userBase + appUid);
         state = "/var/lib/private/wealthfolio";
         keyFile = config.sops.secrets.wealthfolioKey.path;
-        backupDir = "/var/lib/wealthfolio-backup/current";
+        oidcSubject = config.sops.placeholder.wealthfolioOidcSubject;
+        backupDir = service.backup.path;
       in
       {
-        sops.secrets = lib.genAttrs [ "wealthfolioKey" "wealthfolioOidcClientSecret" ] (_: {
-          sopsFile = ../../../secrets + "/${config.networking.hostName}/wealthfolio.sops.yaml";
+        sops.secrets =
+          lib.genAttrs [ "wealthfolioKey" "wealthfolioOidcClientSecret" "wealthfolioOidcSubject" ]
+            (_: {
+              sopsFile = ../../../secrets + "/${config.networking.hostName}/wealthfolio.sops.yaml";
+              uid = userBase;
+              mode = "0400";
+              restartUnits = [ "container@wealthfolio.service" ];
+            });
+
+        sops.templates."wealthfolio-oidc.env" = {
+          content = "WF_OIDC_ALLOWED_SUBS=${oidcSubject}";
           uid = userBase;
           mode = "0400";
-          restartUnits = [ "container@wealthfolio.service" ];
-        });
+        };
 
         systemd.tmpfiles.rules = [ "d ${state} 0700 ${owner} ${owner} -" ];
 
         containers.wealthfolio = servicesLib.mkContainer {
           inherit cfg;
           privateUsers = userBase;
+          # A fixed UID range leaves fresh container roots owned by host root by default.
+          extraFlags = [ "--private-users-ownership=chown" ];
           bindMounts = {
             "/var/lib/wealthfolio" = {
               hostPath = state;
@@ -53,6 +65,10 @@
             };
             "/run/wealthfolio-key" = {
               hostPath = keyFile;
+              isReadOnly = true;
+            };
+            "/run/wealthfolio-oidc.env" = {
+              hostPath = config.sops.templates."wealthfolio-oidc.env".path;
               isReadOnly = true;
             };
             "/run/wealthfolio-oidc-secret" = {
@@ -72,7 +88,7 @@
               inherit clientId;
               clientSecretFile = "/run/wealthfolio-oidc-secret";
               redirectUrl = "https://${service.hostname}.${cfg.domain}/api/v1/auth/oidc/callback";
-              allowedEmails = [ "ubritos@gmail.com" ];
+              allowedSubs = [ oidcSubject ];
             };
             authTokenTtlMinutes = 1440;
             corsAllowOrigins = "https://${service.hostname}.${cfg.domain}";
@@ -92,6 +108,7 @@
                 WF_MCP_ENABLED = "true";
               };
               serviceConfig = {
+                EnvironmentFile = "/run/wealthfolio-oidc.env";
                 DynamicUser = lib.mkForce false;
                 User = "wealthfolio";
                 Group = "wealthfolio";
@@ -121,13 +138,8 @@
             }
           ];
         }
-        // lib.optionalAttrs (options ? modules.backup.paths && options ? modules.backup.exports) {
-          backup = {
-            paths = [ backupDir ];
-            exports.wealthfolio = {
-              unit = "wealthfolio-backup.service";
-            };
-          };
+        // lib.optionalAttrs (options ? modules.backup.exports) {
+          backup.exports.wealthfolio = servicesLib.backupUnit null "wealthfolio-backup.service";
         };
 
         systemd.services.wealthfolio-backup = {

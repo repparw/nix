@@ -7,7 +7,16 @@ mkdir -m 700 /client
 echo unaffected > /var/lib/unrelated-fixture
 cd /client
 bash "$1" 127.0.0.1 /etc/ssh/ssh_host_ecdsa_key.pub /client/phone-profile
-install -m644 phone-profile/upload.pub /run/phone.pub
+# Use the VM fixture's client key without modifying the server's installed key.
+install -m600 "$2" phone-profile/upload
+ssh-keygen -y -f phone-profile/upload >phone-profile/upload.pub
+keys=/etc/ssh/authorized_keys.d/phone-backup
+test "$(stat -c '%u:%g:%a' "$keys")" = 0:0:444
+sshd -T -C user=phone-backup,addr=127.0.0.1,host=localhost > /client/sshd-effective
+grep -Fxi 'strictmodes yes' /client/sshd-effective
+grep -Fxi 'authorizedkeysfile /etc/ssh/authorized_keys.d/%u' /client/sshd-effective
+test ! -L "$keys"
+test "$(ssh-keygen -lf "$keys" | cut -d' ' -f2)" = "$(ssh-keygen -lf phone-profile/upload.pub | cut -d' ' -f2)"
 head -c 32 /dev/urandom | base64 >/run/restic-password
 inbox=/srv/phone/s23/incoming
 client=(rclone --config /client/phone-profile/rclone.conf --retries 1 --low-level-retries 1)
@@ -113,6 +122,7 @@ for job in offsite claro; do
   mapfile -t snapshots < <(restic snapshots --json | jq -r 'sort_by(.time)[] | .id')
   test "${#snapshots[@]}" -eq 2
   for index in 0 1; do
+    restic dump "${snapshots[index]}" "/var/lib/backup-exports/$job.json" | jq -e '.status == "complete"'
     target="/restore-$job-$index"
     restic restore --verify "${snapshots[index]}" --target "$target" --include /srv/phone/s23/incoming
     expected=first

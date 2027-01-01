@@ -52,6 +52,8 @@
         '';
       in
       {
+        home.backup.paths = [ (lib.removePrefix "${config.home.homeDirectory}/" workDir) ];
+
         programs.rclone.remotes."obsidian-rs-crypt" = {
           config = {
             type = "crypt";
@@ -93,7 +95,7 @@
 
           Timer = {
             OnStartupSec = "2m";
-            OnUnitInactiveSec = "2m";
+            OnUnitInactiveSec = "5m";
             AccuracySec = "15s";
             Unit = "obsidian-bisync.service";
           };

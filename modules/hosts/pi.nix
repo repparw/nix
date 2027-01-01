@@ -29,7 +29,6 @@
       }:
       {
         modules.phoneBackup.publicKeyFile = ./phone-backup.pub;
-        modules.reddit-proxy.enable = true;
         modules.monitoring.health.disks = [
           {
             mount = "/persist";
@@ -47,7 +46,10 @@
             crit = 93;
           }
         ];
-        modules.persistence.enable = true;
+        nix.settings = {
+          min-free = 5 * 1024 * 1024 * 1024;
+          max-free = 8 * 1024 * 1024 * 1024;
+        };
         modules.persistence.mutableAccounts = true;
 
         # RP1's Cadence GEM (macb over PCIe) silently stalls its TX ring: a
@@ -93,9 +95,10 @@
           serviceConfig = {
             Type = "oneshot";
             RuntimeDirectory = "eth0-rp1-recovery";
+            RuntimeDirectoryPreserve = "yes";
             ExecStart = pkgs.writeShellScript "eth0-rp1-recovery" ''
               set -eu
-              stamp=/run/eth0-rp1-recovery/last-bounce
+              stamp="$RUNTIME_DIRECTORY/last-bounce"
               if [ -e "$stamp" ]; then
                 last=$(cat "$stamp" 2>/dev/null || echo 0)
                 now=$(date +%s)
@@ -125,6 +128,7 @@
           };
         };
 
+        modules.backup.verifiedDrive = true;
         modules.backup.paths = [
           "/var/lib/bluetooth"
           "/var/lib/systemd/rfkill"
@@ -230,13 +234,10 @@
           "/home/repparw" = {
             device = "/dev/disk/by-partuuid/7fd52c5b-02";
             fsType = "ext4";
-            neededForBoot = config.modules.persistence.enable;
+            neededForBoot = true;
             options = [
               "defaults"
               "noatime"
-            ]
-            ++ lib.optional (!config.modules.persistence.enable) "nofail"
-            ++ [
               # BCM2712 PCIe link training can take >90s on this board;
               # default device timeout aborted the boot first.
               "x-systemd.device-timeout=5min"
@@ -278,10 +279,6 @@
               }
             '';
           };
-
-          firewall.extraInputRules = ''
-            iifname "ve-*" ip daddr ${config.modules.services.bridgePrefix}.1 meta l4proto { tcp, udp } th dport 53 accept comment "container DNS"
-          '';
         };
 
         services.resolved.settings.Resolve.DNSStubListenerExtra = "0.0.0.0";

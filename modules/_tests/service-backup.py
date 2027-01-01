@@ -1,12 +1,13 @@
-"""Exercise SQLite snapshots, publication and recovery of a service tree."""
+"""Exercise live service files and isolated per-job SQLite snapshots."""
 
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import sqlite3
 import subprocess
-import sys
+import signal
 import tempfile
 import unittest
 from contextlib import closing
@@ -21,227 +22,254 @@ class ServicesExport(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.source = self.root / "services"
-        self.state = self.root / "export"
         (self.source / "hass").mkdir(parents=True)
-        self.database = sqlite3.connect(self.source / "hass/home-assistant_v2.db")
+        self.db = Path("hass/home-assistant_v2.db")
+        self.database = sqlite3.connect(self.source / self.db)
         self.addCleanup(self.database.close)
-        self.database.execute("PRAGMA journal_mode=WAL")
-        self.database.execute("CREATE TABLE messages(value TEXT)")
-        self.database.execute("INSERT INTO messages VALUES ('committed WAL record')")
-        self.database.commit()
+        self.database.executescript("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE messages(value TEXT);
+            INSERT INTO messages VALUES ('committed WAL record');
+        """)
 
     def prepare(self):
-        export.prepare(
-            self.source,
-            self.state,
-            ["hass/home-assistant_v2.db"],
-        )
-        return self.state / "current/services"
+        self.state = Path(tempfile.mkdtemp(dir=self.root))
+        try:
+            export.prepare(self.source, self.state, [self.db])
+        except Exception:
+            self.assertEqual((self.state / "services.include").read_bytes(), b"")
+            raise
 
-    def test_private_readable_export_includes_wal_and_historical_data(self):
-        for directory in ["hermes", "pihole", "hass-nixos-trial"]:
-            (self.source / directory).mkdir(mode=0o700)
-            (self.source / directory / "private.conf").write_text("fixture")
-        (self.source / "dns").mkdir()
-        for name in ["listener.conf", "resolved.conf"]:
-            (self.source / "dns" / name).symlink_to("/missing-obsolete-config")
-        source_mode = (self.source / "hermes").stat().st_mode
-        current = self.prepare()
-        with sqlite3.connect(current / "hass/home-assistant_v2.db") as snapshot:
-            self.assertEqual(
-                snapshot.execute("SELECT value FROM messages").fetchall(),
-                [("committed WAL record",)],
-            )
-            self.assertEqual(
-                snapshot.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
-            )
-        self.assertFalse((current / "hass/home-assistant_v2.db-wal").exists())
-        self.assertEqual(self.state.stat().st_mode & 0o777, 0o700)
-        self.assertTrue((current / "dns/listener.conf").is_symlink())
-        for directory in ["hermes", "pihole", "hass-nixos-trial"]:
-            path = current / directory / "private.conf"
-            self.assertEqual(path.read_text(), "fixture")
-            self.assertEqual(
-                path.stat().st_mode,
-                (self.source / directory / "private.conf").stat().st_mode,
-            )
-            self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
-        self.assertEqual((self.source / "hermes").stat().st_mode, source_mode)
-        self.assertEqual(
-            json.loads((current.parent / "manifest.json").read_text())["sqlite"],
-            ["services/hass/home-assistant_v2.db"],
+    def restic(self, *args):
+        return subprocess.check_output(
+            ["restic", "--no-cache", "-r", "repo", *args],
+            cwd=self.root,
+            env=dict(os.environ, RESTIC_PASSWORD="fixture"),
+            text=True,
         )
+
+    def upload(self):
+        report = self.root / "report"
+        report.write_text("unrelated fixture")
+        result = self.restic(
+            "backup",
+            "--json",
+            "--one-file-system",
+            "--exclude-file",
+            os.environ["RESTIC_EXCLUDES"],
+            "--files-from-verbatim",
+            self.state / "services.include",
+            "--exclude-file",
+            self.state / "services.exclude",
+            report,
+        )
+        return json.loads(result.splitlines()[-1])["snapshot_id"]
+
+    def test_unlink_during_scan_skips_only_transient_entries(self):
+        transient = self.source / "session.tmp"
+        transient.touch()
+        real_open = export.open_child
+
+        def unlink_before_open(parent, name, flags):
+            if name == transient.name:
+                transient.unlink()
+            return real_open(parent, name, flags)
+
+        with patch.object(export, "open_child", unlink_before_open):
+            self.prepare()
+            self.assertTrue((self.state / "services" / self.db).is_file())
+            transient.touch()
+            with self.assertRaises(FileNotFoundError):
+                export.copy_tree(self.source, self.root / "strict")
+            transient = self.source / self.db
+            self.database.close()
+            with self.assertRaisesRegex(ValueError, "missing required SQLite"):
+                self.prepare()
 
     def test_rejects_redirected_source(self):
-        previous = self.prepare().resolve()
         self.source.rename(self.root / "other")
         self.source.symlink_to("other")
         with self.assertRaises(OSError):
             self.prepare()
-        self.assertEqual((self.state / "current/services").resolve(), previous)
 
-    def test_missing_active_database_preserves_previous_export(self):
-        previous = self.prepare().resolve()
+    def test_missing_or_empty_required_database_even_with_another_snapshot(self):
         self.database.close()
-        (self.source / "hass/home-assistant_v2.db").unlink()
-        with self.assertRaisesRegex(ValueError, "missing required SQLite snapshots"):
-            self.prepare()
-        self.assertEqual((self.state / "current/services").resolve(), previous)
-
-    def test_invalid_active_database_cannot_hide_behind_another_snapshot(self):
-        previous = self.prepare().resolve()
-        self.database.close()
-        (self.source / "hass/home-assistant_v2.db").rename(self.source / "other.db")
-        (self.source / "hass/home-assistant_v2.db").write_bytes(b"")
-        with self.assertRaisesRegex(ValueError, "missing required SQLite snapshots"):
-            self.prepare()
-        self.assertEqual((self.state / "current/services").resolve(), previous)
-        self.assertEqual(list(self.state.glob("snapshot-*/services")), [previous])
+        path = self.source / self.db
+        path.rename(self.source / "other.db")
+        for case in ["missing", "empty"]:
+            with (
+                self.subTest(case),
+                self.assertRaisesRegex(ValueError, "missing required SQLite"),
+            ):
+                self.prepare()
+            path.touch()
 
     def test_nonregular_replacement_does_not_block_reader(self):
         fifo = self.source / "replacement"
         os.mkfifo(fifo)
-        code = """
-import importlib.util, os, pathlib, sys
-spec = importlib.util.spec_from_file_location('export', sys.argv[1])
-module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
-try:
-    module.secure_open(pathlib.Path(sys.argv[2]), os.O_RDONLY)
-except ValueError as error:
-    assert 'file type changed' in str(error)
-else:
-    raise AssertionError('nonregular file accepted')
-"""
-        result = subprocess.run(
-            [sys.executable, "-c", code, export.__file__, str(fifo)],
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        # A blocking open must fail the test instead of hanging the suite.
+        signal.alarm(3)
+        try:
+            with self.assertRaisesRegex(ValueError, "file type changed"):
+                export.secure_open(fifo, os.O_RDONLY)
+        finally:
+            signal.alarm(0)
 
-    def test_prepare_preserves_nested_file_contents_and_mode(self):
-        nested = self.source / "app" / "level1" / "level2"
-        nested.mkdir(parents=True)
-        (nested / "empty.txt").write_bytes(b"")
-        (nested / "short.txt").write_bytes(b"short")
-        (nested / "regular.txt").write_bytes(b"0123456789abcdef-rest")
-        executable = nested / "run.sh"
-        executable.write_bytes(b"#!/bin/sh\necho ok\n")
-        executable.chmod(0o755)
-
-        current = self.prepare()
-        self.assertEqual((current / "app/level1/level2/empty.txt").read_bytes(), b"")
-        self.assertEqual(
-            (current / "app/level1/level2/short.txt").read_bytes(), b"short"
+    def verify(self, snapshot):
+        listing = self.restic(
+            "ls",
+            "--json",
+            "--recursive",
+            snapshot,
+            self.source,
+            self.state,
         )
-        self.assertEqual(
-            (current / "app/level1/level2/regular.txt").read_bytes(),
-            b"0123456789abcdef-rest",
-        )
-        self.assertEqual(
-            (current / "app/level1/level2/run.sh").stat().st_mode & 0o777, 0o755
-        )
+        export.verify(self.source, self.state, listing.splitlines())
 
-    def test_regular_wal_beside_symlinked_database_is_not_published(self):
-        linked = self.source / "linked"
-        linked.mkdir()
-        (linked / "home-assistant_v2.db").symlink_to("../hass/home-assistant_v2.db")
-        (linked / "home-assistant_v2.db-wal").write_bytes(
-            (self.source / "hass/home-assistant_v2.db-wal").read_bytes()
-        )
+    def test_database_created_during_capture_blocks_promotion(self):
+        self.restic("init")
+        self.prepare()
+        with closing(sqlite3.connect(self.source / "late")) as late:
+            late.executescript("PRAGMA journal_mode=WAL; CREATE TABLE jobs(id);")
+            snapshot = self.upload()
+            with self.assertRaisesRegex(ValueError, "unstaged SQLite"):
+                self.verify(snapshot)
+        (self.source / "late").unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.verify(snapshot)
+        with self.assertRaisesRegex(ValueError, "missing archived SQLite"):
+            export.verify(self.source, self.state, [])
 
-        current = self.prepare()
-        self.assertFalse((current / "linked/home-assistant_v2.db-wal").exists())
-        with sqlite3.connect(current / "linked/home-assistant_v2.db") as restored:
-            self.assertEqual(
-                restored.execute("SELECT value FROM messages").fetchall(),
-                [("committed WAL record",)],
-            )
-            self.assertEqual(
-                restored.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
-            )
-
-    def test_links_are_copied_without_reading_targets_and_sockets_are_skipped(self):
+    def test_restore_after_source_loss(self):
+        self.restic("init")
+        cache = Path("browser/GPUCache/index.db")
+        (self.source / cache).parent.mkdir(parents=True)
+        with closing(sqlite3.connect(self.source / cache)) as db:
+            db.execute("CREATE TABLE cache(id)")
+        with tempfile.TemporaryDirectory(dir=self.root) as stage:
+            with self.assertRaisesRegex(ValueError, "missing required SQLite"):
+                export.prepare(self.source, Path(stage), [cache])
+        db = self.db
+        # Retired services still have private databases and ordinary workspace files.
+        retired = Path("hermes/.hermes/extensionless")
+        (self.source / retired.parent).mkdir(parents=True, mode=0o700)
+        workspace = self.source / "hermes/workspace"
+        workspace.mkdir()
+        script = workspace / "run me.sh"
+        script.write_text("fixture")
+        script.chmod(0o751)
+        (workspace / "empty").touch()
+        special = "test[1]*?$HOME.db"
+        with closing(sqlite3.connect(self.source / special)) as dbfile:
+            dbfile.execute("CREATE TABLE sample(id)")
+        (self.source / "test1-other.db").write_text("ordinary")
+        (self.source / "alias").symlink_to(db)
+        (self.source / "alias-wal").write_bytes(b"not a valid WAL")
         (self.source / "loop").symlink_to(".")
-        (self.source / "outside").symlink_to("/etc/hosts")
-        with socket.socket(socket.AF_UNIX) as sock:
+        (self.source / "outside").symlink_to("/missing-target")
+        with (
+            socket.socket(socket.AF_UNIX) as sock,
+            closing(sqlite3.connect(self.source / retired)) as jobs,
+        ):
             sock.bind(str(self.source / "runtime.sock"))
-            current = self.prepare()
-        self.assertEqual(os.readlink(current / "outside"), "/etc/hosts")
-        self.assertEqual(os.readlink(current / "loop"), ".")
-        self.assertFalse((current / "runtime.sock").exists())
-
-    def test_restore_wal_databases_without_source_sidecars(self):
-        with closing(sqlite3.connect(self.source / "jobs.db")) as jobs:
             jobs.execute("PRAGMA journal_mode=WAL")
-            jobs.execute("CREATE TABLE jobs(id INTEGER PRIMARY KEY)")
+            jobs.execute("CREATE TABLE jobs(id INTEGER)")
             jobs.execute("INSERT INTO jobs VALUES (42)")
             jobs.commit()
-            self.assertGreater((self.source / "jobs.db-wal").stat().st_size, 0)
-            current = self.prepare()
-
-        databases = json.loads((current.parent / "manifest.json").read_text())["sqlite"]
-        self.assertCountEqual(
-            databases, ["services/hass/home-assistant_v2.db", "services/jobs.db"]
-        )
-        restore = self.root / "restore"
-        env = dict(
-            os.environ,
-            RESTIC_REPOSITORY=str(self.root / "repo"),
-            RESTIC_PASSWORD="fixture",
-        )
-
-        def restic(*args):
-            subprocess.run(
-                ["restic", "--no-cache", *args], cwd=current, env=env, check=True
-            )
-
-        restic("init")
-        restic("backup", ".")
-        restic("restore", "--verify", "latest", "--target", restore)
-        for name, query, expected in [
-            ("jobs.db", "SELECT id FROM jobs", 42),
-            (
-                "hass/home-assistant_v2.db",
-                "SELECT value FROM messages",
-                "committed WAL record",
-            ),
+            self.assertGreater((self.source / f"{retired}-wal").stat().st_size, 0)
+            self.prepare()
+            self.assertFalse((self.state / "services" / cache).exists())
+            self.assertFalse((self.state / "services/hermes/workspace").exists())
+            self.assertFalse((self.state / "services/alias").exists())
+            self.database.execute("DELETE FROM messages")
+            self.database.commit()
+            self.database.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            snapshot = self.upload()
+            self.verify(snapshot)
+            home = self.state / "home"
+            home.mkdir()
+            staged = home / "state.sqlite"
+            staged.touch()
+            with self.assertRaisesRegex(ValueError, "home/state.sqlite"):
+                self.verify(snapshot)
+            staged.unlink()
+            (self.state / "services" / db).write_bytes(b"wrong size")
+            with self.assertRaisesRegex(ValueError, "size mismatch"):
+                self.verify(snapshot)
+        self.database.close()
+        shutil.rmtree(self.source)
+        shutil.rmtree(self.state)
+        target = self.root / snapshot
+        self.restic("restore", "--verify", snapshot, "--target", target)
+        restored = target / self.root.relative_to("/")
+        files = restored / "services"
+        staged = restored / self.state.name / "services"
+        self.assertFalse((files / cache).exists())
+        executable = files / script.relative_to(self.source)
+        self.assertEqual(executable.read_text(), "fixture")
+        self.assertEqual(executable.stat().st_mode & 0o777, 0o751)
+        self.assertEqual((files / retired.parent).stat().st_mode & 0o777, 0o700)
+        self.assertEqual((executable.parent / "empty").read_bytes(), b"")
+        self.assertEqual(os.readlink(files / "outside"), "/missing-target")
+        self.assertEqual(os.readlink(files / "loop"), ".")
+        self.assertTrue((staged / special).is_file())
+        self.assertEqual((files / "test1-other.db").read_text(), "ordinary")
+        for name in (special, db, retired, "alias-wal", "runtime.sock"):
+            self.assertFalse((files / name).exists(), name)
+        for suffix in ("-wal", "-shm", "-journal"):
+            self.assertFalse(list(files.rglob("*" + suffix)))
+        for name, query, rows in [
+            (db, "SELECT value FROM messages", [("committed WAL record",)]),
+            (retired, "SELECT id FROM jobs", [(42,)]),
         ]:
-            for suffix in ("-wal", "-shm"):
-                self.assertFalse((current / (name + suffix)).exists())
-            with closing(sqlite3.connect(restore / name)) as db:
+            os.replace(staged / name, files / name)
+            with closing(sqlite3.connect(files / name)) as conn:
                 self.assertEqual(
-                    db.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
+                    conn.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
                 )
-                self.assertEqual(db.execute(query).fetchall(), [(expected,)])
+                self.assertEqual(conn.execute(query).fetchall(), rows)
+        self.assertTrue((files / "alias").samefile(files / db))
 
-    def test_snapshot_and_publish_failures_preserve_last_good_bytes(self):
-        previous = self.prepare().resolve()
-        saved = previous / "hass/home-assistant_v2.db"
-        original = saved.read_bytes()
-        self.database.execute("INSERT INTO messages VALUES ('new record')")
-        self.database.commit()
-
-        # Sorted after hass, so the new Home Assistant snapshot is already staged.
+    def test_failed_export_omits_partial_tree_and_preserves_other_sources(self):
+        self.restic("init")
         broken = self.source / "jobs.db"
         broken.write_bytes(export.SQLITE_HEADER + b"invalid database" * 20)
         with self.assertRaises(subprocess.CalledProcessError):
             self.prepare()
-        self.assert_preserved(previous, saved, original)
-
+        failed = self.upload()
+        self.assertEqual(
+            self.restic("dump", failed, str(self.root / "report")), "unrelated fixture"
+        )
+        self.assertNotIn("/services/", self.restic("ls", failed))
         broken.unlink()
-        with patch.object(export.os, "replace", side_effect=OSError("publish failed")):
-            with self.assertRaisesRegex(OSError, "publish failed"):
-                self.prepare()
-        self.assert_preserved(previous, saved, original)
+        self.prepare()
+        self.assertIn(
+            "/services/hass/home-assistant_v2.db", self.restic("ls", self.upload())
+        )
 
-    def assert_preserved(self, previous, saved, original):
-        self.assertEqual((self.state / "current/services").resolve(), previous)
-        self.assertEqual(list(self.state.glob("snapshot-*/services")), [previous])
-        self.assertEqual(list(self.state.glob(".current-*")), [])
-        self.assertEqual(saved.read_bytes(), original)
+    def test_failed_publish_never_selects_incomplete_sources(self):
+        with (
+            patch.object(export.os, "replace", side_effect=OSError("no space")),
+            self.assertRaisesRegex(OSError, "no space"),
+        ):
+            self.prepare()
+
+    def test_wal_without_shared_memory(self):
+        source = self.source / self.db
+        for suffix in ("", "-wal"):
+            shutil.copyfile(str(source) + suffix, self.source / ("stopped.db" + suffix))
+        self.prepare()
+        with closing(sqlite3.connect(self.state / "services/stopped.db")) as db:
+            self.assertEqual(
+                db.execute("SELECT value FROM messages").fetchone(),
+                ("committed WAL record",),
+            )
+
+    def test_database_name_cannot_inject_exclusions(self):
+        with closing(sqlite3.connect(self.source / "bad\n*")) as db:
+            db.execute("CREATE TABLE test(id)")
+        with self.assertRaisesRegex(ValueError, "unsafe Restic"):
+            self.prepare()
 
 
 if __name__ == "__main__":

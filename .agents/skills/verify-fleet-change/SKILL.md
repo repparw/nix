@@ -5,6 +5,9 @@ description: "Verify proposed NixOS and Home Manager changes before review or de
 
 # Verify a fleet change
 
+In the dev shell, run linters directly and format with `treefmt <paths>`.
+Outside the shell or after formatter inputs change, use `nix fmt -- <paths>`.
+
 Work in the checkout. Leave activation (including dry activation) and live checks
 to [fleet-operations](../fleet-operations/SKILL.md).
 
@@ -13,7 +16,10 @@ affected host in `nixosConfigurations`. Compare with the previous value or an
 unaffected host to catch unintended changes.
 
 Use `nix eval --no-update-lock-file` or `nix build --no-update-lock-file --no-link`.
-Make sure Git tracks new sources. Respect configured build limits.
+Respect configured build limits. Run `git add -N -- <file>` before evaluating
+new sources. If the index is read-only, evaluate `path:<dir>#<target>` from a
+temporary copy of tracked working files plus only the new sources you name.
+Nix ignores `GIT_INDEX_FILE` for Git flakes.
 
 Group related values from one host and revision in a single evaluation so they
 share the module graph. This query returns two settings together.

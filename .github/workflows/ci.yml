@@ -21,9 +21,15 @@ permissions:
   contents: read
 
 concurrency:
-  # Exact SHA does not identify all required checks: isolate the manifests.
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && format('{0}-{1}-{2}', github.sha, inputs.expected_sha, inputs.extra_builds || 'none') || github.run_id) }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  # A rerun of an older push must not cancel validation of the current main.
+  group: >-
+    ci-${{ github.event_name }}-${{
+      github.event.pull_request.number ||
+      github.event_name == 'workflow_dispatch' && format('{0}-{1}-{2}', github.sha, inputs.expected_sha, inputs.extra_builds || 'none') ||
+      github.run_attempt > 1 && github.run_id ||
+      github.ref
+    }}
+  cancel-in-progress: true
 
 jobs:
   validate:
