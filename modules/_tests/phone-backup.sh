@@ -7,7 +7,16 @@ mkdir -m 700 /client
 echo unaffected > /var/lib/unrelated-fixture
 cd /client
 bash "$1" 127.0.0.1 /etc/ssh/ssh_host_ecdsa_key.pub /client/phone-profile
-install -m644 phone-profile/upload.pub /run/phone.pub
+# Use the VM fixture's client key without modifying the server's installed key.
+install -m600 "$2" phone-profile/upload
+ssh-keygen -y -f phone-profile/upload >phone-profile/upload.pub
+keys=/etc/ssh/authorized_keys.d/phone-backup
+test "$(stat -c '%u:%g:%a' "$keys")" = 0:0:444
+sshd -T -C user=phone-backup,addr=127.0.0.1,host=localhost > /client/sshd-effective
+grep -Fxi 'strictmodes yes' /client/sshd-effective
+grep -Fxi 'authorizedkeysfile /etc/ssh/authorized_keys.d/%u' /client/sshd-effective
+test ! -L "$keys"
+test "$(ssh-keygen -lf "$keys" | cut -d' ' -f2)" = "$(ssh-keygen -lf phone-profile/upload.pub | cut -d' ' -f2)"
 head -c 32 /dev/urandom | base64 >/run/restic-password
 inbox=/srv/phone/s23/incoming
 client=(rclone --config /client/phone-profile/rclone.conf --retries 1 --low-level-retries 1)
@@ -61,7 +70,7 @@ echo fixture > source/nested/export.txt
 test ! -d "$inbox/nested"
 # Also cover residual wire-level temp names, regardless of rclone version.
 find "$inbox" -type d -exec touch {}/unfinished.partial \;
-systemctl start restic-backups-offsite restic-backups-claro
+systemctl start restic-backups-offsite
 cp first second
 sed -i 's/pilot-one/pilot-two/' second
 touch -m -d '+10 seconds' second
@@ -101,28 +110,26 @@ cp -p second source/state.json
 rm source/state.json
 "${client[@]}" copy source s23:
 "${client[@]}" cat s23:state.json | cmp second -
-systemctl start restic-backups-offsite restic-backups-claro
+systemctl start restic-backups-offsite
 
 # Recover both revisions with only the offline crypt config and Restic access.
 rm -rf phone-profile
 systemctl stop sshd srv-phone.mount
 export RESTIC_PASSWORD_FILE=/run/restic-password
-for job in offsite claro; do
-  export RESTIC_REPOSITORY="/var/lib/test-repo-$job"
-  restic check --read-data
-  mapfile -t snapshots < <(restic snapshots --json | jq -r 'sort_by(.time)[] | .id')
-  test "${#snapshots[@]}" -eq 2
-  for index in 0 1; do
-    restic dump "${snapshots[index]}" "/var/lib/backup-exports/$job.json" | jq -e '.status == "complete"'
-    target="/restore-$job-$index"
-    restic restore --verify "${snapshots[index]}" --target "$target" --include /srv/phone/s23/incoming
-    expected=first
-    if [[ $index == 1 ]]; then expected=second; fi
-    test -z "$(find "$target" -name '*.partial')"
-    (cd "$target/srv/phone/s23" && rclone --config /client/recovery.conf copy s23: ./recovered)
-    cmp "$expected" "$target/srv/phone/s23/recovered/state.json"
-    cmp source/nested/export.txt "$target/srv/phone/s23/recovered/nested/export.txt"
-  done
+export RESTIC_REPOSITORY="/var/lib/test-repo-offsite"
+restic check --read-data
+mapfile -t snapshots < <(restic snapshots --json | jq -r 'sort_by(.time)[] | .id')
+test "${#snapshots[@]}" -eq 2
+for index in 0 1; do
+  restic dump "${snapshots[index]}" "/var/lib/backup-exports/offsite.json" | jq -e '.status == "complete"'
+  target="/restore-offsite-$index"
+  restic restore --verify "${snapshots[index]}" --target "$target" --include /srv/phone/s23/incoming
+  expected=first
+  if [[ $index == 1 ]]; then expected=second; fi
+  test -z "$(find "$target" -name '*.partial')"
+  (cd "$target/srv/phone/s23" && rclone --config /client/recovery.conf copy s23: ./recovered)
+  cmp "$expected" "$target/srv/phone/s23/recovered/state.json"
+  cmp source/nested/export.txt "$target/srv/phone/s23/recovered/nested/export.txt"
 done
 
 # With the backing volume absent, still capture unrelated Pi state and
@@ -130,6 +137,5 @@ done
 reject systemctl start restic-backups-offsite
 reject mountpoint /srv/phone
 jq -e '.exports.phone.status == "failed"' /var/lib/backup-exports/offsite.json
-export RESTIC_REPOSITORY=/var/lib/test-repo-offsite
 restic snapshots --json | jq -e 'length == 3'
 restic dump latest /var/lib/unrelated-fixture | cmp /var/lib/unrelated-fixture -

@@ -4,7 +4,13 @@
       enable = true;
       package = pkgs.symlinkJoin {
         name = "nh-${pkgs.nh.version}";
-        paths = [ pkgs.nh ];
+        # A GC root keeps the store closure alive, but nh can still unlink
+        # the numbered generation needed for rollback after the next switch.
+        paths = [
+          (pkgs.nh.overrideAttrs (old: {
+            patches = (old.patches or [ ]) ++ [ ./nh-retention.patch ];
+          }))
+        ];
         inherit (pkgs.nh) meta;
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''

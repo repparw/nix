@@ -1,5 +1,6 @@
 {
   den,
+  inputs,
   ...
 }:
 {
@@ -29,10 +30,42 @@
         lib,
         ...
       }:
+      let
+        # Live-compatibility pins (see the `disko` block below). The live
+        # disk has no GPT PARTLABELs (`/dev/disk/by-partlabel` does not exist
+        # on epsilon), so Disko's by-partlabel devices cannot boot it as-is.
+        # These paths keep the evaluated config identical to the pre-Disko
+        # one until an explicit relabel/reinstall replaces them.
+        persistDevice = "/dev/disk/by-partuuid/daa9a574-99f0-449e-b43a-463650870efb";
+        espDevice = "/dev/disk/by-uuid/4DD2-903D";
+        espPartDevice = config.disko.devices.disk.main.content.partitions.ESP.device;
+        rootMountPoint = config.disko.rootMountPoint;
+        discordNotify =
+          (import ../_services/lib.nix { inherit lib pkgs; }).mkDiscordNotify
+            config.modules.services.discordChannelId;
+        claroSpace = pkgs.writeShellApplication {
+          name = "claro-space";
+          runtimeInputs = [
+            pkgs.coreutils
+            pkgs.rclone
+            pkgs.jq
+            discordNotify
+          ];
+          text = ''
+            free=$(timeout 45s rclone --config ${config.services.restic.backups.offsite.rcloneConfigFile} about claro: --json |
+              jq -ser 'select(length == 1) | .[0].free | numbers | select(. >= 0 and . == floor)')
+            if (( free <= 4 * 1024 * 1024 * 1024 )); then
+              discord-notify post "Low Claro backup space: $((free / 1024 / 1024)) MiB free." >/dev/null
+            fi
+          '';
+        };
+      in
       {
+        imports = [ inputs.disko.nixosModules.disko ];
+
         sops.secrets.claroReplicaPassword.sopsFile = ../../secrets/epsilon/users.sops.yaml;
         systemd.services.restic-copy-claro = {
-          description = "Replicate verified Pi backups to Claro";
+          description = "Replicate verified Drive backups to Claro";
           after = [
             "network-online.target"
             "restic-backups-offsite.service"
@@ -44,6 +77,7 @@
             jq
           ];
           environment.GOMAXPROCS = "1";
+          environment.CLARO_REPLICAS = "pi epsilon alpha";
           serviceConfig = {
             Type = "oneshot";
             DynamicUser = true;
@@ -54,8 +88,11 @@
             UMask = "0077";
             Nice = 17;
             IOSchedulingClass = "idle";
-            MemoryMax = "1G";
-            TimeoutStartSec = "110min";
+            # Restic holds two repository indexes while copying.
+            MemoryMax = "2G";
+            TimeoutStartSec = "340min";
+            # Check once even on copy failure. Keep the bot token root-only and preserve the copy result.
+            ExecStopPost = "-+${lib.getExe claroSpace}";
             LoadCredential = [
               "drive:${config.sops.secrets.resticPassword.path}"
               "claro:${config.sops.secrets.claroReplicaPassword.path}"
@@ -64,19 +101,16 @@
           };
           script = ''
             export TMPDIR="$RUNTIME_DIRECTORY" RCLONE_CONFIG="$RUNTIME_DIRECTORY/rclone.conf"
-            # Isolate OAuth refresh from both direct jobs.
+            export RESTIC_CACHE_DIR="$RUNTIME_DIRECTORY/cache"
+            # Isolate OAuth refresh from the Drive producer.
             cp "$CREDENTIALS_DIRECTORY/producer" "$RCLONE_CONFIG"
             chmod 600 "$RCLONE_CONFIG"
-            # During overlap the two seeds share 4 GiB. Leave room for lock and index writes.
-            set -o pipefail
-            used=$(rclone size claro:restic-v2 --json | jq -er '.bytes | numbers | select(. >= 0)')
-            remaining=$((4 * 1024 * 1024 * 1024 - used - 32 * 1024 * 1024))
-            if (( remaining <= 0 )); then
-              echo "Claro replica allowance exhausted" >&2
-              exit 1
-            fi
-            export RCLONE_MAX_TRANSFER="''${remaining}B" RCLONE_CUTOFF_MODE=HARD
-            exec ${pkgs.runtimeShell} ${../scripts/backup/copy.sh} pi rclone:gd-crypt:restic/pi rclone:claro:restic-v2/pi
+            failed=0
+            for host in $CLARO_REPLICAS; do
+              timeout -k 1m 110m ${pkgs.runtimeShell} ${../scripts/backup/copy.sh} \
+                "$host" "rclone:gd-crypt:restic/$host" "rclone:claro:restic-v2/$host" || failed=1
+            done
+            exit "$failed"
           '';
         };
         systemd.timers.restic-copy-claro = {
@@ -185,20 +219,118 @@
           }
         ];
 
-        fileSystems = {
-          "/" = {
-            device = "tmpfs";
-            fsType = "tmpfs";
-            options = [
-              "x-initrd.mount"
-              "mode=0755"
-              "size=50%"
-            ];
+        # Disko layout for the boot disk only. The live OCI disk also has an
+        # unmounted 923M ext4 partition labelled BOOT (sda16) that NixOS never
+        # references; it is intentionally not modelled, so a reinstall gives
+        # its space to `persist`. No EF02 partition is declared, so Disko does
+        # not inject GRUB `devices`/`efiSupport` settings (see above).
+        disko = {
+          enableConfig = true;
+          devices = {
+            disk.main = {
+              type = "disk";
+              device = "/dev/disk/by-id/scsi-360b7eb0614b748e6b7adc181bbe804d2";
+              content = {
+                type = "gpt";
+                partitions = {
+                  ESP = {
+                    # Live ESP is 99M.
+                    size = "99M";
+                    type = "EF00";
+                    content = {
+                      type = "filesystem";
+                      format = "vfat";
+                      # Live vfat label.
+                      extraArgs = [
+                        "-n"
+                        "UEFI"
+                      ];
+                      mountpoint = "/boot/efi";
+                      mountOptions = [ "defaults" ];
+                    };
+                  };
+                  persist = {
+                    size = "100%";
+                    content = {
+                      type = "filesystem";
+                      format = "ext4";
+                      # Live ext4 label.
+                      extraArgs = [
+                        "-L"
+                        "cloudimg-rootfs"
+                      ];
+                      mountpoint = "/persist";
+                      # The only live option; NixOS auto-adds it again for
+                      # needed-for-boot mounts, so the pin below forces the
+                      # single-element list.
+                      mountOptions = [ "x-initrd.mount" ];
+                      # Disko mounts `/boot/efi` before `/persist` (no ordering
+                      # edge between them) and cannot declare `/nix` without
+                      # violating the `!(fileSystems ? "/nix")` assertion. Bind
+                      # `/boot` and `/nix` from `/persist` and remount the ESP on
+                      # top of `/boot` so `nixos-install` writes kernels and the
+                      # store onto persistent storage.
+                      postMountHook = ''
+                        mkdir -p "${rootMountPoint}/persist/boot/efi" \
+                          "${rootMountPoint}/persist/nix" \
+                          "${rootMountPoint}/boot" \
+                          "${rootMountPoint}/nix"
+                        if ! findmnt "$device" "${rootMountPoint}/boot" >/dev/null 2>&1; then
+                          if findmnt "${espPartDevice}" "${rootMountPoint}/boot/efi" >/dev/null 2>&1; then
+                            umount "${rootMountPoint}/boot/efi"
+                          fi
+                          mount --bind "${rootMountPoint}/persist/boot" "${rootMountPoint}/boot"
+                        fi
+                        if ! findmnt "${espPartDevice}" "${rootMountPoint}/boot/efi" >/dev/null 2>&1; then
+                          mount "${espPartDevice}" "${rootMountPoint}/boot/efi" \
+                            -t vfat -o defaults
+                        fi
+                        if ! findmnt "$device" "${rootMountPoint}/nix" >/dev/null 2>&1; then
+                          mount --bind "${rootMountPoint}/persist/nix" "${rootMountPoint}/nix"
+                        fi
+                      '';
+                      preUnmountHook = ''
+                        if findmnt "$device" "${rootMountPoint}/persist" >/dev/null 2>&1; then
+                          if findmnt "$device" "${rootMountPoint}/nix" >/dev/null 2>&1; then
+                            umount "${rootMountPoint}/nix"
+                          fi
+                          if findmnt "${espPartDevice}" "${rootMountPoint}/boot/efi" >/dev/null 2>&1; then
+                            umount "${rootMountPoint}/boot/efi"
+                          fi
+                          if findmnt "$device" "${rootMountPoint}/boot" >/dev/null 2>&1; then
+                            umount "${rootMountPoint}/boot"
+                          fi
+                        fi
+                      '';
+                    };
+                  };
+                };
+              };
+            };
+            nodev."/" = {
+              fsType = "tmpfs";
+              mountpoint = "/";
+              mountOptions = [
+                "x-initrd.mount"
+                "mode=0755"
+                "size=50%"
+              ];
+            };
           };
+        };
 
+        # Live-compatibility pins over Disko's generated config, plus the
+        # runtime `/boot` bind mount (Disko hooks handle `/boot` and `/nix`
+        # binds during install/mount). Without the device pins, the deployed
+        # system would use Disko's by-partlabel devices, which do not exist on
+        # the live disk. Remove the pins only together with a relabel or
+        # reinstall that adopts Disko's devices.
+        fileSystems = {
           "/persist" = {
-            device = "/dev/disk/by-partuuid/daa9a574-99f0-449e-b43a-463650870efb";
-            fsType = "ext4";
+            device = lib.mkForce persistDevice;
+            # `mkForce` also overrides NixOS's automatic duplicate
+            # `x-initrd.mount` for needed-for-boot mounts, so spell it out.
+            options = lib.mkForce [ "x-initrd.mount" ];
             neededForBoot = true;
           };
 
@@ -210,8 +342,7 @@
           };
 
           "/boot/efi" = {
-            device = "/dev/disk/by-uuid/4DD2-903D";
-            fsType = "vfat";
+            device = lib.mkForce espDevice;
           };
         };
 

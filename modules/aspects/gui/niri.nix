@@ -59,6 +59,11 @@
         screenshotArea = screenshotAction "Screenshot Area" "screenshot" {
           show-pointer = false;
         };
+        # A cast shows whatever is behind a hidden overlay.
+        hideFromScreencast = {
+          _args = [ "screencast" ];
+          _props.kind = "hide";
+        };
         titledSpawn = title: command: {
           _props.hotkey-overlay-title = title;
           spawn = command;
@@ -171,6 +176,7 @@
               always-center-single-column = { };
               center-focused-column = "never";
               empty-workspace-above-first = { };
+              fullscreen-backdrop-color = "transparent";
               default-column-display = "tabbed";
               tab-indicator.hide-when-single-tab = { };
               default-column-width.proportion = 0.5;
@@ -271,7 +277,7 @@
               "Ctrl+Alt+Shift+E" = spawn [ "Discord" ];
               "Ctrl+Alt+Shift+F" = spawn [
                 "wpctl"
-                "set-source-mute"
+                "set-mute"
                 "@DEFAULT_SOURCE@"
                 "toggle"
               ];
@@ -341,6 +347,7 @@
               {
                 window-rule = {
                   match._props.app-id = "^io[.]github[.]nokse22[.]teleprompter$";
+                  block-out-from = hideFromScreencast;
                   open-floating = true;
                   open-on-output = "DP-1";
                   default-column-width.fixed = 600;
@@ -350,6 +357,12 @@
                     y = 0;
                     relative-to = "top";
                   };
+                };
+              }
+              {
+                layer-rule = {
+                  match._props.namespace = "^ashell-toast-layer$";
+                  block-out-from = hideFromScreencast;
                 };
               }
               {
@@ -409,7 +422,7 @@
                 window-rule = {
                   match._props.app-id = "^(steam_app_.*)$";
                   open-fullscreen = true;
-                  variable-refresh-rate = true;
+                  variable-refresh-rate = "fullscreen-only";
                   open-on-output = "DP-1";
                 };
               }

@@ -1,16 +1,16 @@
 { pkgs, phone }:
+let
+  keys = import (pkgs.path + "/nixos/tests/ssh-keys.nix") pkgs;
+in
 pkgs.testers.runNixOSTest {
   name = "phone-backup";
-  nodes.machine = { config, lib, ... }: {
+  nodes.machine = { config, ... }: {
     imports = [
       phone
       (import ../aspects/backup.nix { den = null; }).den.aspects.backup.nixos
       (import ../aspects/persistence.nix { inputs = { }; }).den.aspects.persistence.provides.schema.nixos
     ];
-    # Keep both test revisions despite running them within the same minute.
-    modules.backup.verifiedDrive = true;
-    modules.backup.retentionArgs = [ "--keep-last 2" ];
-    modules.phoneBackup.publicKeyFile = "/run/phone.pub";
+    modules.phoneBackup.publicKeyFile = builtins.toFile "phone.pub" keys.snakeOilEd25519PublicKey;
     virtualisation.memorySize = 2304;
     virtualisation.diskSize = 4096;
     networking.useDHCP = false;
@@ -26,15 +26,15 @@ pkgs.testers.runNixOSTest {
         }
       ];
     };
-    services.restic.backups = lib.genAttrs [ "offsite" "claro" ] (name: {
-      repository = "/var/lib/test-repo-${name}";
+    services.restic.backups.offsite = {
+      repository = "/var/lib/test-repo-offsite";
       passwordFile = "/run/restic-password";
       initialize = true;
       timerConfig = null;
       paths = config.modules.backup.paths ++ [ "/var/lib/unrelated-fixture" ];
       exclude = config.modules.backup.excludes;
       extraBackupArgs = [ "--one-file-system" ];
-    });
+    };
     environment.systemPackages = with pkgs; [
       rclone
       restic
@@ -57,6 +57,6 @@ pkgs.testers.runNixOSTest {
     machine.succeed("phone-backup-provision")
     machine.fail("phone-backup-provision")
     machine.succeed("systemctl start srv-phone.mount && systemctl start phone-storage-ready")
-    machine.succeed("bash ${./phone-backup.sh} ${../scripts/backup/phone-profile.sh}", timeout=timedelta(seconds=180))
+    machine.succeed("bash ${./phone-backup.sh} ${../scripts/backup/phone-profile.sh} ${keys.snakeOilEd25519PrivateKey}", timeout=timedelta(seconds=180))
   '';
 }
