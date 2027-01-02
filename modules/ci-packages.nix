@@ -52,19 +52,25 @@ let
         ]
       )
     );
-  # Publish only expensive hermetic checks that allow substitution; main-packages
-  # already handles main-only Cachix uploads and skips already-cached outputs.
+  # Publish only expensive hermetic x86_64-linux checks (run-checks.sh targets
+  # x86_64-linux only) that allow substitution; main-packages handles main-only
+  # Cachix uploads and skips already-cached outputs.
+  cachedCheckNames = [ "backup-exports" ];
   cachedChecks =
     system:
-    let
-      checks = inputs.self.checks.${system} or { };
-      selected = lib.optional (checks ? backup-exports) checks.backup-exports;
-    in
-    map (
-      check:
-      assert check.allowSubstitutes or true;
-      check
-    ) selected;
+    lib.optionals (system == "x86_64-linux") (
+      let
+        checks = inputs.self.checks.${system} or { };
+      in
+      map (
+        name:
+        let
+          check = checks.${name};
+        in
+        assert check.allowSubstitutes or true;
+        check
+      ) cachedCheckNames
+    );
   targetsFor =
     system: hosts:
     let
@@ -91,7 +97,7 @@ in
       packages.nix-fast-build = pkgs.nix-fast-build;
       checks.ci-package-targets = import ./_tests/ci-packages.nix {
         inherit pkgs;
-        cachedChecks = [ config.checks.backup-exports ];
+        cachedChecks = map (name: config.checks.${name}) cachedCheckNames;
       };
     };
 }

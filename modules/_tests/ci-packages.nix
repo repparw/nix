@@ -57,67 +57,60 @@ let
     };
   };
   backupCheck = pkgs.runCommand "mock-backup-exports" { } "touch $out";
-  backupCheckArm = pkgs.runCommand "mock-backup-exports-arm" { } "touch $out";
   localBackupCheck = pkgs.runCommandLocal "mock-local-backup-exports" { } "touch $out";
-  moduleWithChecks =
+  pathsFor =
     checks: system:
-    import ../ci-packages.nix {
-      inherit lib;
-      den.hosts = hosts;
-      inputs = {
-        self.nixosConfigurations = lib.genAttrs (lib.concatMap lib.attrNames (lib.attrValues hosts)) (
-          name:
-          if !(builtins.hasAttr name hosts.${system}) then
-            throw "foreign host ${name} forced on ${system}"
-          else if name == "micro" then
-            {
-              inherit options;
-              config = {
-                environment.systemPackages = [ pkgs.gzip ];
-                services = { };
-                containers = { };
-              };
-            }
-          else
-            { inherit config options; }
-        );
-        self.packages = {
-          x86_64-linux = {
-            custom = pkgs.gawk;
-            cachix = pkgs.coreutils;
-            nix-fast-build = pkgs.bash;
-            vmAlpha = throw "host VM image must never be a CI package target";
+    let
+      module = import ../ci-packages.nix {
+        inherit lib;
+        den.hosts = hosts;
+        inputs = {
+          self.nixosConfigurations = lib.genAttrs (lib.concatMap lib.attrNames (lib.attrValues hosts)) (
+            name:
+            if !(builtins.hasAttr name hosts.${system}) then
+              throw "foreign host ${name} forced on ${system}"
+            else if name == "micro" then
+              {
+                inherit options;
+                config = {
+                  environment.systemPackages = [ pkgs.gzip ];
+                  services = { };
+                  containers = { };
+                };
+              }
+            else
+              { inherit config options; }
+          );
+          self.packages = {
+            x86_64-linux = {
+              custom = pkgs.gawk;
+              cachix = pkgs.coreutils;
+              nix-fast-build = pkgs.bash;
+              vmAlpha = throw "host VM image must never be a CI package target";
+            };
+            aarch64-linux = {
+              free-games-claimer = pkgs.hello;
+              cachix = pkgs.coreutils;
+              nix-fast-build = pkgs.bash;
+              pi-sd-image = throw "host SD image must never be a CI package target";
+              vmAlpha = throw "host VM image must never be a CI package target";
+            };
           };
-          aarch64-linux = {
-            free-games-claimer = pkgs.hello;
-            cachix = pkgs.coreutils;
-            nix-fast-build = pkgs.bash;
-            pi-sd-image = throw "host SD image must never be a CI package target";
-            vmAlpha = throw "host VM image must never be a CI package target";
-          };
+          self.checks = checks;
         };
-        self.checks = checks;
       };
-    };
-  module = moduleWithChecks {
+    in
+    map (package: package.drvPath) (lib.attrValues module.flake.ciPackages.${system});
+  paths = pathsFor {
     x86_64-linux = {
       backup-exports = backupCheck;
       uncached = throw "uncached check forced";
     };
-    aarch64-linux = {
-      backup-exports = backupCheckArm;
-      uncached = throw "uncached check forced";
-    };
+    aarch64-linux = throw "non-x86_64 checks forced";
   };
-  paths =
-    system: map (package: package.drvPath) (lib.attrValues (module system).flake.ciPackages.${system});
   localCheckRejected =
     !(builtins.tryEval (
-      builtins.deepSeq (map (package: package.drvPath) (
-        lib.attrValues
-          (moduleWithChecks { x86_64-linux.backup-exports = localBackupCheck; } "x86_64-linux")
-          .flake.ciPackages.x86_64-linux
-      )) true
+      builtins.deepSeq (pathsFor { x86_64-linux.backup-exports = localBackupCheck; } "x86_64-linux") true
     )).success;
   expected = map (package: package.drvPath) [
     pkgs.hello
@@ -127,6 +120,7 @@ let
     pkgs.gnugrep
   ];
 in
+assert cachedChecks != [ ];
 assert lib.all (check: check.allowSubstitutes or true) cachedChecks;
 assert localCheckRejected;
 assert
@@ -138,8 +132,6 @@ assert
       backupCheck.drvPath
     ]
   );
-assert
-  lib.sort builtins.lessThan (paths "aarch64-linux")
-  == lib.sort builtins.lessThan (expected ++ [ backupCheckArm.drvPath ]);
+assert lib.sort builtins.lessThan (paths "aarch64-linux") == lib.sort builtins.lessThan expected;
 assert lib.sort builtins.lessThan (paths "riscv64-linux") == lib.sort builtins.lessThan expected;
 pkgs.runCommandLocal "check-ci-package-targets" { } "touch $out"
