@@ -84,8 +84,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert (restore / "data/secrets.json").read_bytes() == vault.read_bytes()
         for i, path in enumerate(databases):
             restored = restore / "data" / path.relative_to(src)
-            with sqlite3.connect(restored) as db:
-                assert db.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+            with sqlite3.connect(f"{restored.as_uri()}?immutable=1", uri=True) as db:
+                assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
                 assert db.execute("SELECT marker FROM fixture").fetchall() == [(i,)]
     first.close()
 
@@ -150,6 +150,9 @@ def replace_with_fifo(target):
         target.unlink()
     os.mkfifo(target)
 
+
+assert_rejected(lambda src, _c, _d, _dbs: (src.parent / "key").write_bytes(b""))
+assert_rejected(lambda src, _c, _d, _dbs: (src.parent / "key").unlink())
 
 # profiles.json symlink and FIFO
 assert_rejected(
