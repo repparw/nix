@@ -79,7 +79,9 @@ def load_state(now=None):
 def save_state(state):
     BASE.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = STATE_PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, sort_keys=True) + "\n")
+    # Older readers assume missing day means today and skip rollover after a rollback.
+    saved = dict(state, day=local_day(state["updated_at"]))
+    tmp.write_text(json.dumps(saved, sort_keys=True) + "\n")
     tmp.chmod(0o600)
     tmp.replace(STATE_PATH)
 

@@ -60,6 +60,16 @@ class WorkTimerTests(unittest.TestCase):
         self.assertEqual(s["day_clock_in_at"], at(20))
         self.assertTrue(s["midday_cued"])
 
+    def test_saved_day_allows_rollback_across_five(self):
+        self.toggle("work-toggle", at(3, 49))
+        self.toggle("break-toggle", at(4, 49))
+        state = self.toggle("work-toggle", at(4, 59))
+        self.assertEqual(timer.elapsed_today(state, at(4, 59)), 4200)
+        saved = json.loads(timer.STATE_PATH.read_text())
+        self.assertEqual(saved.get("day"), "2026-12-22")
+        timer.save_state(timer.tick(state, at(5, 1)))
+        self.assertEqual(json.loads(timer.STATE_PATH.read_text())["day"], "2026-12-23")
+
     def test_work_across_five_with_restart_and_call_deferral(self):
         start, boundary, end = at(4, 30), at(5), at(5, 30)
         self.toggle("work-toggle", start)
