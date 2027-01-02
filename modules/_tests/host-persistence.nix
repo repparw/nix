@@ -1,107 +1,96 @@
 {
-  inputs,
+  hosts,
   lib,
   pkgs,
 }:
 let
-  require =
-    case: condition: message:
-    lib.assertMsg condition "${case}: ${message}";
-  hosts = inputs.self.nixosConfigurations;
+  checkHost =
+    name:
+    let
+      host = hosts.${name}.config;
+      root = host.fileSystems."/";
+      persistence = host.environment.persistence."/persist";
+    in
+    lib.assertMsg (
+      root.fsType == "tmpfs"
+      && root.device == "tmpfs"
+      &&
+        lib.unique root.options == [
+          "x-initrd.mount"
+          "mode=0755"
+          "size=50%"
+        ]
+      && host.fileSystems."/persist".neededForBoot
+      && persistence.enable
+      && lib.any (entry: entry.directory == "/etc") persistence.directories
+      && host.boot.initrd.systemd.services ? check-persistence-state
+    ) "${name} must boot on tmpfs with persistent /etc and the initrd readiness check";
   alpha = hosts.alpha.config;
   alphaDirs = map (entry: entry.directory) alpha.environment.persistence."/persist".directories;
-  pi = hosts.pi.config;
-  sameFs =
-    (hosts.pi.extendModules {
-      modules = [
-        { fileSystems."/".device = lib.mkForce pi.fileSystems."/persist".device; }
-      ];
-    }).config;
+  withConfig = host: module: (host.extendModules { modules = [ module ]; }).config;
+  sameFs = withConfig hosts.pi {
+    fileSystems."/".device = lib.mkForce hosts.pi.config.fileSystems."/persist".device;
+  };
   extraDir = "/var/lib/persistence-schema-dir";
   extraFile = "/var/lib/persistence-schema-test";
-  withExtra =
-    (hosts.pi.extendModules {
-      modules = [
-        {
-          modules.persistence.persistRandomSeed = false;
-          modules.persistence.directories = [ extraDir ];
-          modules.persistence.files = [ extraFile ];
-        }
-      ];
-    }).config;
-  invalidPersistence =
-    (hosts.epsilon.extendModules {
-      modules = [
-        {
-          fileSystems."/persist".neededForBoot = lib.mkForce false;
-          modules.persistence.mutableAccounts = lib.mkForce false;
-          modules.persistence.directories = [
-            "/var/lib/fleet-unit-state"
-            "/var//lib/test"
-          ];
-          modules.persistence.files = [
-            "/etc/ssh/persistence-schema-test"
-            "/var/lib/nixos"
-            "/var/lib/./systemd/random-seed"
-            "/var/lib/systemd/random-seed"
-          ];
-          modules.persistence.persistRandomSeed = false;
-        }
-      ];
-    }).config;
-  persistenceErrors = map (a: a.message) (lib.filter (a: !a.assertion) invalidPersistence.assertions);
-  rejects = path: lib.any (lib.hasInfix path) persistenceErrors;
+  withExtra = withConfig hosts.pi {
+    modules.persistence.persistRandomSeed = false;
+    modules.persistence.directories = [ extraDir ];
+    modules.persistence.files = [ extraFile ];
+  };
+  invalidFiles = [
+    "/etc/ssh/persistence-schema-test"
+    "/var/lib/nixos"
+    "/var/lib/./systemd/random-seed"
+    "/var/lib/systemd/random-seed"
+  ];
+  invalidPersistence = withConfig hosts.epsilon {
+    fileSystems."/persist".neededForBoot = lib.mkForce false;
+    modules.persistence.mutableAccounts = lib.mkForce false;
+    modules.persistence.directories = [
+      "/var/lib/fleet-unit-state"
+      "/var//lib/test"
+    ];
+    modules.persistence.files = invalidFiles;
+    modules.persistence.persistRandomSeed = false;
+  };
+  errors = map (a: a.message) (lib.filter (a: !a.assertion) invalidPersistence.assertions);
+  rejects =
+    expected:
+    lib.assertMsg (lib.any (lib.hasInfix expected) errors) "Missing persistence error for ${expected}";
 in
-assert require "epsilon without boot-ready persistence"
-  (lib.any (lib.hasPrefix "Host persistence requires") persistenceErrors)
-  "expected an assertion about persistence boot readiness";
-assert require "epsilon without mutable accounts"
-  (lib.any (lib.hasPrefix "Mutable passwords require") persistenceErrors)
-  "expected an assertion about mutable passwords";
-assert require "pi with root and persistence on the same filesystem" (
+assert lib.all checkHost (lib.attrNames hosts);
+assert lib.all rejects (
+  invalidFiles
+  ++ [
+    "Host persistence requires"
+    "Mutable passwords require"
+    "Duplicate persisted directories declared:"
+    "/var//lib/test"
+  ]
+);
+assert lib.assertMsg (
   sameFs.environment.persistence."/persist".files == [ ]
-) "persistence must declare no file entries";
-assert require "pi without random seed" (
+) "pi must omit the seed when root and persistence share a filesystem";
+assert lib.assertMsg (
   map (entry: entry.file) withExtra.environment.persistence."/persist".files == [ extraFile ]
   && lib.any (
     mount: mount.where == extraDir && mount.what == "/persist${extraDir}"
   ) withExtra.systemd.mounts
   && lib.all (a: a.assertion) withExtra.assertions
 ) "aspect-declared files and directories must persist when the random seed is disabled";
-assert require "alpha persistence" (
-  alpha.fileSystems."/".fsType == "tmpfs"
-  && alpha.fileSystems."/".device == "tmpfs"
-  &&
-    alpha.fileSystems."/".options == [
-      "x-initrd.mount"
-      "mode=0755"
-      "size=50%"
-    ]
-  && alpha.fileSystems."/persist".device == alpha.fileSystems."/nix".device
+assert lib.assertMsg (
+  alpha.fileSystems."/persist".device == alpha.fileSystems."/nix".device
   && lib.elem "subvol=@" alpha.fileSystems."/persist".options
-  && alpha.fileSystems."/persist".neededForBoot
-  && alpha.environment.persistence."/persist".enable
   && lib.all (dir: lib.elem dir alphaDirs) [
-    "/etc"
     "/var/lib"
     "/var/log"
     "/git"
   ]
   && lib.elem "/git" alpha.services.restic.backups.offsite.paths
-  && alpha.boot.initrd.systemd.services ? check-persistence-state
   && (builtins.head alpha.swapDevices).device == "/.swap/swapfile"
   && lib.elem "/persist" alpha.services.btrfs.autoScrub.fileSystems
   && !(lib.elem "/" alpha.services.btrfs.autoScrub.fileSystems)
   && lib.all (a: a.assertion) alpha.assertions
 ) "alpha must boot on tmpfs with its existing @ subvolume at /persist and back up /git";
-assert require "epsilon with duplicate persisted directory"
-  (lib.any (lib.hasPrefix "Duplicate persisted directories declared:") persistenceErrors)
-  "duplicate persisted directories must fail assertions";
-assert require "epsilon" (rejects "/etc/ssh/persistence-schema-test")
-  "files beneath persisted directories must fail";
-assert require "epsilon" (rejects "/var/lib/nixos") "a directory cannot also be a file";
-assert require "epsilon" (rejects "/var/lib/./systemd/random-seed") "file paths must be canonical";
-assert require "epsilon" (rejects "/var//lib/test") "directory paths must be canonical";
-assert require "epsilon" (rejects "/var/lib/systemd/random-seed")
-  "a disabled seed cannot be added explicitly";
 pkgs.runCommandLocal "check-host-persistence" { } "touch $out"

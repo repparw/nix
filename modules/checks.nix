@@ -11,6 +11,10 @@
       checks =
         let
           hosts = lib.attrNames inputs.self.nixosConfigurations;
+          fleetChecks = {
+            inherit lib pkgs;
+            hosts = lib.getAttrs [ "alpha" "pi" "epsilon" ] inputs.self.nixosConfigurations;
+          };
           evalHost =
             host:
             let
@@ -44,9 +48,9 @@
                 touch $out
               '';
 
-          monitoring-fleet = import ./_tests/monitoring-fleet.nix { inherit inputs lib pkgs; };
+          monitoring-fleet = import ./_tests/monitoring-fleet.nix fleetChecks;
 
-          host-persistence = import ./_tests/host-persistence.nix { inherit inputs lib pkgs; };
+          host-persistence = import ./_tests/host-persistence.nix fleetChecks;
           host-persistence-vm = import ./_tests/host-persistence-vm.nix { inherit inputs pkgs; };
 
           # Every host must see the same topology, including machines that
@@ -72,7 +76,7 @@
               }
             );
 
-          fleet-failed-units = import ./_tests/fleet-failed-units.nix { inherit inputs lib pkgs; };
+          fleet-failed-units = import ./_tests/fleet-failed-units.nix fleetChecks;
 
           package-notes-snapshot = pkgs.runCommandLocal "check-package-notes-snapshot" { } ''
             ${pkgs.python3}/bin/python3 -B ${./_tests/package-notes-snapshot.py} ${./scripts/package-notes-snapshot.py}

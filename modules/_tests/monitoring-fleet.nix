@@ -1,17 +1,12 @@
 {
-  inputs,
+  hosts,
   lib,
   pkgs,
 }:
 let
-  hosts = [
-    "alpha"
-    "pi"
-    "epsilon"
-  ];
-  cfg = host: inputs.self.nixosConfigurations.${host}.config;
-  alloyConfig = host: (cfg host).environment.etc."alloy/config.alloy".text;
-  services = (cfg "epsilon").modules.services;
+  names = lib.attrNames hosts;
+  alloyConfig = host: hosts.${host}.config.environment.etc."alloy/config.alloy".text;
+  services = hosts.epsilon.config.modules.services;
   privateChecks = lib.filterAttrs (
     _: s: s.monitor && s.healthcheck != null && s.auth != "bypass"
   ) services.definitions;
@@ -25,7 +20,7 @@ let
     && lib.hasInfix ''__param_hostname = "${hostname}"'' (alloyConfig services.publicEdgeHost)
     && lib.all (
       host: !lib.hasInfix ''address = "https://${hostname}${s.healthcheck}"'' (alloyConfig host)
-    ) hosts
+    ) names
   ) (lib.attrValues privateChecks);
 in
 assert
@@ -42,7 +37,7 @@ pkgs.runCommandLocal "check-monitoring-fleet"
     ${lib.concatMapStringsSep "\n" (
       host:
       "alloy validate --stability.level=experimental ${pkgs.writeText "alloy-${host}.alloy" (alloyConfig host)}"
-    ) hosts}
+    ) names}
     PYTHONDONTWRITEBYTECODE=1 python3 ${./fleet-health-metrics.py} ${../scripts/fleet-health-metrics.py}
     PYTHONDONTWRITEBYTECODE=1 python3 ${../scripts/fleet-reboot-required.test.py} ${../scripts/fleet-reboot-required.sh}
     touch $out
