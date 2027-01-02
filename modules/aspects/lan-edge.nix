@@ -11,12 +11,9 @@
 
       networking.firewall = {
         extraInputRules = ''
-          iifname "ve-*" tcp dport { 80, 443 } accept comment "containers -> local edge"
+          iifname "ve-*" tcp dport 443 accept comment "containers -> local edge"
         '';
-        interfaces.eth0.allowedTCPPorts = [
-          80
-          443
-        ];
+        interfaces.eth0.allowedTCPPorts = [ 443 ];
       };
 
       services.traefik = {
