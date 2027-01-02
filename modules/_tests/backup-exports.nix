@@ -34,7 +34,13 @@ pkgs.runCommandLocal "backup-exports"
   }
   ''
     python3 -B ${./backup-exports.py} "$PREPARE"
-    bash ${./restic-copy.sh} ${../scripts/backup/copy.sh}
-    bash ${./restic-rclone.sh} ${../scripts/backup/copy.sh}
+
+    # Each fixture owns its temporary repositories. Reap both even if one fails.
+    bash ${./restic-copy.sh} ${../scripts/backup/copy.sh} &
+    local_pid=$!
+    status=0
+    bash ${./restic-rclone.sh} ${../scripts/backup/copy.sh} || status=$?
+    wait "$local_pid" || status=$?
+    if (( status != 0 )); then exit "$status"; fi
     touch "$out"
   ''
