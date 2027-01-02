@@ -21,7 +21,11 @@
       den.aspects.passwordless-sudo
     ];
 
-    nixos.zramSwap.enable = true;
+    nixos = {
+      zramSwap.enable = true;
+      nix.daemonIOSchedClass = "idle";
+      systemd.services.nix-daemon.serviceConfig.Nice = 10;
+    };
 
     # Always select the CLI on headless hosts.
     provides.to-users.homeManager =
