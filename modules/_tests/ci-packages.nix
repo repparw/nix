@@ -1,4 +1,4 @@
-{ pkgs }:
+{ pkgs, cachedChecks }:
 let
   inherit (pkgs) lib;
   config = {
@@ -56,47 +56,62 @@ let
       newHost = { };
     };
   };
-  module =
-    system:
-    import ../ci-packages.nix {
-      inherit lib;
-      den.hosts = hosts;
-      inputs = {
-        self.nixosConfigurations = lib.genAttrs (lib.concatMap lib.attrNames (lib.attrValues hosts)) (
-          name:
-          if !(builtins.hasAttr name hosts.${system}) then
-            throw "foreign host ${name} forced on ${system}"
-          else if name == "micro" then
-            {
-              inherit options;
-              config = {
-                environment.systemPackages = [ pkgs.gzip ];
-                services = { };
-                containers = { };
-              };
-            }
-          else
-            { inherit config options; }
-        );
-        self.packages = {
-          x86_64-linux = {
-            custom = pkgs.gawk;
-            cachix = pkgs.coreutils;
-            nix-fast-build = pkgs.bash;
-            vmAlpha = throw "host VM image must never be a CI package target";
+  backupCheck = pkgs.runCommand "mock-backup-exports" { } "touch $out";
+  localBackupCheck = pkgs.runCommandLocal "mock-local-backup-exports" { } "touch $out";
+  pathsFor =
+    checks: system:
+    let
+      module = import ../ci-packages.nix {
+        inherit lib;
+        den.hosts = hosts;
+        inputs = {
+          self.nixosConfigurations = lib.genAttrs (lib.concatMap lib.attrNames (lib.attrValues hosts)) (
+            name:
+            if !(builtins.hasAttr name hosts.${system}) then
+              throw "foreign host ${name} forced on ${system}"
+            else if name == "micro" then
+              {
+                inherit options;
+                config = {
+                  environment.systemPackages = [ pkgs.gzip ];
+                  services = { };
+                  containers = { };
+                };
+              }
+            else
+              { inherit config options; }
+          );
+          self.packages = {
+            x86_64-linux = {
+              custom = pkgs.gawk;
+              cachix = pkgs.coreutils;
+              nix-fast-build = pkgs.bash;
+              vmAlpha = throw "host VM image must never be a CI package target";
+            };
+            aarch64-linux = {
+              free-games-claimer = pkgs.hello;
+              cachix = pkgs.coreutils;
+              nix-fast-build = pkgs.bash;
+              pi-sd-image = throw "host SD image must never be a CI package target";
+              vmAlpha = throw "host VM image must never be a CI package target";
+            };
           };
-          aarch64-linux = {
-            free-games-claimer = pkgs.hello;
-            cachix = pkgs.coreutils;
-            nix-fast-build = pkgs.bash;
-            pi-sd-image = throw "host SD image must never be a CI package target";
-            vmAlpha = throw "host VM image must never be a CI package target";
-          };
+          self.checks = checks;
         };
       };
+    in
+    map (package: package.drvPath) (lib.attrValues module.flake.ciPackages.${system});
+  paths = pathsFor {
+    x86_64-linux = {
+      backup-exports = backupCheck;
+      uncached = throw "uncached check forced";
     };
-  paths =
-    system: map (package: package.drvPath) (lib.attrValues (module system).flake.ciPackages.${system});
+    aarch64-linux = throw "non-x86_64 checks forced";
+  };
+  localCheckRejected =
+    !(builtins.tryEval (
+      builtins.deepSeq (pathsFor { x86_64-linux.backup-exports = localBackupCheck; } "x86_64-linux") true
+    )).success;
   expected = map (package: package.drvPath) [
     pkgs.hello
     pkgs.coreutils
@@ -105,12 +120,16 @@ let
     pkgs.gnugrep
   ];
 in
+assert cachedChecks != [ ];
+assert lib.all (check: check.allowSubstitutes or true) cachedChecks;
+assert localCheckRejected;
 assert
   lib.sort builtins.lessThan (paths "x86_64-linux") == lib.sort builtins.lessThan (
     expected
     ++ [
       pkgs.gzip.drvPath
       pkgs.gawk.drvPath
+      backupCheck.drvPath
     ]
   );
 assert lib.sort builtins.lessThan (paths "aarch64-linux") == lib.sort builtins.lessThan expected;

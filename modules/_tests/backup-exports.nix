@@ -18,7 +18,8 @@ let
   report = builtins.head job.paths;
 in
 assert job.pruneOpts == [ ];
-pkgs.runCommandLocal "backup-exports"
+# Allow substitution so read-only PR runners reuse the main-published check output.
+pkgs.runCommand "backup-exports"
   {
     nativeBuildInputs = [
       pkgs.python3
