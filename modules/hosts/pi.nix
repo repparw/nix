@@ -144,7 +144,6 @@
 
         users.users.repparw = {
           uid = 1000;
-          extraGroups = [ "wheel" ];
           subUidRanges = [
             {
               startUid = 100000;
@@ -181,20 +180,11 @@
           };
         };
 
-        i18n.supportedLocales = [
-          "C.UTF-8/UTF-8"
-          "en_US.UTF-8/UTF-8"
-          "en_IE.UTF-8/UTF-8"
-          "es_AR.UTF-8/UTF-8"
-        ];
-
         services.journald.settings.Journal = {
           Storage = "volatile";
           RuntimeMaxUse = "50M";
           SystemMaxUse = "64M";
         };
-
-        services.fstrim.enable = true;
 
         fileSystems = {
           "/" = {

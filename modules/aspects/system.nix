@@ -17,10 +17,8 @@
         environment.variables.TZ = config.time.timeZone;
 
         security = {
-          rtkit.enable = true;
           polkit.enable = true;
           sudo.extraConfig = ''
-            Defaults env_keep += "SUDO_ASKPASS"
             Defaults timestamp_timeout=60
             Defaults timestamp_type=global
           '';
@@ -28,15 +26,7 @@
 
         services.earlyoom.enable = true;
 
-        environment.systemPackages = [
-          pkgs.neovim
-          pkgs.openssh-askpass
-        ];
-        environment.variables = {
-          SUDO_ASKPASS = "${pkgs.openssh-askpass}/libexec/gtk-ssh-askpass";
-          NIXOS_OZONE_WL = "1";
-        };
-
+        environment.systemPackages = [ pkgs.neovim ];
       };
   };
 }

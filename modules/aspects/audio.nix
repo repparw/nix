@@ -15,6 +15,7 @@
         # Required by home-manager's dconf module for the blueman settings below.
         programs.dconf.enable = true;
 
+        security.rtkit.enable = true;
         services = {
           blueman.enable = true;
           pipewire = {
