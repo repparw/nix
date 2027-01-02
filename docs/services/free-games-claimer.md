@@ -10,8 +10,9 @@ tags: [services, games, authentication, recovery]
 # Free games claimer login recovery
 
 When GOG needs login or a captcha, get authorization before starting the
-service (it can claim games and send Discord notifications). Set `SHOW=1` in a
-temporary systemd override, then run these in separate terminals:
+service (it can claim games and send Discord notifications). Set `SHOW=1` and
+`FGC_ENABLE_VNC=1` in a temporary systemd override, then run these in separate
+terminals:
 
 ```sh
 ssh -N -L 5900:127.0.0.1:5900 pi
@@ -20,8 +21,8 @@ nix shell nixpkgs#tigervnc -c vncviewer localhost:5900
 ```
 
 Complete authentication in Chromium while the service runs, then remove the
-temporary `SHOW=1` override. Keep VNC on loopback and browser state outside the
-Nix store.
+temporary `SHOW=1` and `FGC_ENABLE_VNC=1` override. Keep VNC on loopback and
+browser state outside the Nix store.
 
 To diagnose a failed run:
 

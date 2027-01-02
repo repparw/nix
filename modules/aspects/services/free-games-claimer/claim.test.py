@@ -2,87 +2,82 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parent
+SCRIPT = Path(__file__).resolve().with_name("claim.sh")
 
 
-class ClaimExitTest(unittest.TestCase):
-    def run_claim(self, gog, show="0"):
-        bash = shutil.which("bash")
+class ClaimTest(unittest.TestCase):
+    def claim(self, code, show="0", vnc=None):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            state = root / "state"
-            (state / "logs").mkdir(parents=True)
-            mockbin = root / "bin"
-            mockbin.mkdir()
-            marker = root / "xvfb.started"
-            node = mockbin / "node"
+            logs = root / "logs"
+            logs.mkdir()
+            env = {
+                "PATH": f"{root}:{os.environ['PATH']}",
+                "FGC_STATE_DIR": root,
+                "FGC_CLAIMER_DIR": root,
+                "SHOW": show,
+                "INVOCATION_ID": "attempt",
+            }
+            if vnc is not None:
+                env["FGC_ENABLE_VNC"] = vnc
+            enabled = show == vnc == "1"
+            bash = shutil.which("bash")
+            node = root / "node"
             node.write_text(
                 f"#!{bash}\n"
-                'case "$1" in\n'
-                '  *gog.js) printf "show=%s display=%s\\n" "$SHOW" "${DISPLAY:-}"; exit "$GOG_EXIT";;\n'
-                "  *) exit 99;;\n"
-                "esac\n"
+                '[[ "$1" == "$FGC_CLAIMER_DIR/gog.js" ]] || exit 99\n'
+                f'[[ "$SHOW" == "{show}" ]] || exit 98\n'
+                '[[ "$SHOW" != 1 || -S /tmp/.X11-unix/X${DISPLAY#:} ]] || exit 97\n'
+                'if [[ "$SHOW" == 1 && "$FGC_ENABLE_VNC" == 1 ]]; then\n'
+                "  for i in {1..100}; do [[ -s vnc ]] && break; sleep 0.02; done\n"
+                "fi\n"
+                'echo "$DISPLAY"\n'
+                f"exit {code}\n"
             )
             node.chmod(0o755)
-            xvfb = mockbin / "Xvfb"
-            xvfb.write_text(
-                f"#!{bash}\n"
-                f'touch "{marker}"\n'
-                f"exec {sys.executable} -c '\n"
-                "import os, socket, time\n"
-                'os.makedirs("/tmp/.X11-unix", exist_ok=True)\n'
-                "try:\n"
-                '    os.unlink("/tmp/.X11-unix/X99")\n'
-                "except FileNotFoundError:\n"
-                "    pass\n"
-                "s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
-                's.bind("/tmp/.X11-unix/X99")\n'
-                "s.listen(1)\n"
-                "time.sleep(300)\n"
-                "'\n"
+            server = root / "x11vnc"
+            server.write_text(
+                f'#!{bash}\necho "$$ $*" >vnc\nexec sleep 10 >/dev/null 2>&1\n'
             )
-            xvfb.chmod(0o755)
-            x11vnc = mockbin / "x11vnc"
-            x11vnc.write_text(f"#!{bash}\nexit 0\n")
-            x11vnc.chmod(0o755)
-            env = {k: v for k, v in os.environ.items() if k != "DISPLAY"} | {
-                "PATH": str(mockbin) + os.pathsep + os.environ["PATH"],
-                "FGC_STATE_DIR": str(state),
-                "FGC_CLAIMER_DIR": "/dummy/claimer",
-                "SHOW": show,
-                "GOG_EXIT": str(gog),
-            }
-            run = subprocess.run(
-                ["bash", str(ROOT / "claim.sh")],
+            server.chmod(0o755)
+            result = subprocess.run(
+                [bash, SCRIPT],
+                cwd=root,
                 env=env,
-                text=True,
+                timeout=15,
                 capture_output=True,
+                text=True,
             )
             self.assertEqual(
-                (state / "logs" / "gog.status").read_text().strip(), str(gog)
+                result.returncode, code if code in (0, 75) else 1, result.stderr
             )
-            log = (state / "logs" / "gog.log").read_text().strip()
-            return run, marker.exists(), log
+            self.assertEqual(
+                (logs / "gog.status").read_text().strip(), f"attempt {code}"
+            )
+            display = (logs / "gog.log").read_text().strip()
+            self.assertRegex(display, r"^:\d+$" if show == "1" else "^$")
+            record = root / "vnc"
+            self.assertEqual(record.exists(), enabled)
+            if enabled:
+                pid, *args = record.read_text().split()
+                self.assertEqual(args[args.index("-display") + 1], display)
+                self.assertIn("-localhost", args)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(pid), 0)
 
-    def test_success_is_headless_without_xvfb(self):
-        run, started_xvfb, log = self.run_claim(0, show="0")
-        self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertFalse(started_xvfb)
-        self.assertEqual(log, "show=0 display=")
+    def test_headless(self):
+        self.claim(0)
+        self.claim(75)
+        self.claim(2, vnc="1")
 
-    def test_headed_override_starts_xvfb(self):
-        run, started_xvfb, log = self.run_claim(0, show="1")
-        self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertTrue(started_xvfb)
-        self.assertEqual(log, "show=1 display=:99")
-
-    def test_exit_codes(self):
-        self.assertEqual(self.run_claim(75)[0].returncode, 75)
-        self.assertEqual(self.run_claim(2)[0].returncode, 1)
+    def test_isolated_display_and_vnc_cleanup(self):
+        self.claim(0, show="1")
+        self.claim(75, show="1", vnc="0")
+        self.claim(0, show="1", vnc="1")
+        self.claim(75, show="1", vnc="1")
 
 
 if __name__ == "__main__":
