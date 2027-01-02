@@ -19,9 +19,8 @@ upstream options without the backport, or compare against the first release
 known to contain the fix. Recheck version-specific patches when the pin moves.
 
 [Verify](../verify-fleet-change/SKILL.md) the affected behavior with the workaround.
-In a disposable checkout, remove only that module and repeat the probe.
-A successful build alone cannot prove a runtime fix.
+For runtime fixes, exercise the failing operation.
 
-For a cleanup audit, start from current main and check each module independently.
-Keep uncertain cases and report the missing evidence. Limit cleanup PRs to
-verified deletions, preserve reviewer edits and check CI on the current head.
+For cleanup, repeat the probe in a disposable checkout of current main with
+only the candidate module removed. Preserve reviewer edits and limit cleanup
+PRs to verified deletions. Report missing evidence for any modules you keep.

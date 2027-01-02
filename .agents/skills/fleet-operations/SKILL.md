@@ -17,9 +17,11 @@ session, use `sudo -n` and report any remaining permission gap.
   Report stale, missing or unreachable data as unknown.
 - **Offsite backup.** On the owning host inspect the timer and journal for
   `restic-backups-offsite`. For a requested run use
-  `sudo systemctl start --wait restic-backups-offsite.service`. Confirm the new
-  snapshot. On hosts with exports, check `/var/lib/backup-exports/offsite.json` for fresh, complete
-  [exports](../../../docs/runbooks/fleet-operations.md#offsite-backup-coverage-and-consistency).
+  `sudo systemctl start --wait restic-backups-offsite.service`. Confirm the run
+  succeeded and produced a new snapshot. If [`verifiedDrive`](../../../modules/aspects/backup.nix)
+  is enabled, that snapshot must carry `fleet-complete`. On hosts with exports,
+  check `/var/lib/backup-exports/offsite.json` for [completeness](../../../docs/runbooks/fleet-operations.md#offsite-backup-coverage-and-consistency)
+  from the same run.
 - **Restore.** Rehearse [host recovery](../../../docs/runbooks/host-recovery.md)
   or [service restore](../../../docs/runbooks/restore-service-backups.md) in isolation
   before replacing live data.

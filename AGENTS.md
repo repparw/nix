@@ -1,39 +1,29 @@
 # Agent guidance
 
-Source of truth: Nix modules, scripts, and tests. Read the relevant source
-before proposing or changing behavior. For Den composition, prefer
-`includes` for aspects and `imports` for actual Nix module imports; keep
-fleet topology in `modules/entities.nix`, shared behavior in aspects, and
-host-specific behavior in host modules.
+Read the relevant modules, scripts and tests first. Prefer native options and
+tools when they cover the behavior. Put settings such as firewall exceptions
+in the service or aspect that needs them. Keep host-specific choices in host
+modules and fleet topology in `modules/entities.nix`.
 
+- Use Den `includes` for aspects and `imports` for Nix modules.
 - Never commit plaintext secrets. Use `sops-nix`.
-- Use `nh search` for nixpkgs and Home Assistant packages, options, issues, and PRs.
-- Check upstream issues before adding a local workaround. For merged fixes,
-  verify the exact pinned `flake.lock` revision.
+- Use `nh search` for Nixpkgs packages, issues and PRs, and for NixOS and
+  Home Manager options.
+- Before adding a workaround, check upstream issues and
+  [verify the locked revision](.agents/skills/watch-upstream/SKILL.md).
 
-## Documentation policy
+## Documentation
 
-**Code and tests describe how the system works.** Do not duplicate host
-inventories, service settings, deployment stages, timers, or source-file maps
-in Markdown. Routine implementation changes do not require docs edits.
-
-Write Markdown for decisions and non-obvious reasons, constraints that an agent
-could otherwise violate, and recovery procedures that must work when the
-normal system is unavailable. Update those pages only when the _decision,
-safety boundary, or operator procedure_ changes. Keep commands next to
-the procedure they are needed for, and link to source instead of copying it.
-Keep historical research notes in the Obsidian vault. They are snapshots, not
-live configuration references.
-
-Keep task-specific pages narrow. Link to details in other files rather than
-combining unrelated procedures. Read those details only when the task needs them.
-
-Find relevant documentation by task and filename; there is no mandatory
-documentation index to synchronize. A missing doc page does not imply that
-the feature is absent.
+Update Markdown when a decision, safety boundary or operator procedure changes.
+Keep each procedure with its commands. Link to source for configuration and
+inventories. Find docs by task and filename. Keep historical research in the
+Obsidian vault.
 
 ## Work tracking
 
-GitHub Issues are the work tracker. Use native sub-issues and dependencies;
-check existing labels and issue comments before modifying a ticket. A PR is
-not itself a triage request.
+Open requested PRs ready for review by default. Use a
+[Conventional Commits title](.github/workflows/pr-title.yml) and report
+verification results and gaps.
+
+Track work in GitHub Issues with native sub-issues and dependencies. Check
+labels and comments before editing a ticket. A PR alone does not request triage.
