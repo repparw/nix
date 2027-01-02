@@ -17,6 +17,13 @@
     };
   };
 
+  perSystem = { pkgs, ... }: {
+    checks.t3code-model-hides = pkgs.runCommandLocal "check-t3code-model-hides" { } ''
+      ${lib.getExe pkgs.nodejs} ${../../_tests/t3code-model-hides.mjs} ${./t3code-model-hides.mjs}
+      touch "$out"
+    '';
+  };
+
   den.aspects.ai.provides.t3code = {
     # The Stylix theme is a style concern, but it follows this application.
     includes = [
@@ -25,7 +32,16 @@
       ) den.aspects.style.provides.t3code-theme)
     ];
 
-    nixos = { pkgs, ... }: {
+    nixos = { config, pkgs, ... }: {
+      sops.secrets =
+        lib.optionalAttrs (builtins.pathExists ../../../secrets/artificial-analysis.sops.yaml)
+          {
+            artificialAnalysisApiKey = {
+              sopsFile = ../../../secrets/artificial-analysis.sops.yaml;
+              owner = config.users.users.repparw.name;
+            };
+          };
+
       nixpkgs.overlays = [
         (final: _: {
           t3code = if final.stdenv.hostPlatform.isx86_64 then final.t3code-desktop else final.t3code-cli;
@@ -137,6 +153,7 @@
               inherit (instance) driver;
               subscription = builtins.hasAttr id subscriptions;
             }) providerInstances;
+            artificialAnalysisKeyFile = osConfig.sops.secrets.artificialAnalysisApiKey.path or null;
             minQualityRatio = 0.55;
             # USD per million tokens for a 3:1 mix of input and output.
             maxCost = 2;
