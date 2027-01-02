@@ -201,7 +201,6 @@
             device = "tmpfs";
             fsType = "tmpfs";
             options = [
-              "x-initrd.mount"
               "mode=0755"
               "size=50%"
             ];

@@ -15,7 +15,7 @@ let
       root.fsType == "tmpfs"
       && root.device == "tmpfs"
       &&
-        lib.unique root.options == [
+        root.options == [
           "x-initrd.mount"
           "mode=0755"
           "size=50%"
