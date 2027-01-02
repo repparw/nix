@@ -263,21 +263,10 @@
           extraSetFlags = [ "--advertise-exit-node" ];
         };
 
-        networking = {
-          nat = {
-            enable = true;
-            externalInterface = "eth0";
-          };
-
-          nftables.tables.container-nat = {
-            family = "ip";
-            content = ''
-              chain post {
-                type nat hook postrouting priority 90; policy accept;
-                ip saddr ${config.modules.services.bridgePrefix}.0/24 oifname "eth0" masquerade
-              }
-            '';
-          };
+        networking.nat = {
+          enable = true;
+          externalInterface = "eth0";
+          internalIPs = [ "${config.modules.services.bridgePrefix}.0/24" ];
         };
 
         services.resolved.settings.Resolve.DNSStubListenerExtra = "0.0.0.0";
