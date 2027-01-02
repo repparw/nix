@@ -4,6 +4,12 @@ on:
     branches: [main]
     paths:
       - 'modules/**'
+      - '!modules/_tests/**'
+      - '!modules/checks.nix'
+      - '!modules/git-hooks.nix'
+      - '!modules/flake-file.nix'
+      - 'modules/_tests/backup-exports.*'
+      - 'modules/_tests/restic-*.sh'
       - 'flake.nix'
       - 'flake.lock'
       - '.github/actions/nix-setup/action.yml'
