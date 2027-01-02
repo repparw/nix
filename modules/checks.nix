@@ -76,7 +76,10 @@
               }
             );
 
-          fleet-failed-units = import ./_tests/fleet-failed-units.nix fleetChecks;
+          fleet-failed-units = import ./_tests/fleet-failed-units.nix {
+            inherit lib pkgs;
+            hosts = inputs.self.nixosConfigurations;
+          };
 
           package-notes-snapshot = pkgs.runCommandLocal "check-package-notes-snapshot" { } ''
             ${pkgs.python3}/bin/python3 -B ${./_tests/package-notes-snapshot.py} ${./scripts/package-notes-snapshot.py}

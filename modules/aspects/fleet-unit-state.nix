@@ -2,6 +2,7 @@
 {
   den.aspects.fleet-unit-state.nixos =
     {
+      config,
       lib,
       pkgs,
       ...
@@ -29,19 +30,15 @@
         readOnly = true;
         description = "Local failed systemd units";
       };
-      options.modules.fleet-unit-state.record = lib.mkOption {
-        type = lib.types.package;
-        readOnly = true;
-        description = "Completion hook that records a unit's last successful run timestamp";
-      };
       config = {
         modules.fleet-unit-state.snapshot = snapshot;
-        modules.fleet-unit-state.record = record;
         environment.systemPackages = [ snapshot ];
         systemd.tmpfiles.rules = [ "d ${stateDir} 0700 root root -" ];
-        systemd.services.restic-backups-offsite.serviceConfig = {
-          ExecStopPost = [ "+${lib.getExe record} %n" ];
-          ReadWritePaths = [ stateDir ];
+        systemd.services.restic-backups-offsite = lib.mkIf (config.services.restic.backups ? offsite) {
+          serviceConfig = {
+            ExecStopPost = [ "+${lib.getExe record} %n" ];
+            ReadWritePaths = [ stateDir ];
+          };
         };
         modules.persistence.directories = [
           {
