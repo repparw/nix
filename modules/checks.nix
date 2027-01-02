@@ -38,7 +38,6 @@
                   bash
                   coreutils
                   gawk
-                  gnugrep
                   shellcheck
                 ];
               }
