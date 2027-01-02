@@ -8,12 +8,25 @@ let
   cfg = config.modules.services;
   servicesLib = import ./lib.nix { inherit lib pkgs; };
   service = cfg.definitions.glance;
+  lanEdge = cfg.hostAddresses.${cfg.lanEdgeHost};
+  redditProxy = servicesLib.serviceUrl cfg config "reddit-proxy";
+  monitorHosts =
+    viaLan:
+    lib.mapAttrsToList (_: site: "${site.hostname}.${cfg.domain}") (
+      lib.filterAttrs (
+        _: site:
+        site.monitor && site.lanEdge == viaLan && (site.healthcheck != null || !site.monitorThroughIngress)
+      ) cfg.definitions
+    );
 in
 {
   networking.firewall = {
     extraInputRules = ''iifname "ve-glance" ip daddr ${cfg.bridgePrefix}.1 tcp dport 443 accept comment "Glance local HTTPS service probes"'';
     extraForwardRules = ''
-      iifname "ve-glance" oifname "tailscale0" ip daddr { ${cfg.hostAddresses.alpha}, ${cfg.hostAddresses.pi} } accept comment "glance monitor checks via tailscale"
+      iifname "ve-glance" oifname "tailscale0" ip daddr ${lanEdge} tcp dport 443 accept comment "Glance LAN edge probes"
+      iifname "ve-glance" oifname "tailscale0" ip daddr ${
+        servicesLib.serviceAddress cfg config "reddit-proxy"
+      } tcp dport ${toString cfg.definitions.reddit-proxy.port} accept comment "Glance Reddit proxy"
     '';
   };
 
@@ -27,6 +40,12 @@ in
       };
     };
     extraConfig = {
+      networking.hosts = {
+        "${config.containers.glance.localAddress}" = [ cfg.domain ];
+        "${cfg.bridgePrefix}.1" = monitorHosts false;
+        "${lanEdge}" = monitorHosts true;
+      };
+
       services.glance = {
         enable = true;
         openFirewall = true;
@@ -140,12 +159,12 @@ in
                             {
                               type = "reddit";
                               subreddit = "selfhosted";
-                              proxy = "http://${cfg.hostAddresses.pi}:${toString cfg.definitions.reddit-proxy.port}";
+                              proxy = redditProxy;
                             }
                             {
                               type = "reddit";
                               subreddit = "homelab";
-                              proxy = "http://${cfg.hostAddresses.pi}:${toString cfg.definitions.reddit-proxy.port}";
+                              proxy = redditProxy;
                             }
                           ];
                         }
