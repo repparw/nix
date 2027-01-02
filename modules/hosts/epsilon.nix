@@ -311,7 +311,6 @@
               fsType = "tmpfs";
               mountpoint = "/";
               mountOptions = [
-                "x-initrd.mount"
                 "mode=0755"
                 "size=50%"
               ];

@@ -29,7 +29,6 @@
       }:
       let
         home = config.users.users.repparw.home;
-        impermanent = config.environment ? persistence."/persist";
         # Live-compatibility pins (see the `disko` block below). The current
         # disk has no usable GPT PARTLABELs (`/dev/disk/by-partlabel` does not
         # exist on alpha; p2 has none), so Disko's by-partlabel devices cannot
@@ -170,7 +169,7 @@
 
         modules.monitoring.health.disks = [
           {
-            mount = if impermanent then "/persist" else "/";
+            mount = "/persist";
             warn = 90;
             crit = 93;
           }
@@ -250,7 +249,7 @@
         # never touch the secondary data disks.
         disko = {
           enableConfig = true;
-          devices.nodev."/" = lib.mkIf impermanent {
+          devices.nodev."/" = {
             device = "tmpfs";
             fsType = "tmpfs";
             mountOptions = [
@@ -303,7 +302,7 @@
                       subvolumes = {
                         "@" = {
                           name = "@";
-                          mountpoint = if impermanent then "/persist" else "/";
+                          mountpoint = "/persist";
                           mountOptions = btrfsMountOptions;
                         };
                         "@home" = {
@@ -314,11 +313,6 @@
                         "@nix" = {
                           name = "@nix";
                           mountpoint = "/nix";
-                          mountOptions = btrfsMountOptions;
-                        };
-                        "@persist" = lib.mkIf (!impermanent) {
-                          name = "@persist";
-                          mountpoint = "/persist";
                           mountOptions = btrfsMountOptions;
                         };
                         "@swap" = {
@@ -343,17 +337,11 @@
         # device pins, the deployed system would use Disko's by-partlabel
         # devices (ESP/LUKS) and `/dev/mapper/cryptroot` (Btrfs), neither of
         # which matches the live disk. The option pins preserve the exact
-        # pre-Disko lists and stop duplicate concatenation (notably with
-        # btrfs-maintenance's identical `/` list). Remove these pins only
-        # together with a relabel or reinstall that adopts Disko's devices.
+        # pre-Disko lists. Remove these pins only together with a relabel
+        # or reinstall that adopts Disko's devices.
         fileSystems = {
           # `mkForce` on options also overrides NixOS's automatic
           # `x-initrd.mount` for needed-for-boot mounts, so spell it out.
-          "/" = lib.mkIf (!impermanent) {
-            device = lib.mkForce btrfsRootDevice;
-            options = lib.mkForce ([ "x-initrd.mount" ] ++ mkBtrfsOptions "@");
-          };
-
           "/home" = {
             device = lib.mkForce btrfsRootDevice;
             options = lib.mkForce (mkBtrfsOptions "@home");
@@ -366,9 +354,7 @@
 
           "/persist" = {
             device = lib.mkForce btrfsRootDevice;
-            options = lib.mkForce (
-              [ "x-initrd.mount" ] ++ mkBtrfsOptions (if impermanent then "@" else "@persist")
-            );
+            options = lib.mkForce ([ "x-initrd.mount" ] ++ mkBtrfsOptions "@");
             neededForBoot = true;
           };
 

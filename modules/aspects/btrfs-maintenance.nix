@@ -3,12 +3,11 @@
   den.aspects.btrfs-maintenance = {
     nixos =
       {
-        config,
         pkgs,
         ...
       }:
       let
-        root = if config.fileSystems."/".fsType == "tmpfs" then "/persist" else "/";
+        root = "/persist";
         hdd = "/mnt/hdd";
         minUnallocatedGiB = 10;
         metadataCriticalPercent = 97;
