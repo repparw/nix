@@ -161,30 +161,6 @@
           "/var/log"
         ];
 
-        containers.glance.config.networking.hosts =
-          let
-            monitored = lib.attrValues (
-              lib.filterAttrs (
-                _: service:
-                service.monitor
-                && service.hostname != null
-                && service.port != null
-                && (service.healthcheck != null || !service.monitorThroughIngress)
-              ) config.modules.services.definitions
-            );
-            fqdnsFor =
-              lanEdge:
-              map (service: "${service.hostname}.${config.modules.services.domain}") (
-                lib.filter (service: service.lanEdge == lanEdge) monitored
-              );
-          in
-          {
-            "${config.containers.glance.localAddress}" = [ config.modules.services.domain ];
-            "${config.modules.services.bridgePrefix}.1" = fqdnsFor false;
-            "${builtins.getAttr config.modules.services.lanEdgeHost config.modules.services.hostAddresses}" =
-              fqdnsFor true;
-          };
-
         # Both store aliases become bind mounts after boot. Copy boot
         # assets to /boot so GRUB never derives paths from those mounts.
         boot.loader.grub = {

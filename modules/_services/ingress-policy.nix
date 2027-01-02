@@ -6,7 +6,8 @@
 }:
 let
   routableDefinitions = lib.filterAttrs (_: service: service.hostname != null) definitions;
-  proxyableDefinitions = lib.filterAttrs (_: service: service.port != null) definitions;
+  proxyableDefinitions =
+    routableDefinitions // lib.optionalAttrs (definitions ? glance) { inherit (definitions) glance; };
   serviceHost = name: "${definitions.${name}.hostname}.${domain}";
   protected =
     service:
