@@ -52,6 +52,19 @@ let
         ]
       )
     );
+  # Publish only expensive hermetic checks that allow substitution; main-packages
+  # already handles main-only Cachix uploads and skips already-cached outputs.
+  cachedChecks =
+    system:
+    let
+      checks = inputs.self.checks.${system} or { };
+      selected = lib.optional (checks ? backup-exports) checks.backup-exports;
+    in
+    map (
+      check:
+      assert check.allowSubstitutes or true;
+      check
+    ) selected;
   targetsFor =
     system: hosts:
     let
@@ -63,7 +76,7 @@ let
         packagesFor host.config host.options.services
       ) (lib.attrNames hosts);
     in
-    lib.genAttrs' (hostPackages ++ selfPackages system) (package: {
+    lib.genAttrs' (hostPackages ++ selfPackages system ++ cachedChecks system) (package: {
       name = builtins.unsafeDiscardStringContext (baseNameOf package.drvPath);
       value = package;
     });
@@ -71,9 +84,14 @@ in
 {
   flake.ciPackages = lib.mapAttrs targetsFor den.hosts;
 
-  perSystem = { pkgs, ... }: {
-    packages.cachix = pkgs.cachix;
-    packages.nix-fast-build = pkgs.nix-fast-build;
-    checks.ci-package-targets = import ./_tests/ci-packages.nix { inherit pkgs; };
-  };
+  perSystem =
+    { config, pkgs, ... }:
+    {
+      packages.cachix = pkgs.cachix;
+      packages.nix-fast-build = pkgs.nix-fast-build;
+      checks.ci-package-targets = import ./_tests/ci-packages.nix {
+        inherit pkgs;
+        cachedChecks = [ config.checks.backup-exports ];
+      };
+    };
 }
