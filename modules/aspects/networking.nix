@@ -17,6 +17,8 @@ _: {
       { config, lib, ... }:
       let
         cfg = config.modules.services;
+        gateway = "${cfg.bridgePrefix}.1";
+        hasBridgeContainers = lib.any (c: c.hostAddress == gateway) (lib.attrValues config.containers);
         firewall = config.networking.firewall;
         fixedPorts = rules: rules.allowedTCPPorts ++ rules.allowedUDPPorts;
         servicePorts =
@@ -78,6 +80,9 @@ _: {
           useDHCP = false;
           nftables.enable = true;
           usePredictableInterfaceNames = false;
+          firewall.extraInputRules = lib.mkIf hasBridgeContainers ''
+            iifname "ve-*" ip daddr ${gateway} meta l4proto { tcp, udp } th dport 53 accept comment "container DNS"
+          '';
           firewall.checkReversePath = false;
           firewall.trustedInterfaces = [ "tailscale0" ];
           nameservers = lib.mkMerge [
@@ -92,22 +97,11 @@ _: {
         services.resolved = {
           enable = true;
           settings.Resolve = {
+            DNSStubListenerExtra = lib.mkIf hasBridgeContainers gateway;
             FallbackDNS = "";
             StaleRetentionSec = "15min";
           };
         };
       };
   };
-
-  den.aspects.server.nixos =
-    { config, lib, ... }:
-    let
-      gateway = "${config.modules.services.bridgePrefix}.1";
-      hasBridgeContainers = lib.any (c: c.hostAddress == gateway) (lib.attrValues config.containers);
-    in
-    {
-      networking.firewall.extraInputRules = lib.mkIf hasBridgeContainers ''
-        iifname "ve-*" ip daddr ${gateway} meta l4proto { tcp, udp } th dport 53 accept comment "container DNS"
-      '';
-    };
 }

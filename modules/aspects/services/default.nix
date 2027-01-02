@@ -94,7 +94,7 @@
             inherit definitions hostAddresses hostLanAddresses;
           };
 
-          networking.hosts = lib.mkIf (config.networking.hostName != svc.publicEdgeHost) {
+          networking.hosts = lib.mkIf (hostLanAddresses ? ${svc.hostName}) {
             ${lanIp} = lanNames;
           };
         }
@@ -133,8 +133,6 @@
             gid = 900;
             members = [ config.users.users.repparw.name ];
           };
-
-          services.resolved.settings.Resolve.DNSStubListenerExtra = "0.0.0.0";
 
           fileSystems = lib.mapAttrs' (
             name: device:

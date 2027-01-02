@@ -346,9 +346,6 @@
           };
         };
 
-        services.resolved.settings.Resolve.DNSStubListenerExtra =
-          "${config.modules.services.bridgePrefix}.1";
-
         # Claim these links before systemd's generic 80-container-ve.network,
         # which would otherwise add an unrelated DHCP subnet and its own NAT.
         systemd.network.networks."10-nixos-container" = {
