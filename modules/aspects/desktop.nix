@@ -6,9 +6,17 @@
   den.aspects.desktop = {
     includes = [ den.aspects.gui ];
 
-    nixos = {
-      services.displayManager.autoLogin.enable = true;
-    };
+    nixos =
+      { lib, pkgs, ... }:
+      {
+        services.displayManager.autoLogin.enable = true;
+        environment.systemPackages = [ pkgs.openssh-askpass ];
+        environment.variables = {
+          SUDO_ASKPASS = "${pkgs.openssh-askpass}/libexec/gtk-ssh-askpass";
+          NIXOS_OZONE_WL = "1";
+        };
+        security.sudo.extraConfig = lib.mkBefore ''Defaults env_keep += "SUDO_ASKPASS"'';
+      };
 
     provides.to-users = {
       includes = [
